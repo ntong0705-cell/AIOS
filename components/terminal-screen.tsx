@@ -1,19 +1,64 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { isWideChar } from "@/lib/char-utils";
+import { TERMINAL_FONT_FAMILY } from "@/lib/constants";
+
+export interface Coordinate {
+  r: number;
+  c: number;
+}
 
 interface TerminalScreenProps {
   content: string;
-  width?: number; // Visual Columns (not string length)
-  height?: number; // Rows
+  width?: number;
+  height?: number;
   className?: string;
+  onSelectionChange?: (coord: Coordinate | null) => void;
 }
 
-interface Coordinate {
-  r: number;
-  c: number;
+interface GridCell {
+  char: string;
+  row: number;
+  col: number;
+  span: number;
+  key: string;
+}
+
+function createGridCells(content: string, width: number, height: number): GridCell[] {
+  const lines = content.split("\n");
+  const cells: GridCell[] = [];
+
+  for (let row = 0; row < height; row++) {
+    const line = lines[row] ?? "";
+    let col = 0;
+
+    for (const char of line) {
+      if (col >= width) break;
+      const span = isWideChar(char) ? 2 : 1;
+      if (col + span > width) break;
+
+      cells.push({ char, row, col, span, key: `${row}-${col}` });
+      col += span;
+    }
+
+    while (col < width) {
+      cells.push({ char: " ", row, col, span: 1, key: `${row}-${col}` });
+      col++;
+    }
+  }
+
+  return cells;
+}
+
+function getSelectionBounds(start: Coordinate, end: Coordinate) {
+  return {
+    minRow: Math.min(start.r, end.r),
+    maxRow: Math.max(start.r, end.r),
+    minCol: Math.min(start.c, end.c),
+    maxCol: Math.max(start.c, end.c),
+  };
 }
 
 export function TerminalScreen({
@@ -21,64 +66,35 @@ export function TerminalScreen({
   width = 80,
   height = 25,
   className,
+  onSelectionChange,
 }: TerminalScreenProps) {
   const [selectionStart, setSelectionStart] = useState<Coordinate | null>(null);
   const [selectionEnd, setSelectionEnd] = useState<Coordinate | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
 
-  const cells = React.useMemo(() => {
-    const lines = content.split("\n");
-    const gridCells: Array<{ char: string; row: number; col: number; span: number; key: string }> = [];
+  const cells = useMemo(
+    () => createGridCells(content, width, height),
+    [content, width, height]
+  );
 
-    for (let r = 0; r < height; r++) {
-      let c = 0;
-      const line = lines[r] || "";
-      const chars = line.split("");
-      
-      for (let i = 0; i < chars.length; i++) {
-        if (c >= width) break;
-
-        const char = chars[i];
-        const span = isWideChar(char) ? 2 : 1;
-
-        // If a wide char effectively overflows the last column, skip it or handle wrap (here we skip/truncate)
-        if (c + span > width) break;
-
-        gridCells.push({
-          char,
-          row: r,
-          col: c, // Visual column start
-          span,
-          key: `${r}-${c}`,
-        });
-
-        c += span;
-      }
-
-      // Fill remaining space with empty spaces
-      while (c < width) {
-        gridCells.push({
-          char: " ",
-          row: r,
-          col: c,
-          span: 1,
-          key: `${r}-${c}`,
-        });
-        c += 1;
-      }
-    }
-    return gridCells;
-  }, [content, width, height]);
+  const selectionBounds = useMemo(() => {
+    if (!selectionStart || !selectionEnd) return null;
+    return getSelectionBounds(selectionStart, selectionEnd);
+  }, [selectionStart, selectionEnd]);
 
   const handleMouseDown = (r: number, c: number) => {
-    setSelectionStart({ r, c });
-    setSelectionEnd({ r, c });
+    const coord = { r, c };
+    setSelectionStart(coord);
+    setSelectionEnd(coord);
     setIsSelecting(true);
+    onSelectionChange?.(coord);
   };
 
   const handleMouseEnter = (r: number, c: number) => {
     if (isSelecting) {
-      setSelectionEnd({ r, c });
+      const coord = { r, c };
+      setSelectionEnd(coord);
+      onSelectionChange?.(coord);
     }
   };
 
@@ -86,76 +102,49 @@ export function TerminalScreen({
     setIsSelecting(false);
   };
 
-  // Determine if a cell is within the selection rectangle
-  const isSelected = useCallback((r: number, c: number) => {
-    if (!selectionStart || !selectionEnd) return false;
-    
-    const minR = Math.min(selectionStart.r, selectionEnd.r);
-    const maxR = Math.max(selectionStart.r, selectionEnd.r);
-    const minC = Math.min(selectionStart.c, selectionEnd.c);
-    const maxC = Math.max(selectionStart.c, selectionEnd.c);
+  const handleMouseLeave = () => {
+    if (isSelecting) {
+      setIsSelecting(false);
+    }
+  };
 
-    return r >= minR && r <= maxR && c >= minC && c <= maxC;
-  }, [selectionStart, selectionEnd]);
+  const isSelected = useCallback(
+    (r: number, c: number) => {
+      if (!selectionBounds) return false;
+      const { minRow, maxRow, minCol, maxCol } = selectionBounds;
+      return r >= minRow && r <= maxRow && c >= minCol && c <= maxCol;
+    },
+    [selectionBounds]
+  );
 
-  // Handle Copy
   useEffect(() => {
     const handleCopy = (e: ClipboardEvent) => {
-      if (!selectionStart || !selectionEnd) return;
+      if (!selectionBounds) return;
 
-      const minR = Math.min(selectionStart.r, selectionEnd.r);
-      const maxR = Math.max(selectionStart.r, selectionEnd.r);
-      const minC = Math.min(selectionStart.c, selectionEnd.c);
-      const maxC = Math.max(selectionStart.c, selectionEnd.c);
-
+      const { minRow, maxRow, minCol, maxCol } = selectionBounds;
       let text = "";
-      for (let r = minR; r <= maxR; r++) {
+
+      for (let r = minRow; r <= maxRow; r++) {
+        const rowCells = cells
+          .filter(
+            (cell) =>
+              cell.row === r &&
+              cell.col >= minCol &&
+              cell.col + cell.span - 1 <= maxCol
+          )
+          .sort((a, b) => a.col - b.col);
+
         let rowText = "";
-        // Reconstruct row text from cells strictly within the column bounds
-        // This is tricky because of sparse 'cells' array. 
-        // We can iterate visual columns and find the matching cell.
-        for (let c = minC; c <= maxC; c++) {
-           const cell = cells.find(cell => cell.row === r && cell.col === c);
-           if (cell) {
-             rowText += cell.char;
-             // If it's a wide char, skip the next column index
-             if (cell.span === 2) {
-               // We only append the char once, but the loop continues.
-               // However, we need to handle the loop correctly for wide chars crossing boundary?
-               // Actually, `cells` contains distinct items. A wide char at col X spans X and X+1.
-               // If our selection starts at X+1, we might miss the char or get half.
-               // For simplicity, if a cell overlaps the selection, include it.
-             }
-           } else {
-             // If no cell starts here, it might be the second half of a wide char
-             const prevCell = cells.find(cell => cell.row === r && cell.col === c - 1 && cell.span === 2);
-             if (!prevCell) {
-                 // Or just empty space not in cells list? 
-                 // Our cells list fills spaces, so this shouldn't happen unless bug.
-             }
-           }
+        let visualCol = minCol;
+
+        for (const cell of rowCells) {
+          if (cell.col > visualCol) {
+            rowText += " ".repeat(cell.col - visualCol);
+          }
+          rowText += cell.char;
+          visualCol = cell.col + cell.span;
         }
-        // Optimize: simpler 2D lookup or just filter the cells list
-        const rowCells = cells.filter(cell => 
-            cell.row === r && 
-            cell.col >= minC && 
-            (cell.col + cell.span - 1) <= maxC
-        ).sort((a, b) => a.col - b.col);
-        
-        // Simple join for now. 
-        // Note: Rectangular copy in terminals usually fills gaps with spaces.
-        // We need to preserve visual spacing.
-        
-        let visualCol = minC;
-        rowCells.forEach(cell => {
-           // Add padding if there's a gap between expected visualCol and cell.col
-           if (cell.col > visualCol) {
-             rowText += " ".repeat(cell.col - visualCol);
-           }
-           rowText += cell.char;
-           visualCol = cell.col + cell.span;
-        });
-        
+
         text += rowText + "\n";
       }
 
@@ -165,7 +154,7 @@ export function TerminalScreen({
 
     document.addEventListener("copy", handleCopy);
     return () => document.removeEventListener("copy", handleCopy);
-  }, [selectionStart, selectionEnd, cells]);
+  }, [selectionBounds, cells]);
 
   return (
     <div
@@ -176,15 +165,17 @@ export function TerminalScreen({
       style={{
         gridTemplateColumns: `repeat(${width}, 1ch)`,
         gridTemplateRows: `repeat(${height}, 2ch)`,
-        fontFamily: '"Maple Mono NF CN", ui-monospace, monospace',
+        fontFamily: TERMINAL_FONT_FAMILY,
         fontSize: "16px",
         lineHeight: "2ch",
       }}
       onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
+      onMouseLeave={handleMouseLeave}
     >
       {cells.map((cell) => {
-        const selected = isSelected(cell.row, cell.col) || (cell.span === 2 && isSelected(cell.row, cell.col + 1));
+        const selected =
+          isSelected(cell.row, cell.col) ||
+          (cell.span === 2 && isSelected(cell.row, cell.col + 1));
         return (
           <span
             key={cell.key}
@@ -203,4 +194,3 @@ export function TerminalScreen({
     </div>
   );
 }
-
