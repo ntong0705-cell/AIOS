@@ -14,10 +14,13 @@ export interface ScreenResponse {
   messages: ModelMessage[];
 }
 
-export async function generateScreenContent(): Promise<ScreenResponse> {
-  const messages: ModelMessage[] = [
-    { role: 'user', content: USER_PROMPT },
-  ];
+export async function generateScreenContent(
+  existingMessages: ModelMessage[] = []
+): Promise<ScreenResponse> {
+  const messages: ModelMessage[] =
+    existingMessages.length > 0
+      ? existingMessages
+      : [{ role: 'user', content: USER_PROMPT }];
 
   const { text } = await generateText({
     model: nvidia.chat('minimaxai/minimax-m2.1'),
@@ -29,19 +32,26 @@ export async function generateScreenContent(): Promise<ScreenResponse> {
   let processed = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 
   // 2. Extract content from code block (``` ... ```)
-  const codeBlockMatch = processed.match(/```(?:\w+)?\n([\s\S]*?)```/) || processed.match(/```([\s\S]*?)```/);
-  
+  const codeBlockMatch =
+    processed.match(/```(?:\w+)?\n([\s\S]*?)```/) ||
+    processed.match(/```([\s\S]*?)```/);
+
   let content = processed;
   if (codeBlockMatch) {
     content = codeBlockMatch[1].trim();
   }
 
+  const finalMessages: ModelMessage[] =
+    existingMessages.length === 0
+      ? [
+          { role: 'system', content: SYSTEM_PROMPT },
+          ...messages,
+          { role: 'assistant', content: text },
+        ]
+      : [...existingMessages, { role: 'assistant', content: text }];
+
   return {
     content,
-    messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      ...messages,
-      { role: 'assistant', content: text },
-    ],
+    messages: finalMessages,
   };
 }

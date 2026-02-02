@@ -6,9 +6,7 @@
     "src/components/**/*.{ts,tsx}",
     "src/lib/**/*.{ts,tsx}"
   ],
-  "project": [
-    "**/*.{ts,tsx}"
-  ],
+  "project": ["**/*.{ts,tsx}"],
   "ignore": [
     "**/*.d.ts",
     "postcss.config.mjs",

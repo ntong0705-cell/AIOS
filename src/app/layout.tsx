@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
-import "./globals.css";
+import type { Metadata } from 'next';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: "AIOS",
-  description: "AI Operating System",
+  title: 'AIOS',
+  description: 'AI Operating System',
 };
 
 export default function RootLayout({
@@ -26,9 +26,7 @@ export default function RootLayout({
           crossOrigin=""
         />
       </head>
-      <body className="antialiased">
-        {children}
-      </body>
+      <body className="antialiased">{children}</body>
     </html>
   );
 }

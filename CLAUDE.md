@@ -28,6 +28,7 @@ npm run knip
 ## Architecture
 
 ### Tech Stack
+
 - **Framework**: Next.js 16 with App Router
 - **React**: v19 with Server Components by default
 - **Styling**: Tailwind CSS v4 with CSS-first configuration
@@ -41,13 +42,15 @@ npm run knip
 src/
   app/
     actions.ts             # Server Actions for AI screen generation
+    prompts.ts             # System and user prompts for AI generation
     page.tsx               # Main page with terminal dashboard
     layout.tsx             # Root layout with font loading
     globals.css            # Tailwind v4 CSS configuration
 
   components/
     TerminalScreen.tsx     # Interactive ASCII terminal grid component (PascalCase)
-    DevTools.tsx           # Floating dev tools panel for debugging/regeneration
+    DevTools.tsx           # Floating dev tools panel with tabs (Messages/Env/Payload)
+    ChatMessage.tsx        # Chat message display component for DevTools
     ui/                    # shadcn/ui base components (kebab-case: button, alert-dialog, etc.)
 
   hooks/
@@ -71,17 +74,28 @@ The `TerminalScreen` component (`src/components/TerminalScreen.tsx`) is the core
 ### AI Screen Generation
 
 The app uses Next.js Server Actions (`src/app/actions.ts`) for AI-powered screen generation:
-- **Function**: `generateScreenContent()` - Generates ASCII/ANSI screen content via NVIDIA API
+
+- **Function**: `generateScreenContent()` - Returns `ScreenResponse` with content and message history
+- **Prompts**: Defined in `src/app/prompts.ts` (`SYSTEM_PROMPT`, `USER_PROMPT`)
 - **Model**: Minimax M2.1 via NVIDIA's API endpoint (`integrate.api.nvidia.com`)
 - **Grid System**: 30x20 grid where wide characters occupy 2 cells
 - **Style**: Early Mac System OS aesthetic (not TUI), minimal, no emoji
 
 **DevTools Component** (`src/components/DevTools.tsx`):
-- Floating debug panel (bottom-right)
-- Regenerate UI button with loading state
-- Grid stats (dimensions, character count)
-- Latency tracking
-- Raw output viewer with toggle
+
+- Floating debug panel (bottom-right, 400x500px)
+- **Tabs Interface**:
+  - **Messages**: Shows conversation history (system, user, assistant) via `ChatMessage` component
+  - **Env**: Regenerate UI button, grid stats (30x20), buffer size, latency
+  - **Payload**: Raw ASCII output viewer with scroll area
+- Collapsible to minimal button
+- Status bar with BUSY/READY state
+
+**ChatMessage Component** (`src/components/ChatMessage.tsx`):
+
+- Displays individual messages with role-based styling (user/assistant/system)
+- Uses `Avatar` component with icons (User, Bot, Cpu)
+- Monospace text formatting
 
 Requires `NVIDIA_API_KEY` environment variable.
 
