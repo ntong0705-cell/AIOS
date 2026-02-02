@@ -54,8 +54,7 @@ src/
     ChatMessage.tsx        # Markdown-enabled chat message display
     devtools/              # Modular dev tools panel
       index.tsx            # Main container with sidebar, resize handle
-      ContextModule.tsx    # Conversation flow with snapshots
-      FileSystemModule.tsx # Mock file system browser
+      ContextModule.tsx    # Conversation flow with system prompt editor
       LayoutModule.tsx     # Layout template library
     ui/                    # shadcn/ui base components (kebab-case: button, alert-dialog, etc.)
 
@@ -79,13 +78,15 @@ The `TerminalScreen` component (`src/components/TerminalScreen.tsx`) is the core
 - **Wide character support**: Uses `src/lib/char-utils.ts` to handle CJK characters and emoji that occupy 2 columns
 - **Selection system**: Mouse drag to select text, with visual highlighting
 - **Copy support**: Selected content can be copied to clipboard with proper formatting
+- **Focus management**: Selection only activates when clicking inside terminal; clicking outside clears selection
 
 ### AI Screen Generation
 
 The app uses Next.js Server Actions (`src/app/actions.ts`) for AI-powered screen generation:
 
-- **Function**: `generateScreenContent(existingMessages?)` - Returns `ScreenResponse` with content and message history. Supports conversation continuation when `existingMessages` is provided
-- **Prompts**: Defined in `src/content/prompts.ts` (`SYSTEM_PROMPT`, `USER_PROMPT`)
+- **Function**: `generateScreenContent(existingMessages?, customSystemPrompt?)` - Returns `ScreenResponse` with content and message history. Supports custom system prompt per buffer
+- **Function**: `saveSystemPrompt(newPrompt)` - Persists edited system prompt to `src/content/prompts.ts`
+- **Prompts**: Defined in `src/content/prompts.ts` (`SYSTEM_PROMPT`, `USER_PROMPT`). Runtime edits sync to file via Server Action
 - **Model**: Minimax M2.1 via NVIDIA's API endpoint (`integrate.api.nvidia.com`)
 - **Grid System**: 30x20 grid where wide characters occupy 2 cells
 - **Style**: Early Mac System OS aesthetic (not TUI), minimal, no emoji
@@ -93,12 +94,11 @@ The app uses Next.js Server Actions (`src/app/actions.ts`) for AI-powered screen
 **DevTools Module** (`src/components/devtools/`):
 
 - Fixed right sidebar with adjustable width (drag edge to resize)
-- **Sidebar Navigation**: Icon tabs (对话流, 文件树, 预设库, 缓存区, 内核配置)
-- **对话流 (Context)**: Conversation history with search, JSON edit mode, snapshots
-- **文件树 (Files)**: Mock file system browser with expandable folders
+- **Sidebar Navigation**: Icon tabs (对话流, 预设库, 缓存区, 内核配置)
+- **对话流 (Context)**: Conversation history, system prompt editor, snapshots, JSON edit mode
 - **预设库 (Layout)**: Built-in layout templates for quick testing
 - **内核配置 (Env)**: Grid overlay toggle, grid stats (30x20), latency display
-- **Features**: Cell hover info, role injection (user/system), localStorage snapshots
+- **Features**: Cell hover info, message inline editing, localStorage snapshots with system prompt sync
 
 **ChatMessage Component** (`src/components/ChatMessage.tsx`):
 

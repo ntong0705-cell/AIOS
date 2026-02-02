@@ -29,8 +29,7 @@ Read before entering this section:
 - `TerminalScreen.tsx` - ASCII grid rendering engine
 - `devtools/` - Debug panel with modular architecture
   - `index.tsx` - Main container with sidebar navigation
-  - `ContextModule.tsx` - Conversation flow with snapshots
-  - `FileSystemModule.tsx` - Mock file system browser
+  - `ContextModule.tsx` - Conversation flow with system prompt editor
   - `LayoutModule.tsx` - Layout template library
 - `ChatMessage.tsx` - Markdown-enabled message display
 

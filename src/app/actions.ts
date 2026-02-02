@@ -18,9 +18,22 @@ export interface ScreenResponse {
 
 export async function saveSystemPrompt(newPrompt: string) {
   const filePath = path.join(process.cwd(), 'src/content/prompts.ts');
+  
+  let existingContent = '';
+  try {
+    existingContent = fs.readFileSync(filePath, 'utf8');
+  } catch (e) {
+    // If file doesn't exist, use a default template
+    existingContent = `export const SYSTEM_PROMPT = \`\`;\nexport const USER_PROMPT = \`\`;`;
+  }
+
+  // Extract USER_PROMPT using regex to preserve it
+  const userPromptMatch = existingContent.match(/export const USER_PROMPT = `([\s\S]*?)`;/);
+  const userPromptValue = userPromptMatch ? userPromptMatch[1] : '';
+
   const content = `export const SYSTEM_PROMPT = \`${newPrompt.replace(/`/g, '\\`').replace(/\${/g, '\\${')}\`;
 
-export const USER_PROMPT = '';
+export const USER_PROMPT = \`${userPromptValue}\`;
 `;
   fs.writeFileSync(filePath, content, 'utf8');
   return { success: true };
