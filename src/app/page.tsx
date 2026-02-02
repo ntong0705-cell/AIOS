@@ -1,53 +1,52 @@
 "use client";
 
-import { useState } from "react";
-import { TerminalScreen, Coordinate } from "@/components/TerminalScreen";
-import { DevCard } from "@/components/DevCard";
-import { SYSTEM_DASHBOARD } from "@/lib/data/ascii-ui";
-import { SYSTEM_MONITOR_DATA } from "@/lib/data/system-messages";
+import { useState, useEffect, useCallback } from "react";
+import { TerminalScreen } from "@/components/TerminalScreen";
+import { DevTools } from "@/components/DevTools";
+import { generateScreenContent } from "./actions";
 
 export default function Home() {
-  const [cursorPos, setCursorPos] = useState<Coordinate | null>(null);
+  const [content, setContent] = useState<string>("");
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [latency, setLatency] = useState<number>(0);
 
-  const { title, labels, values } = SYSTEM_MONITOR_DATA;
+  const refreshContent = useCallback(async () => {
+    setIsLoading(true);
+    const startTime = performance.now();
+    try {
+      const newContent = await generateScreenContent();
+      setContent(newContent);
+    } catch (error) {
+      console.error("Failed to generate content:", error);
+    } finally {
+      const endTime = performance.now();
+      setLatency(Math.round(endTime - startTime));
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshContent();
+  }, [refreshContent]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-100 p-8 overflow-x-hidden">
       <div className="relative">
         {/* Screen centered */}
         <TerminalScreen
-          content={SYSTEM_DASHBOARD}
+          content={content}
           width={30}
           height={20}
-          onSelectionChange={setCursorPos}
         />
 
-        {/* DevCard positioned absolutely on the right */}
-        <div className="absolute left-full top-0 ml-8">
-          <DevCard title={title} className="w-[25ch]">
-            <div className="flex justify-between">
-              <span>{labels.status}</span>
-              <span className={values.statusClassName}>{values.status}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>{labels.latency}</span>
-              <span>{values.latency}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>{labels.memory}</span>
-              <span>{values.memory}</span>
-            </div>
-            <div className="flex justify-between border-t border-dashed border-zinc-300 pt-2 mt-2">
-              <span>{labels.cursor}</span>
-              <span className="font-bold">
-                {cursorPos ? `(${cursorPos.r + 1},${cursorPos.c + 1})` : values.cursorReady}
-              </span>
-            </div>
-            <div className="mt-4 border-t border-dashed border-zinc-300 pt-2">
-              <p className="opacity-50 text-[10px]">{labels.build} {values.build}</p>
-            </div>
-          </DevCard>
-        </div>
+        <DevTools
+          content={content}
+          width={30}
+          height={20}
+          onRefresh={refreshContent}
+          isLoading={isLoading}
+          latency={latency}
+        />
       </div>
     </div>
   );

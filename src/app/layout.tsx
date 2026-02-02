@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { APP_METADATA } from "@/lib/data/metadata";
 
 export const metadata: Metadata = {
-  title: APP_METADATA.title,
-  description: APP_METADATA.description,
+  title: "AIOS",
+  description: "AI Operating System",
 };
 
 export default function RootLayout({
@@ -13,7 +12,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang={APP_METADATA.defaultLanguage}>
+    <html lang="en">
       <head>
         <link
           href="https://fontsapi.zeoseven.com/442/main/result.css"

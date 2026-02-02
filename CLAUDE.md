@@ -40,24 +40,23 @@ npm run knip
 ```
 src/
   app/
-    api/chat/route.ts      # NVIDIA AI streaming endpoint
+    actions.ts             # Server Actions for AI screen generation
     page.tsx               # Main page with terminal dashboard
     layout.tsx             # Root layout with font loading
     globals.css            # Tailwind v4 CSS configuration
 
   components/
     TerminalScreen.tsx     # Interactive ASCII terminal grid component (PascalCase)
-    DevCard.tsx            # Developer info card component (PascalCase)
+    DevTools.tsx           # Floating dev tools panel for debugging/regeneration
     ui/                    # shadcn/ui base components (kebab-case: button, alert-dialog, etc.)
+
+  hooks/
+    use-mobile.ts          # Mobile breakpoint detection hook
 
   lib/
     utils.ts               # cn() utility for Tailwind classes
     char-utils.ts          # Unicode wide character detection (CJK/emoji)
     constants.ts           # TERMINAL_FONT_FAMILY and other constants
-    data/
-      ascii-ui.ts          # SYSTEM_DASHBOARD ASCII art content
-      metadata.ts          # App metadata
-      system-messages.ts   # System monitor data labels/values
 ```
 
 ### Terminal Screen Architecture
@@ -69,12 +68,20 @@ The `TerminalScreen` component (`src/components/TerminalScreen.tsx`) is the core
 - **Selection system**: Mouse drag to select text, with visual highlighting
 - **Copy support**: Selected content can be copied to clipboard with proper formatting
 
-### AI Chat Integration
+### AI Screen Generation
 
-The chat API (`src/app/api/chat/route.ts`) uses:
-- NVIDIA's API endpoint (`integrate.api.nvidia.com`)
-- Minimax M2.1 model
-- Streaming responses via Vercel AI SDK
+The app uses Next.js Server Actions (`src/app/actions.ts`) for AI-powered screen generation:
+- **Function**: `generateScreenContent()` - Generates ASCII/ANSI screen content via NVIDIA API
+- **Model**: Minimax M2.1 via NVIDIA's API endpoint (`integrate.api.nvidia.com`)
+- **Grid System**: 30x20 grid where wide characters occupy 2 cells
+- **Style**: Early Mac System OS aesthetic (not TUI), minimal, no emoji
+
+**DevTools Component** (`src/components/DevTools.tsx`):
+- Floating debug panel (bottom-right)
+- Regenerate UI button with loading state
+- Grid stats (dimensions, character count)
+- Latency tracking
+- Raw output viewer with toggle
 
 Requires `NVIDIA_API_KEY` environment variable.
 
