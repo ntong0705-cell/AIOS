@@ -78,7 +78,7 @@ export const DevTools = React.memo(function DevTools({
         <div className="flex items-center gap-2 text-zinc-800 font-bold">
           <Activity className="w-3 h-3" />
           <span className="tracking-tight uppercase text-[10px]">
-            Debug_Panel
+            DEBUG PANEL
           </span>
           <span className="text-zinc-400 font-normal opacity-50">v1.0.0</span>
         </div>
@@ -175,7 +175,7 @@ export const DevTools = React.memo(function DevTools({
                   disabled={isLoading}
                   className="h-8 px-4 border border-zinc-900 text-zinc-900 hover:bg-zinc-900 hover:text-white disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-zinc-900 transition-none font-bold uppercase tracking-widest text-[9px] w-full text-center"
                 >
-                  {isLoading ? 'Executing...' : 'Regenerate_UI'}
+                  {isLoading ? 'Executing...' : 'REGENERATE UI'}
                 </button>
               </div>
 
@@ -227,9 +227,9 @@ export const DevTools = React.memo(function DevTools({
             ● {isLoading ? 'BUSY' : 'READY'}
           </span>
           <span className="opacity-50">|</span>
-          <span>Buffer_Flush_OK</span>
+          <span>BUFFER FLUSH OK</span>
         </div>
-        <div className="font-bold text-zinc-400">AIOS_KRNL_30X20</div>
+        <div className="font-bold text-zinc-400">AIOS KRNL 30X20</div>
       </div>
     </div>
   );

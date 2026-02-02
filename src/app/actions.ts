@@ -2,7 +2,7 @@
 
 import { generateText, type ModelMessage } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
-import { SYSTEM_PROMPT, USER_PROMPT } from './prompts';
+import { SYSTEM_PROMPT, USER_PROMPT } from '@/content/prompts';
 
 const nvidia = createOpenAI({
   apiKey: process.env.NVIDIA_API_KEY,
