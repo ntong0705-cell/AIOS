@@ -21,7 +21,7 @@
 - Navigation (Button, Switch, Separator)
 
 **When to build custom:**
-- Domain-specific components (e.g., `TerminalScreen`, `DevCard`)
+- Domain-specific components (e.g., `TerminalScreen.tsx`, `DevCard.tsx`)
 - Visualizations requiring unique rendering logic
 - Components that don't exist in the library ecosystem
 
@@ -58,6 +58,19 @@ export function ActionButton({ isLoading, children, ...props }: ActionButtonProp
 }
 ```
 
+## File Naming Conventions
+
+### Component Files
+
+| Location | Naming Convention | Examples |
+|----------|------------------|----------|
+| `src/components/ui/` | **kebab-case** (shadcn/ui standard) | `button.tsx`, `alert-dialog.tsx`, `dropdown-menu.tsx` |
+| `src/components/` | **PascalCase** (custom composite components) | `TerminalScreen.tsx`, `DevCard.tsx` |
+
+**Rule:**
+- Base UI primitives from shadcn/ui use **kebab-case** (e.g., `alert-dialog.tsx`)
+- Custom domain-specific composite components use **PascalCase** (e.g., `TerminalScreen.tsx`)
+
 ## How to Add a New ASCII Screen
 
 1.  **Define Content:**
@@ -65,7 +78,7 @@ export function ActionButton({ isLoading, children, ...props }: ActionButtonProp
     *   Export a constant string: `export const MY_SCREEN = "..."`.
 2.  **Compose Intent:**
     *   Import the constant in your page or layout.
-    *   Pass it to `<TerminalScreen content={MY_SCREEN} />`.
+    *   Pass it to `<TerminalScreen content={MY_SCREEN} />` (import from `@/components/TerminalScreen`).
 
 ## How to Handle Wide Character Exceptions
 

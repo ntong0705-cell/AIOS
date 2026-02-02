@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { TerminalScreen, Coordinate } from "@/components/terminal-screen";
-import { DevCard } from "@/components/dev-card";
+import { TerminalScreen, Coordinate } from "@/components/TerminalScreen";
+import { DevCard } from "@/components/DevCard";
 import { SYSTEM_DASHBOARD } from "@/lib/data/ascii-ui";
 import { SYSTEM_MONITOR_DATA } from "@/lib/data/system-messages";
 

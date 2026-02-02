@@ -46,9 +46,9 @@ src/
     globals.css            # Tailwind v4 CSS configuration
 
   components/
-    terminal-screen.tsx    # Interactive ASCII terminal grid component
-    dev-card.tsx           # Developer info card component
-    ui/                    # shadcn/ui components (button, input, etc.)
+    TerminalScreen.tsx     # Interactive ASCII terminal grid component (PascalCase)
+    DevCard.tsx            # Developer info card component (PascalCase)
+    ui/                    # shadcn/ui base components (kebab-case: button, alert-dialog, etc.)
 
   lib/
     utils.ts               # cn() utility for Tailwind classes
@@ -62,7 +62,7 @@ src/
 
 ### Terminal Screen Architecture
 
-The `TerminalScreen` component (`src/components/terminal-screen.tsx`) is the core interactive element:
+The `TerminalScreen` component (`src/components/TerminalScreen.tsx`) is the core interactive element:
 
 - **Grid-based rendering**: Creates a fixed-width x height grid of characters
 - **Wide character support**: Uses `src/lib/char-utils.ts` to handle CJK characters and emoji that occupy 2 columns

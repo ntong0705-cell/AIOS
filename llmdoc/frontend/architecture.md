@@ -4,7 +4,7 @@
 
 ## The Rendering Engine: `TerminalScreen`
 
-The core of the UI is the `TerminalScreen` component (`src/components/terminal-screen.tsx`).
+The core of the UI is the `TerminalScreen` component (`src/components/TerminalScreen.tsx`).
 
 ### Responsibilities
 1.  **Parsing:** Converts raw ASCII strings (from `src/lib/data/`) into a structured 2D grid.
@@ -13,4 +13,4 @@ The core of the UI is the `TerminalScreen` component (`src/components/terminal-s
 4.  **Interaction:** Handles rectangular selection and clipboard copying.
 
 ### Data Flow
-`Static Data (src/lib/data)` -> `Page (src/app/)` -> `TerminalScreen (src/components/)`
+`Static Data (src/lib/data)` -> `Page (src/app/)` -> `TerminalScreen (src/components/TerminalScreen.tsx)`
