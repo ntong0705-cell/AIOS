@@ -2,6 +2,62 @@
 
 **Scope:** Frontend / UI Agents
 
+## Component Development Principles
+
+### 1. Prefer Established Libraries Over Custom Solutions
+
+**Rule:** Before building a custom component, check if a suitable solution exists in the project's dependencies.
+
+**Available Libraries:**
+- **shadcn/ui** - Primary UI component library (built on Radix UI)
+- **Radix UI** - Headless UI primitives (accessibility, keyboard navigation)
+- **Base UI** - Alternative headless primitives
+- **Lucide React** - Icon library
+
+**When to use shadcn/ui:**
+- Forms (Input, Textarea, Select, Combobox, Label)
+- Overlays (Dialog, Alert Dialog, Dropdown Menu)
+- Feedback (Badge, Alert)
+- Navigation (Button, Switch, Separator)
+
+**When to build custom:**
+- Domain-specific components (e.g., `TerminalScreen`, `DevCard`)
+- Visualizations requiring unique rendering logic
+- Components that don't exist in the library ecosystem
+
+**How to add a shadcn component:**
+```bash
+npx shadcn add button
+npx shadcn add dialog
+```
+
+### 2. Extending vs. Creating
+
+If a shadcn component is close to what you need:
+1. **Extend it** - Wrap the component with additional props/logic
+2. **Style override** - Use `className` with `cn()` utility
+3. **Create new** - Only when the component doesn't exist
+
+**Example: Extending a Button**
+```tsx
+import { Button, buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+
+interface ActionButtonProps {
+  variant?: "default" | "destructive"
+  isLoading?: boolean
+  children: React.ReactNode
+}
+
+export function ActionButton({ isLoading, children, ...props }: ActionButtonProps) {
+  return (
+    <Button disabled={isLoading} {...props}>
+      {isLoading ? <Spinner /> : children}
+    </Button>
+  )
+}
+```
+
 ## How to Add a New ASCII Screen
 
 1.  **Define Content:**

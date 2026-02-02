@@ -15,3 +15,15 @@
 
 *   **Atomic Responsibility:** One component, one job.
 *   **Client Boundaries:** Explicitly mark interactive components with `"use client"`.
+
+## Library-First Development
+
+**Principle:** Reuse over Reinvention.
+
+Before implementing a custom solution:
+
+1.  **Check existing dependencies** - shadcn/ui, Radix UI, Base UI
+2.  **Use `npx shadcn add <component>`** - For standard UI patterns
+3.  **Extend, don't duplicate** - Wrap existing components rather than rebuilding
+
+**Rationale:** Mature libraries provide accessibility, keyboard navigation, and tested behavior out of the box. Custom implementations introduce maintenance burden and accessibility risks.

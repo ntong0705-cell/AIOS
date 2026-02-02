@@ -8,13 +8,13 @@ This directory serves as the knowledge base for the project. It is structured by
 
 Identify your current role and load **only** the relevant documents.
 
-| Role / Intent | Path to Load | Description |
-| :--- | :--- | :--- |
-| **ALL AGENTS** | `llmdoc/core/agent-instructions.md` | **MANDATORY**: System prompt supplement and persona. |
-| **Architect / Lead** | `llmdoc/core/*.md` | Global philosophy (KQV) and project-wide standards. |
-| **Frontend Developer** | `llmdoc/frontend/*.md` | UI components, rendering engine, and asset pipelines. |
-| **LlmDoc Manager** | `llmdoc/core/llmdoc-manager-instructions.md` | **Maintains this directory**. Ensures scoping and freshness. |
-| **New Agent Onboarding** | `llmdoc/core/philosophy.md` | Understanding the "Intent-Content Separation" mandate. |
+| Role / Intent            | Path to Load                                     | Description                                                                                |
+| :----------------------- | :----------------------------------------------- | :----------------------------------------------------------------------------------------- |
+| **Architect / Lead**     | `llmdoc/core/*.md`                               | Global philosophy (KQV) and project-wide standards.                                        |
+| **Frontend Developer**   | `llmdoc/frontend/*.md`                           | UI components, rendering engine, and asset pipelines.                                      |
+| **Frontend Performance** | `llmdoc/frontend/vercel-react-best-practices.md` | React/Next.js performance optimization guidelines.                                         |
+| **LlmDoc Manager**       | `llmdoc/Agent_for_subagent.md`                   | **Maintains this directory**. Only llmdoc manager can read. Ensures scoping and freshness. |
+| **New Agent Onboarding** | `llmdoc/core/philosophy.md`                      | Understanding the "Intent-Content Separation" mandate.                                     |
 
 ## 🚫 Rules
 
