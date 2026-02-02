@@ -79,9 +79,11 @@ export const TerminalScreen = React.memo(function TerminalScreen({
   showGrid = false,
   onCellHover,
 }: TerminalScreenProps) {
+  const containerRef = React.useRef<HTMLDivElement>(null);
   const [selectionStart, setSelectionStart] = useState<Coordinate | null>(null);
   const [selectionEnd, setSelectionEnd] = useState<Coordinate | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
+  const [isTerminalActive, setIsTerminalActive] = useState(false);
 
   const cells = useMemo(
     () => createGridCells(content, width, height),
@@ -95,6 +97,7 @@ export const TerminalScreen = React.memo(function TerminalScreen({
 
   const handleMouseDown = useCallback(
     (r: number, c: number) => {
+      setIsTerminalActive(true);
       const coord = { r, c };
       setSelectionStart(coord);
       setSelectionEnd(coord);
@@ -125,6 +128,13 @@ export const TerminalScreen = React.memo(function TerminalScreen({
     }
   }, [isSelecting]);
 
+  const clearSelection = useCallback(() => {
+    setSelectionStart(null);
+    setSelectionEnd(null);
+    setIsSelecting(false);
+    onSelectionChange?.(null);
+  }, [onSelectionChange]);
+
   const isSelected = useCallback(
     (r: number, c: number) => {
       if (!selectionBounds) return false;
@@ -136,7 +146,7 @@ export const TerminalScreen = React.memo(function TerminalScreen({
 
   useEffect(() => {
     const handleCopy = (e: ClipboardEvent) => {
-      if (!selectionBounds) return;
+      if (!selectionBounds || !isTerminalActive) return;
 
       const { minRow, maxRow, minCol, maxCol } = selectionBounds;
       let text = '';
@@ -171,7 +181,20 @@ export const TerminalScreen = React.memo(function TerminalScreen({
 
     document.addEventListener('copy', handleCopy);
     return () => document.removeEventListener('copy', handleCopy);
-  }, [selectionBounds, cells]);
+  }, [selectionBounds, cells, isTerminalActive]);
+
+  useEffect(() => {
+    const handleDocumentMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (containerRef.current?.contains(target)) return;
+      setIsTerminalActive(false);
+      clearSelection();
+    };
+
+    document.addEventListener('mousedown', handleDocumentMouseDown);
+    return () =>
+      document.removeEventListener('mousedown', handleDocumentMouseDown);
+  }, [clearSelection]);
 
   const gridStyle = useMemo(
     () => ({
@@ -191,6 +214,7 @@ export const TerminalScreen = React.memo(function TerminalScreen({
         className
       )}
       style={gridStyle}
+      ref={containerRef}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
         handleMouseLeave();

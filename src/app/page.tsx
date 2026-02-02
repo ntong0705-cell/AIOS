@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UIMessage } from 'ai';
 import { cn } from '@/lib/utils';
 import { DevTools } from '@/components/devtools';
@@ -11,10 +11,11 @@ import { SYSTEM_PROMPT, USER_PROMPT } from '@/content/prompts';
 export default function Home() {
   const [activeBuffer, setActiveBuffer] = useState<string>('default');
   const [buffers, setBuffers] = useState<
-    Record<string, { content: string; messages: UIMessage[] }>
+    Record<string, { content: string; messages: UIMessage[]; systemPrompt: string }>
   >({
     default: {
       content: '',
+      systemPrompt: SYSTEM_PROMPT,
       messages: [
         {
           id: 'system-init',
@@ -28,9 +29,11 @@ export default function Home() {
   const currentBuffer = buffers[activeBuffer] || buffers.default;
   const content = currentBuffer.content;
   const messages = currentBuffer.messages;
+  const systemPrompt = currentBuffer.systemPrompt;
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [latency, setLatency] = useState<number>(0);
+  const buffersRef = useRef(buffers);
 
   // Debugging states
   const [showGrid, setShowGrid] = useState(false);
@@ -65,12 +68,13 @@ export default function Home() {
 
     const startTime = performance.now();
     try {
-      const response = await generateScreenContent([]);
+      const response = await generateScreenContent([], systemPrompt);
       const endTime = performance.now();
 
       setBuffers((prev) => ({
         ...prev,
         [activeBuffer]: {
+          ...prev[activeBuffer],
           content: response.content,
           messages: convertToUIMessages(response.messages),
         },
@@ -82,14 +86,32 @@ export default function Home() {
     } finally {
       setIsLoading(false);
     }
-  }, [convertToUIMessages]);
+  }, [convertToUIMessages, systemPrompt, activeBuffer]);
 
   const setMessagesForActiveBuffer = useCallback(
-    (newMessages: UIMessage[]) => {
-      setBuffers((prev) => ({
-        ...prev,
-        [activeBuffer]: { ...prev[activeBuffer], messages: newMessages },
-      }));
+    (newMessages: UIMessage[] | ((prev: UIMessage[]) => UIMessage[])) => {
+      setBuffers((prev) => {
+        const currentMsgs = prev[activeBuffer]?.messages || prev.default.messages;
+        const resolvedMsgs = typeof newMessages === 'function' ? newMessages(currentMsgs) : newMessages;
+        return {
+          ...prev,
+          [activeBuffer]: { ...prev[activeBuffer], messages: resolvedMsgs },
+        };
+      });
+    },
+    [activeBuffer]
+  );
+
+  const setSystemPromptForActiveBuffer = useCallback(
+    (newPrompt: string | ((prev: string) => string)) => {
+      setBuffers((prev) => {
+        const currentPrompt = prev[activeBuffer]?.systemPrompt || prev.default.systemPrompt;
+        const resolvedPrompt = typeof newPrompt === 'function' ? newPrompt(currentPrompt) : newPrompt;
+        return {
+          ...prev,
+          [activeBuffer]: { ...prev[activeBuffer], systemPrompt: resolvedPrompt },
+        };
+      });
     },
     [activeBuffer]
   );
@@ -106,7 +128,9 @@ export default function Home() {
         parts: [{ type: 'text', text }],
       };
 
-      const updatedMessages = [...messages, newUserMessage];
+      const latestBuffer =
+        buffersRef.current[activeBuffer] || buffersRef.current.default;
+      const updatedMessages = [...latestBuffer.messages, newUserMessage];
 
       // Update local state immediately
       setBuffers((prev) => ({
@@ -115,12 +139,13 @@ export default function Home() {
       }));
 
       try {
-        const response = await generateScreenContent(updatedMessages as any);
+        const response = await generateScreenContent(updatedMessages as any, systemPrompt);
         const endTime = performance.now();
 
         setBuffers((prev) => ({
           ...prev,
           [activeBuffer]: {
+            ...prev[activeBuffer],
             content: response.content,
             messages: convertToUIMessages(response.messages),
           },
@@ -133,12 +158,16 @@ export default function Home() {
         setIsLoading(false);
       }
     },
-    [messages, activeBuffer, convertToUIMessages]
+    [activeBuffer, convertToUIMessages, systemPrompt]
   );
 
   useEffect(() => {
     // Initial load: don't auto-refresh, wait for user interaction
   }, []);
+
+  useEffect(() => {
+    buffersRef.current = buffers;
+  }, [buffers]);
 
   const createBuffer = useCallback(() => {
     const name = prompt(
@@ -150,6 +179,7 @@ export default function Home() {
       ...prev,
       [name]: {
         content: '',
+        systemPrompt: SYSTEM_PROMPT,
         messages: [
           {
             id: `system-init-${name}`,
@@ -200,6 +230,8 @@ export default function Home() {
           content={content}
           messages={messages}
           setMessages={setMessagesForActiveBuffer}
+          systemPrompt={systemPrompt}
+          setSystemPrompt={setSystemPromptForActiveBuffer}
           width={30}
           height={20}
           onRefresh={() => {}} // Removed auto-refresh as per previous instruction

@@ -21,6 +21,9 @@ npm run start
 # Lint with ESLint
 npm run lint
 
+# Run tests
+npm run test
+
 # Find unused code/dependencies
 npm run knip
 ```
@@ -48,8 +51,12 @@ src/
 
   components/
     TerminalScreen.tsx     # Interactive ASCII terminal grid component (PascalCase)
-    DevTools.tsx           # Floating dev tools panel with tabs (Messages/Env/Payload)
-    ChatMessage.tsx        # Chat message display component for DevTools
+    ChatMessage.tsx        # Markdown-enabled chat message display
+    devtools/              # Modular dev tools panel
+      index.tsx            # Main container with sidebar, resize handle
+      ContextModule.tsx    # Conversation flow with snapshots
+      FileSystemModule.tsx # Mock file system browser
+      LayoutModule.tsx     # Layout template library
     ui/                    # shadcn/ui base components (kebab-case: button, alert-dialog, etc.)
 
   content/
@@ -83,23 +90,22 @@ The app uses Next.js Server Actions (`src/app/actions.ts`) for AI-powered screen
 - **Grid System**: 30x20 grid where wide characters occupy 2 cells
 - **Style**: Early Mac System OS aesthetic (not TUI), minimal, no emoji
 
-**DevTools Component** (`src/components/DevTools.tsx`):
+**DevTools Module** (`src/components/devtools/`):
 
-- Floating debug panel (bottom-right, 400x500px)
-- **Tabs Interface**:
-  - **Messages**: Shows conversation history (system, user, assistant) via `ChatMessage` component
-    - **Chat Input**: Textarea with autosize, Enter to send, Shift+Enter for newline
-  - **Env**: Regenerate UI button, grid stats (30x20), buffer size, latency
-  - **Payload**: Raw ASCII output viewer with scroll area
-- **Interactive**: Supports sending messages to continue the conversation
-- Collapsible to minimal button
-- Status bar with BUSY/READY state
+- Fixed right sidebar with adjustable width (drag edge to resize)
+- **Sidebar Navigation**: Icon tabs (对话流, 文件树, 预设库, 缓存区, 内核配置)
+- **对话流 (Context)**: Conversation history with search, JSON edit mode, snapshots
+- **文件树 (Files)**: Mock file system browser with expandable folders
+- **预设库 (Layout)**: Built-in layout templates for quick testing
+- **内核配置 (Env)**: Grid overlay toggle, grid stats (30x20), latency display
+- **Features**: Cell hover info, role injection (user/system), localStorage snapshots
 
 **ChatMessage Component** (`src/components/ChatMessage.tsx`):
 
-- Displays individual messages with role-based styling (user/assistant/system)
-- Uses `Avatar` component with icons (User, Bot, Cpu)
-- Monospace text formatting
+- Markdown rendering via `react-markdown` + `remark-gfm`
+- Collapsible "TRACE" section for `<think>` blocks
+- Role-based left border colors (user=blue, assistant=dark, system=gray)
+- Custom styled headings, code blocks, tables
 
 Requires `NVIDIA_API_KEY` environment variable.
 

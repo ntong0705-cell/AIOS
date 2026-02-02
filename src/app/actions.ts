@@ -3,6 +3,8 @@
 import { generateText, type ModelMessage } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { SYSTEM_PROMPT, USER_PROMPT } from '@/content/prompts';
+import fs from 'fs';
+import path from 'path';
 
 const nvidia = createOpenAI({
   apiKey: process.env.NVIDIA_API_KEY,
@@ -12,6 +14,16 @@ const nvidia = createOpenAI({
 export interface ScreenResponse {
   content: string;
   messages: ModelMessage[];
+}
+
+export async function saveSystemPrompt(newPrompt: string) {
+  const filePath = path.join(process.cwd(), 'src/content/prompts.ts');
+  const content = `export const SYSTEM_PROMPT = \`${newPrompt.replace(/`/g, '\\`').replace(/\${/g, '\\${')}\`;
+
+export const USER_PROMPT = '';
+`;
+  fs.writeFileSync(filePath, content, 'utf8');
+  return { success: true };
 }
 
 export async function generateScreenContent(

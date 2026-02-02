@@ -34,46 +34,55 @@ The screen content is dynamically generated via Server Actions:
 
 ## DevTools Panel
 
-**Component**: `src/components/DevTools.tsx`
+**Location**: `src/components/devtools/`
 
-A floating development/debugging panel (400x500px, bottom-right) with tabbed interface:
+A modular development/debugging panel (fixed right sidebar, adjustable width) with sidebar navigation:
+
+### Architecture
+
+```
+devtools/
+├── index.tsx           # Main DevTools container, sidebar, resize handle
+├── ContextModule.tsx   # 对话流 - conversation history, chat input, snapshots
+├── FileSystemModule.tsx # 文件树 - mock file system browser
+└── LayoutModule.tsx    # 预设库 - layout templates
+```
 
 ### Tabs
 
-1.  **Messages**: Displays conversation history
-    - Uses `ChatMessage` component for each message
-    - Shows system prompt, user prompt, and AI response
-    - **Chat Input**: Auto-sizing textarea with InputGroup, Enter to send, Shift+Enter for newline
+| Tab | Module | Purpose |
+|-----|--------|---------|
+| **对话流** | `ContextModule` | Conversation history with search, snapshots, JSON edit mode |
+| **文件树** | `FileSystemModule` | Mock file system browser with expandable folders |
+| **预设库** | `LayoutModule` | Built-in layout templates (file browser, window stack, etc.) |
+| **缓存区** | (inline) | Raw ASCII output viewer |
+| **内核配置** | (inline) | Grid overlay toggle, grid stats (30x20), latency |
 
-2.  **Env**: Control and status panel
-    - **Regenerate_UI**: Button to trigger new content generation
-    - **State Grid**: Displays grid dimensions (30x20) and buffer size
-    - Latency display in header
+### Features
 
-3.  **Payload**: Raw content viewer
-    - Scrollable view of raw ASCII output
-    - Uses `ScrollArea` component
-
-### Conversation Support
-
-The DevTools panel supports interactive conversations with the AI:
-
-- **onSendMessage**: Callback prop for sending user messages
-- Messages are appended to conversation history
-- AI responds with updated screen content based on full context
+- **Resizable panel**: Drag left edge to resize (200px - 1200px)
+- **Sidebar navigation**: Icon-based tab switching
+- **Grid overlay**: Toggle visual grid in Env tab
+- **Cell hover info**: Displays row:col and character under cursor
+- **Snapshot system**: Save/load conversation states (localStorage)
+- **Role injection**: Send messages as user or system
 
 ### Props Interface
 
 ```typescript
 interface DevToolsProps {
-  content: string; // Current screen content
-  messages: ModelMessage[]; // Conversation history
-  width: number; // Grid width (30)
-  height: number; // Grid height (20)
-  onRefresh: () => void; // Regenerate callback
-  onSendMessage: (text: string) => void; // Send user message callback
-  isLoading: boolean; // Generation state
-  latency?: number; // Response time in ms
+  content: string;           // Current screen content
+  messages: UIMessage[];     // Conversation history
+  setMessages: (msgs: UIMessage[]) => void; // Update messages
+  width: number;             // Grid width (30)
+  height: number;            // Grid height (20)
+  onRefresh: () => void;     // Regenerate callback
+  onSendMessage: (text: string, role?: string) => void; // Send message
+  isLoading: boolean;        // Generation state
+  latency?: number;          // Response time in ms
+  showGrid: boolean;         // Grid overlay state
+  onToggleGrid: () => void;  // Toggle grid callback
+  hoveredCell: { char: string; r: number; c: number; span: number } | null;
 }
 ```
 
@@ -81,17 +90,18 @@ interface DevToolsProps {
 
 **Component**: `src/components/ChatMessage.tsx`
 
-Displays individual chat messages in the DevTools Messages tab:
+Displays individual chat messages in the DevTools Messages tab with Markdown rendering:
 
-- **Role indicators**: User (blue), Assistant (dark), System (red)
-- **Avatar icons**: Uses `Avatar` component with Lucide icons (User, Bot, Cpu)
-- **Styling**: Monospace font, role-based colors, uppercase role labels
+- **Role indicators**: Left border color (User=blue, Assistant=dark, System=gray)
+- **Markdown rendering**: Uses `react-markdown` with `remark-gfm` for tables, code blocks
+- **Thinking chain**: Collapsible "TRACE" section for `<think>` blocks
+- **Custom components**: H1-H3 rendered as styled divs, code blocks with border styling
 
 ### Props Interface
 
 ```typescript
 interface ChatMessageProps {
-  message: ModelMessage; // Message from ai-sdk
+  message: UIMessage; // Message from ai-sdk (UIMessage type)
   className?: string;
 }
 ```

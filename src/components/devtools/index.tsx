@@ -3,16 +3,13 @@
 import React, { useState, useCallback, useRef } from 'react';
 import {
   MessageSquare,
-  Terminal as PromptIcon,
   Layout as LayoutIcon,
-  Wrench,
   Code,
   Settings,
   ChevronRight,
   MousePointer2,
   Cpu,
   Activity,
-  FolderTree,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -21,12 +18,13 @@ import type { UIMessage } from 'ai';
 // 模块组件
 import { ContextModule } from './ContextModule';
 import { LayoutModule } from './LayoutModule';
-import { FileSystemModule } from './FileSystemModule';
 
 interface DevToolsProps {
   content: string;
   messages: UIMessage[];
   setMessages: (messages: UIMessage[]) => void;
+  systemPrompt: string;
+  setSystemPrompt: (prompt: string) => void;
   width: number;
   height: number;
   onRefresh: () => void;
@@ -42,6 +40,8 @@ export const DevTools = React.memo(function DevTools({
   content,
   messages,
   setMessages,
+  systemPrompt,
+  setSystemPrompt,
   width: gridWidth,
   height: gridHeight,
   onRefresh,
@@ -57,23 +57,30 @@ export const DevTools = React.memo(function DevTools({
   const [activeTab, setActiveTab] = useState('context');
   const isResizing = useRef(false);
 
-  const startResizing = useCallback(() => {
-    isResizing.current = true;
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', stopResizing);
+  const handleMouseMove = useCallback((e: MouseEvent) => {
+    if (!isResizing.current) return;
+    const newWidth = window.innerWidth - e.clientX;
+    if (newWidth > 200 && newWidth < 1200) setPanelWidth(newWidth);
   }, []);
 
   const stopResizing = useCallback(() => {
     isResizing.current = false;
     document.removeEventListener('mousemove', handleMouseMove);
     document.removeEventListener('mouseup', stopResizing);
-  }, []);
+  }, [handleMouseMove]);
 
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (!isResizing.current) return;
-    const newWidth = window.innerWidth - e.clientX;
-    if (newWidth > 200 && newWidth < 1200) setPanelWidth(newWidth);
-  }, []);
+  const startResizing = useCallback(() => {
+    isResizing.current = true;
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', stopResizing);
+  }, [handleMouseMove, stopResizing]);
+
+  React.useEffect(() => {
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', stopResizing);
+    };
+  }, [handleMouseMove, stopResizing]);
 
   if (!isOpen) {
     return (
@@ -91,7 +98,6 @@ export const DevTools = React.memo(function DevTools({
 
   const tabTitles: Record<string, string> = {
     context: '对话流',
-    files: '文件树',
     layout: '预设库',
     payload: '缓存区',
     env: '内核配置',
@@ -113,11 +119,6 @@ export const DevTools = React.memo(function DevTools({
           active={activeTab === 'context'}
           onClick={() => setActiveTab('context')}
           icon={<MessageSquare className="w-4 h-4" />}
-        />
-        <TabIcon
-          active={activeTab === 'files'}
-          onClick={() => setActiveTab('files')}
-          icon={<FolderTree className="w-4 h-4" />}
         />
         <TabIcon
           active={activeTab === 'layout'}
@@ -168,11 +169,12 @@ export const DevTools = React.memo(function DevTools({
             <ContextModule
               messages={messages}
               setMessages={setMessages}
+              systemPrompt={systemPrompt}
+              setSystemPrompt={setSystemPrompt}
               onSendMessage={onSendMessage}
               isLoading={isLoading}
             />
           )}
-          {activeTab === 'files' && <FileSystemModule />}
           {activeTab === 'layout' && (
             <ScrollArea className="h-full">
               <LayoutModule

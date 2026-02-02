@@ -27,8 +27,12 @@ Read before entering this section:
 ## Key Components
 
 - `TerminalScreen.tsx` - ASCII grid rendering engine
-- `DevTools.tsx` - Debug panel with chat interface
-- `ChatMessage.tsx` - Message display component
+- `devtools/` - Debug panel with modular architecture
+  - `index.tsx` - Main container with sidebar navigation
+  - `ContextModule.tsx` - Conversation flow with snapshots
+  - `FileSystemModule.tsx` - Mock file system browser
+  - `LayoutModule.tsx` - Layout template library
+- `ChatMessage.tsx` - Markdown-enabled message display
 
 ---
 

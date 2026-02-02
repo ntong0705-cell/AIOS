@@ -11,26 +11,24 @@ import { ChatMessage } from '@/components/ChatMessage';
 import TextareaAutosize from 'react-textarea-autosize';
 import type { UIMessage } from 'ai';
 import { cn } from '@/lib/utils';
+import { saveSystemPrompt } from '@/app/actions';
 import {
   Search,
   Trash2,
   Copy,
-  User,
-  ShieldAlert,
   Send,
   Save,
-  RotateCcw,
-  Edit3,
-  ChevronDown,
-  ChevronUp,
-  Download,
-  Anchor,
+  Pencil,
+  Check,
   X,
+  RefreshCw,
 } from 'lucide-react';
 
 interface ContextModuleProps {
   messages: UIMessage[];
   setMessages: (messages: UIMessage[]) => void;
+  systemPrompt: string;
+  setSystemPrompt: (prompt: string) => void;
   onSendMessage: (text: string, role?: string) => void;
   isLoading: boolean;
 }
@@ -39,12 +37,44 @@ interface Snapshot {
   id: string;
   name: string;
   timestamp: number;
-  data: UIMessage[];
+  data: {
+    systemPrompt: string;
+    messages: UIMessage[];
+  };
 }
+
+const isMessageArray = (value: unknown): value is UIMessage[] => {
+  if (!Array.isArray(value)) return false;
+  return value.every(
+    (item) =>
+      item &&
+      typeof item === 'object' &&
+      typeof (item as UIMessage).id === 'string' &&
+      typeof (item as UIMessage).role === 'string' &&
+      Array.isArray((item as UIMessage).parts)
+  );
+};
+
+const isSnapshotArray = (value: unknown): value is Snapshot[] => {
+  if (!Array.isArray(value)) return false;
+  return value.every(
+    (item) =>
+      item &&
+      typeof item === 'object' &&
+      typeof (item as Snapshot).id === 'string' &&
+      typeof (item as Snapshot).name === 'string' &&
+      typeof (item as Snapshot).timestamp === 'number' &&
+      item.data &&
+      typeof item.data.systemPrompt === 'string' &&
+      isMessageArray(item.data.messages)
+  );
+};
 
 export function ContextModule({
   messages,
   setMessages,
+  systemPrompt,
+  setSystemPrompt,
   onSendMessage,
   isLoading,
 }: ContextModuleProps) {
@@ -52,28 +82,46 @@ export function ContextModule({
   const [isEditMode, setIsEditMode] = useState(false);
   const [rawJson, setRawJson] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-  const [injectRole, setInjectRole] = useState<'user' | 'system'>('user');
+
+  // 原地编辑状态
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState('');
 
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editBuffer, setEditBuffer] = useState('');
   const [showSnapshots, setShowSnapshots] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem('aios_snapshots');
-    if (saved) setSnapshots(JSON.parse(saved));
+    const saved = localStorage.getItem('aios_snapshots_v2'); // Use v2 for new schema
+    if (!saved) return;
+    try {
+      const parsed = JSON.parse(saved);
+      if (isSnapshotArray(parsed)) {
+        setSnapshots(parsed);
+      } else {
+        localStorage.removeItem('aios_snapshots_v2');
+      }
+    } catch {
+      localStorage.removeItem('aios_snapshots_v2');
+    }
   }, []);
 
-  const saveSnapshots = (newSnaps: Snapshot[]) => {
-    setSnapshots(newSnaps);
-    localStorage.setItem('aios_snapshots', JSON.stringify(newSnaps));
-  };
+  const saveSnapshots = useCallback(
+    (next: Snapshot[] | ((prev: Snapshot[]) => Snapshot[])) => {
+      setSnapshots((prev) => {
+        const newSnaps = typeof next === 'function' ? next(prev) : next;
+        localStorage.setItem('aios_snapshots_v2', JSON.stringify(newSnaps));
+        return newSnaps;
+      });
+    },
+    []
+  );
 
   const filteredMessages = useMemo(() => {
-    if (!searchTerm.trim()) return messages;
-    return messages.filter((msg) =>
+    const msgs = Array.isArray(messages) ? messages : [];
+    if (!searchTerm.trim()) return msgs;
+    return msgs.filter((msg) =>
       msg.parts.some(
         (p) =>
           p.type === 'text' &&
@@ -84,22 +132,62 @@ export function ContextModule({
 
   const handleToggleEdit = useCallback(() => {
     if (!isEditMode) {
-      setRawJson(JSON.stringify(messages, null, 2));
+      setRawJson(JSON.stringify({ systemPrompt, messages }, null, 2));
     }
     setIsEditMode(!isEditMode);
-  }, [isEditMode, messages]);
+  }, [isEditMode, systemPrompt, messages]);
 
-  const handleSaveJson = useCallback(() => {
+  const handleSaveJson = useCallback(async () => {
     try {
       const parsed = JSON.parse(rawJson);
-      if (Array.isArray(parsed)) {
-        setMessages(parsed);
+      if (typeof parsed.systemPrompt === 'string' && isMessageArray(parsed.messages)) {
+        setSystemPrompt(parsed.systemPrompt);
+        setMessages(parsed.messages);
+        
+        // 同步到代码文件
+        await saveSystemPrompt(parsed.systemPrompt);
+        
         setIsEditMode(false);
+      } else {
+        alert('格式校验失败: 必须包含 systemPrompt (string) 和 messages (array)');
       }
     } catch (e) {
-      alert('格式校验失败');
+      alert('JSON 解析失败');
     }
-  }, [rawJson, setMessages]);
+  }, [rawJson, setSystemPrompt, setMessages]);
+
+  const startEditing = (id: string, initialValue: string) => {
+    setEditingId(id);
+    setEditValue(initialValue);
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setEditValue('');
+  };
+
+  const saveEditing = async (id: string) => {
+    if (id === 'system-prompt-root') {
+      setSystemPrompt(editValue);
+      await saveSystemPrompt(editValue);
+    } else {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === id
+            ? { ...m, parts: [{ type: 'text', text: editValue }] }
+            : m
+        )
+      );
+      
+      // If we're editing the initial system message, also update the systemPrompt state and sync to file
+      if (id.startsWith('system-init')) {
+        setSystemPrompt(editValue);
+        await saveSystemPrompt(editValue);
+      }
+    }
+    setEditingId(null);
+    setEditValue('');
+  };
 
   const createSnapshot = () => {
     const name = prompt('快照命名:', `存档_${new Date().toLocaleTimeString()}`);
@@ -108,9 +196,12 @@ export function ContextModule({
       id: Date.now().toString(),
       name,
       timestamp: Date.now(),
-      data: [...messages],
+      data: {
+        systemPrompt,
+        messages: [...messages],
+      },
     };
-    saveSnapshots([newSnap, ...snapshots]);
+    saveSnapshots((prev) => [newSnap, ...prev]);
   };
 
   return (
@@ -178,7 +269,8 @@ export function ContextModule({
                   key={snap.id}
                   className="group flex items-center justify-between p-3 bg-zinc-50 border border-zinc-100 hover:border-zinc-400 cursor-pointer"
                   onClick={() => {
-                    setMessages(snap.data);
+                    setSystemPrompt(snap.data.systemPrompt);
+                    setMessages(snap.data.messages);
                     setShowSnapshots(false);
                   }}
                 >
@@ -188,13 +280,15 @@ export function ContextModule({
                     </div>
                     <div className="text-[8px] text-zinc-400 mt-0.5">
                       {new Date(snap.timestamp).toLocaleString()} ·{' '}
-                      {snap.data.length} 条数据
+                      {Array.isArray(snap.data.messages) ? snap.data.messages.length : 0} 条数据
                     </div>
                   </div>
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      saveSnapshots(snapshots.filter((s) => s.id !== snap.id));
+                      saveSnapshots((prev) =>
+                        prev.filter((s) => s.id !== snap.id)
+                      );
                     }}
                     className="opacity-0 group-hover:opacity-100 text-zinc-300 hover:text-red-500"
                   >
@@ -247,28 +341,58 @@ export function ContextModule({
                           : 'bg-red-200'
                     )}
                   />
-                  <ChatMessage
-                    message={msg}
-                    className={cn(msg.role === 'system' && 'bg-zinc-50/50')}
-                  />
-                  <div className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 flex items-center gap-1 bg-white/80 backdrop-blur p-1 border border-zinc-100 shadow-sm">
-                    <button
-                      onClick={() =>
-                        navigator.clipboard.writeText(JSON.stringify(msg.parts))
-                      }
-                      className="p-1 hover:bg-zinc-100 text-zinc-400 hover:text-zinc-900"
-                    >
-                      <Copy className="w-3 h-3" />
-                    </button>
-                    <button
-                      onClick={() =>
-                        setMessages(messages.filter((m) => m.id !== msg.id))
-                      }
-                      className="p-1 hover:bg-red-50 text-zinc-400 hover:text-red-600"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
+                  {editingId === msg.id ? (
+                    <div className="p-4 space-y-2">
+                      <TextareaAutosize
+                        value={editValue}
+                        onChange={(e) => setEditValue(e.target.value)}
+                        className="w-full bg-zinc-50 border border-zinc-200 p-2 text-[10px] font-mono focus:outline-none focus:border-zinc-900"
+                      />
+                      <div className="flex justify-end gap-1">
+                        <button onClick={cancelEditing} className="p-1 text-zinc-400 hover:text-zinc-900">
+                          <X className="w-3 h-3" />
+                        </button>
+                        <button onClick={async () => await saveEditing(msg.id)} className="p-1 text-emerald-500 hover:text-emerald-700">
+                          <Check className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <ChatMessage
+                      message={msg}
+                      className={cn(msg.role === 'system' && 'bg-zinc-50/50')}
+                    />
+                  )}
+                  
+                  {!editingId && (
+                    <div className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 flex items-center gap-1 bg-white/80 backdrop-blur p-1 border border-zinc-100 shadow-sm">
+                      <button
+                        onClick={() => {
+                          const text = msg.parts.find(p => p.type === 'text')?.text || '';
+                          startEditing(msg.id, text);
+                        }}
+                        className="p-1 hover:bg-zinc-100 text-zinc-400 hover:text-zinc-900"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                      <button
+                        onClick={() =>
+                          navigator.clipboard.writeText(JSON.stringify(msg.parts))
+                        }
+                        className="p-1 hover:bg-zinc-100 text-zinc-400 hover:text-zinc-900"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                      <button
+                        onClick={() =>
+                          setMessages((prev) => prev.filter((m) => m.id !== msg.id))
+                        }
+                        className="p-1 hover:bg-red-50 text-zinc-400 hover:text-red-600"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
               <div className="h-20" />
@@ -278,43 +402,17 @@ export function ContextModule({
       </div>
 
       {!isEditMode && (
-        <div className="p-4 border-t border-zinc-200 bg-white shrink-0 space-y-3">
-          <div className="flex items-center gap-4">
-            <button
-              onClick={() => setInjectRole('user')}
-              className={cn(
-                'flex items-center gap-1.5 text-[9px] font-bold px-2 py-0.5 border',
-                injectRole === 'user'
-                  ? 'bg-blue-50 text-blue-600 border-blue-200'
-                  : 'bg-white text-zinc-300 border-zinc-100'
-              )}
-            >
-              用户端
-            </button>
-            <button
-              onClick={() => setInjectRole('system')}
-              className={cn(
-                'flex items-center gap-1.5 text-[9px] font-bold px-2 py-0.5 border',
-                injectRole === 'system'
-                  ? 'bg-red-50 text-red-600 border-red-200'
-                  : 'bg-white text-zinc-300 border-zinc-100'
-              )}
-            >
-              内核端
-            </button>
-          </div>
+        <div className="p-4 border-t border-zinc-100 bg-white shrink-0">
           <div className="relative">
             <TextareaAutosize
-              className="w-full min-h-[44px] bg-zinc-50 border border-zinc-200 p-3 text-[11px] font-mono outline-none focus:border-zinc-900 transition-all resize-none pr-12"
-              placeholder={
-                injectRole === 'user' ? '模拟输入...' : '内核干预...'
-              }
+              className="w-full min-h-[40px] bg-zinc-50 border border-zinc-100 p-3 text-[11px] font-mono outline-none focus:border-zinc-300 transition-all resize-none pr-12"
+              placeholder="输入指令..."
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  onSendMessage(inputValue, injectRole);
+                  onSendMessage(inputValue.trim(), 'user');
                   setInputValue('');
                 }
               }}
@@ -322,15 +420,12 @@ export function ContextModule({
             />
             <button
               onClick={() => {
-                onSendMessage(inputValue, injectRole);
+                onSendMessage(inputValue.trim(), 'user');
                 setInputValue('');
               }}
               disabled={isLoading || !inputValue.trim()}
               className={cn(
-                'absolute bottom-2 right-2 p-1.5',
-                injectRole === 'user'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-red-600 text-white',
+                'absolute bottom-2 right-2 p-1.5 bg-zinc-900 text-white transition-opacity',
                 (isLoading || !inputValue.trim()) && 'opacity-20'
               )}
             >
