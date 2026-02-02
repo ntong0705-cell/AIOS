@@ -4,9 +4,11 @@ import { useState, useEffect, useCallback } from "react";
 import { TerminalScreen } from "@/components/TerminalScreen";
 import { DevTools } from "@/components/DevTools";
 import { generateScreenContent } from "./actions";
+import type { ModelMessage } from "ai";
 
 export default function Home() {
   const [content, setContent] = useState<string>("");
+  const [messages, setMessages] = useState<ModelMessage[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [latency, setLatency] = useState<number>(0);
 
@@ -14,8 +16,9 @@ export default function Home() {
     setIsLoading(true);
     const startTime = performance.now();
     try {
-      const newContent = await generateScreenContent();
-      setContent(newContent);
+      const response = await generateScreenContent();
+      setContent(response.content);
+      setMessages(response.messages);
     } catch (error) {
       console.error("Failed to generate content:", error);
     } finally {
@@ -41,6 +44,7 @@ export default function Home() {
 
         <DevTools
           content={content}
+          messages={messages}
           width={30}
           height={20}
           onRefresh={refreshContent}
