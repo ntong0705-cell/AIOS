@@ -53,8 +53,23 @@ src/
     TerminalScreen.tsx     # Interactive ASCII terminal grid component (PascalCase)
     ChatMessage.tsx        # Markdown-enabled chat message display
     devtools/              # Modular dev tools panel
-      index.tsx            # Main container with sidebar, resize handle
-      ContextModule.tsx    # Conversation flow with system prompt editor
+      index.tsx            # Barrel export
+      constants.ts         # String constants, tab IDs, layout templates
+      DevTools/            # Main container components
+        index.tsx          # DevTools container with resize logic
+        Sidebar.tsx        # Icon tab navigation
+        Header.tsx         # Tab title + cell hover info
+        Footer.tsx         # Status bar
+        EnvTab.tsx         # 内核配置 tab
+        useResizer.ts      # Panel resize hook
+      ContextModule/       # Conversation flow module
+        index.tsx          # Main orchestrator
+        types.ts           # TypeScript types
+        Toolbar.tsx        # Search, snapshot toggle
+        MessageList.tsx    # Message list with inline editing
+        SnapshotManager.tsx # Save/load snapshots
+        SourceEditor.tsx   # JSON source editor
+        InputArea.tsx      # Chat input
       LayoutModule.tsx     # Layout template library
     ui/                    # shadcn/ui base components (kebab-case: button, alert-dialog, etc.)
 
@@ -93,12 +108,14 @@ The app uses Next.js Server Actions (`src/app/actions.ts`) for AI-powered screen
 
 **DevTools Module** (`src/components/devtools/`):
 
-- Fixed right sidebar with adjustable width (drag edge to resize)
-- **Sidebar Navigation**: Icon tabs (对话流, 预设库, 缓存区, 内核配置)
-- **对话流 (Context)**: Conversation history, system prompt editor, snapshots, JSON edit mode
-- **预设库 (Layout)**: Built-in layout templates for quick testing
-- **内核配置 (Env)**: Grid overlay toggle, grid stats (30x20), latency display
-- **Features**: Cell hover info, message inline editing, localStorage snapshots with system prompt sync
+- Fixed right sidebar with adjustable width via `useResizer` hook
+- **Sidebar Navigation**: Icon tabs (对话流, 预设库, 缓存区, 内核配置) - `Sidebar.tsx`
+- **Header**: Tab title + cell hover info (row:col, character) - `Header.tsx`
+- **Footer**: Status bar (BUSY/READY, latency, bytes) - `Footer.tsx`
+- **对话流 (Context)**: Modular components (`ContextModule/`) - Toolbar, MessageList, SnapshotManager, SourceEditor, InputArea
+- **预设库 (Layout)**: Built-in layout templates from `constants.ts`
+- **内核配置 (Env)**: Grid overlay toggle, grid stats - `EnvTab.tsx`
+- **Constants**: All strings and templates centralized in `constants.ts`
 
 **ChatMessage Component** (`src/components/ChatMessage.tsx`):
 

@@ -28,8 +28,10 @@ Read before entering this section:
 
 - `TerminalScreen.tsx` - ASCII grid rendering engine
 - `devtools/` - Debug panel with modular architecture
-  - `index.tsx` - Main container with sidebar navigation
-  - `ContextModule.tsx` - Conversation flow with system prompt editor
+  - `index.tsx` - Barrel export
+  - `constants.ts` - String constants and templates
+  - `DevTools/` - Main container components (Sidebar, Header, Footer, EnvTab)
+  - `ContextModule/` - Conversation flow components (Toolbar, MessageList, SnapshotManager, etc.)
   - `LayoutModule.tsx` - Layout template library
 - `ChatMessage.tsx` - Markdown-enabled message display
 

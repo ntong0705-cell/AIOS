@@ -53,29 +53,51 @@ A modular development/debugging panel (fixed right sidebar, adjustable width) wi
 
 ```
 devtools/
-├── index.tsx           # Main DevTools container, sidebar, resize handle
-├── ContextModule.tsx   # 对话流 - conversation history, system prompt editor, snapshots
-└── LayoutModule.tsx    # 预设库 - layout templates
+├── index.tsx                    # Barrel export: export { DevTools } from './DevTools'
+├── constants.ts                 # String constants, tab IDs, layout templates
+├── DevTools/
+│   ├── index.tsx               # Main container with resize logic
+│   ├── Sidebar.tsx             # Icon tab navigation
+│   ├── Header.tsx              # Tab title + cell hover info
+│   ├── Footer.tsx              # Status bar (BUSY/READY, latency, bytes)
+│   ├── EnvTab.tsx              # 内核配置 tab content
+│   └── useResizer.ts           # Panel resize hook
+├── ContextModule/
+│   ├── index.tsx               # Main context tab orchestrator
+│   ├── types.ts                # Snapshot, ContextModuleProps types
+│   ├── Toolbar.tsx             # Search, snapshot toggle, source mode
+│   ├── MessageList.tsx         # Message list with inline editing
+│   ├── SnapshotManager.tsx     # Save/load snapshot UI
+│   ├── SourceEditor.tsx        # JSON source editor
+│   └── InputArea.tsx           # Chat input textarea
+└── LayoutModule.tsx            # 预设库 - layout templates
 ```
 
 ### Tabs
 
-| Tab | Module | Purpose |
-|-----|--------|---------|
-| **对话流** | `ContextModule` | Conversation history, system prompt editor, snapshots, JSON edit mode |
+| Tab | Component | Purpose |
+|-----|-----------|---------|
+| **对话流** | `ContextModule/index` | Conversation history, system prompt editor, snapshots, JSON edit mode |
 | **预设库** | `LayoutModule` | Built-in layout templates (file browser, window stack, etc.) |
-| **缓存区** | (inline) | Raw ASCII output viewer |
-| **内核配置** | (inline) | Grid overlay toggle, grid stats (30x20), latency |
+| **缓存区** | `DevTools/index` (inline) | Raw ASCII output viewer |
+| **内核配置** | `EnvTab` | Grid overlay toggle, grid stats (30x20), latency |
 
 ### Features
 
-- **Resizable panel**: Drag left edge to resize (200px - 1200px)
-- **Sidebar navigation**: Icon-based tab switching
-- **Grid overlay**: Toggle visual grid in Env tab
-- **Cell hover info**: Displays row:col and character under cursor
-- **Snapshot system**: Save/load conversation states with system prompt (localStorage)
-- **System Prompt Editor**: In-place editing of system prompt with file sync via `saveSystemPrompt()` Server Action
-- **Message editing**: Click pencil icon to edit any message inline
+- **Resizable panel**: Drag left edge to resize (200px - 1200px) via `useResizer` hook
+- **Sidebar navigation**: Icon-based tab switching (`Sidebar.tsx`)
+- **Grid overlay**: Toggle visual grid in Env tab (`EnvTab.tsx`)
+- **Cell hover info**: Displays row:col and character under cursor (`Header.tsx`)
+- **Snapshot system**: Save/load conversation states with system prompt (`SnapshotManager.tsx`, localStorage)
+- **System Prompt Editor**: In-place editing with file sync via `saveSystemPrompt()` Server Action
+- **Message editing**: Click pencil icon to edit any message inline (`MessageList.tsx`)
+
+### Constants
+
+**`devtools/constants.ts`** - Centralized configuration:
+- `DEVTOOLS_TABS` - Tab ID constants (context, layout, payload, env)
+- `DEVTOOLS_STRINGS` - All UI text (Chinese)
+- `LAYOUT_TEMPLATES` - Built-in ASCII layout templates
 
 ### Props Interface
 
