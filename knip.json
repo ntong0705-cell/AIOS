@@ -2,9 +2,9 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
     "next.config.ts",
-    "app/**/{page,layout,loading,error,not-found,global-error,route,template,default}.{ts,tsx}",
-    "components/**/*.{ts,tsx}",
-    "lib/**/*.{ts,tsx}"
+    "src/app/**/{page,layout,loading,error,not-found,global-error,route,template,default}.{ts,tsx}",
+    "src/components/**/*.{ts,tsx}",
+    "src/lib/**/*.{ts,tsx}"
   ],
   "project": [
     "**/*.{ts,tsx}"

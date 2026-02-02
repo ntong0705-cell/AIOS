@@ -38,39 +38,40 @@ npm run knip
 ### Key Directories
 
 ```
-app/
-  api/chat/route.ts      # NVIDIA AI streaming endpoint
-  page.tsx               # Main page with terminal dashboard
-  layout.tsx             # Root layout with font loading
-  globals.css            # Tailwind v4 CSS configuration
+src/
+  app/
+    api/chat/route.ts      # NVIDIA AI streaming endpoint
+    page.tsx               # Main page with terminal dashboard
+    layout.tsx             # Root layout with font loading
+    globals.css            # Tailwind v4 CSS configuration
 
-components/
-  terminal-screen.tsx    # Interactive ASCII terminal grid component
-  dev-card.tsx           # Developer info card component
-  ui/                    # shadcn/ui components (button, input, etc.)
+  components/
+    terminal-screen.tsx    # Interactive ASCII terminal grid component
+    dev-card.tsx           # Developer info card component
+    ui/                    # shadcn/ui components (button, input, etc.)
 
-lib/
-  utils.ts               # cn() utility for Tailwind classes
-  char-utils.ts          # Unicode wide character detection (CJK/emoji)
-  constants.ts           # TERMINAL_FONT_FAMILY and other constants
-  data/
-    ascii-ui.ts          # SYSTEM_DASHBOARD ASCII art content
-    metadata.ts          # App metadata
-    system-messages.ts   # System monitor data labels/values
+  lib/
+    utils.ts               # cn() utility for Tailwind classes
+    char-utils.ts          # Unicode wide character detection (CJK/emoji)
+    constants.ts           # TERMINAL_FONT_FAMILY and other constants
+    data/
+      ascii-ui.ts          # SYSTEM_DASHBOARD ASCII art content
+      metadata.ts          # App metadata
+      system-messages.ts   # System monitor data labels/values
 ```
 
 ### Terminal Screen Architecture
 
-The `TerminalScreen` component (`components/terminal-screen.tsx`) is the core interactive element:
+The `TerminalScreen` component (`src/components/terminal-screen.tsx`) is the core interactive element:
 
 - **Grid-based rendering**: Creates a fixed-width x height grid of characters
-- **Wide character support**: Uses `lib/char-utils.ts` to handle CJK characters and emoji that occupy 2 columns
+- **Wide character support**: Uses `src/lib/char-utils.ts` to handle CJK characters and emoji that occupy 2 columns
 - **Selection system**: Mouse drag to select text, with visual highlighting
 - **Copy support**: Selected content can be copied to clipboard with proper formatting
 
 ### AI Chat Integration
 
-The chat API (`app/api/chat/route.ts`) uses:
+The chat API (`src/app/api/chat/route.ts`) uses:
 - NVIDIA's API endpoint (`integrate.api.nvidia.com`)
 - Minimax M2.1 model
 - Streaming responses via Vercel AI SDK

@@ -13,4 +13,4 @@ Codebases must be designed to be read by both humans and AI agents. Mixing massi
 
 **Mandate:**
 1.  **Zero Noise:** Logic files must not contain large static data blocks.
-2.  **Dedicated Stores:** Content resides in `lib/data/` or similar isolated paths.
+2.  **Dedicated Stores:** Content resides in `src/lib/data/` or similar isolated paths.

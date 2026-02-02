@@ -1,20 +1,20 @@
 const fs = require('fs');
 const path = require('path');
 
-// Read API Key from .env.local
-const envPath = path.join(process.cwd(), '.env.local');
+// Read API Key from .env
+const envPath = path.join(process.cwd(), '.env');
 let apiKey = '';
 try {
   const envContent = fs.readFileSync(envPath, 'utf8');
   const match = envContent.match(/NVIDIA_API_KEY=(.+)/);
   if (match) apiKey = match[1].trim();
 } catch (e) {
-  console.error("Error reading .env.local:", e.message);
+  console.error("Error reading .env:", e.message);
   process.exit(1);
 }
 
 if (!apiKey) {
-  console.error("NVIDIA_API_KEY not found in .env.local");
+  console.error("NVIDIA_API_KEY not found in .env");
   process.exit(1);
 }
 
