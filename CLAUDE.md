@@ -33,7 +33,7 @@ npm run knip
 - **React**: v19 with Server Components by default
 - **Styling**: Tailwind CSS v4 with CSS-first configuration
 - **UI Components**: shadcn/ui + Radix UI primitives + Base UI
-- **AI Integration**: Vercel AI SDK with NVIDIA API (Minimax M2.1 model)
+- **AI Integration**: `@ai-sdk/openai` with NVIDIA API (Minimax M2.1 model)
 - **Font**: Maple Mono NF CN (Chinese monospace font from ZeoSeven)
 
 ### Key Directories
@@ -42,7 +42,6 @@ npm run knip
 src/
   app/
     actions.ts             # Server Actions for AI screen generation
-    prompts.ts             # System and user prompts for AI generation
     page.tsx               # Main page with terminal dashboard
     layout.tsx             # Root layout with font loading
     globals.css            # Tailwind v4 CSS configuration
@@ -52,6 +51,9 @@ src/
     DevTools.tsx           # Floating dev tools panel with tabs (Messages/Env/Payload)
     ChatMessage.tsx        # Chat message display component for DevTools
     ui/                    # shadcn/ui base components (kebab-case: button, alert-dialog, etc.)
+
+  content/
+    prompts.ts             # System and user prompts for AI generation
 
   hooks/
     use-mobile.ts          # Mobile breakpoint detection hook
@@ -75,8 +77,8 @@ The `TerminalScreen` component (`src/components/TerminalScreen.tsx`) is the core
 
 The app uses Next.js Server Actions (`src/app/actions.ts`) for AI-powered screen generation:
 
-- **Function**: `generateScreenContent()` - Returns `ScreenResponse` with content and message history
-- **Prompts**: Defined in `src/app/prompts.ts` (`SYSTEM_PROMPT`, `USER_PROMPT`)
+- **Function**: `generateScreenContent(existingMessages?)` - Returns `ScreenResponse` with content and message history. Supports conversation continuation when `existingMessages` is provided
+- **Prompts**: Defined in `src/content/prompts.ts` (`SYSTEM_PROMPT`, `USER_PROMPT`)
 - **Model**: Minimax M2.1 via NVIDIA's API endpoint (`integrate.api.nvidia.com`)
 - **Grid System**: 30x20 grid where wide characters occupy 2 cells
 - **Style**: Early Mac System OS aesthetic (not TUI), minimal, no emoji
@@ -86,8 +88,10 @@ The app uses Next.js Server Actions (`src/app/actions.ts`) for AI-powered screen
 - Floating debug panel (bottom-right, 400x500px)
 - **Tabs Interface**:
   - **Messages**: Shows conversation history (system, user, assistant) via `ChatMessage` component
+    - **Chat Input**: Textarea with autosize, Enter to send, Shift+Enter for newline
   - **Env**: Regenerate UI button, grid stats (30x20), buffer size, latency
   - **Payload**: Raw ASCII output viewer with scroll area
+- **Interactive**: Supports sending messages to continue the conversation
 - Collapsible to minimal button
 - Status bar with BUSY/READY state
 

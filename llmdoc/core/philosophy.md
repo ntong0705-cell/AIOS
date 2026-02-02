@@ -1,6 +1,6 @@
 # Core Philosophy
 
-**Scope:** Global (Must be read by ALL Agents)
+**Level**: Core Principle | **Priority**: Critical | **Scope**: Global
 
 ## Intent-Content Separation (KQV)
 

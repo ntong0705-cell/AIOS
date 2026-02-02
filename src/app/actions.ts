@@ -15,23 +15,27 @@ export interface ScreenResponse {
 }
 
 export async function generateScreenContent(
-  existingMessages: ModelMessage[] = []
+  existingMessages: ModelMessage[] = [],
+  customSystemPrompt?: string,
+  customUserPrompt?: string
 ): Promise<ScreenResponse> {
+  const systemPrompt = customSystemPrompt || SYSTEM_PROMPT;
+
   const messages: ModelMessage[] =
     existingMessages.length > 0
       ? existingMessages
-      : [{ role: 'user', content: USER_PROMPT }];
+      : [{ role: 'user', content: customUserPrompt || USER_PROMPT }];
 
   const { text } = await generateText({
     model: nvidia.chat('minimaxai/minimax-m2.1'),
-    system: SYSTEM_PROMPT,
+    system: systemPrompt,
     messages,
   });
 
-  // 1. Remove thinking blocks
+  // 1. Extract content from code block (``` ... ```)
+  // We don't remove thinking blocks from 'text' here because we want to see them in the history
   let processed = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 
-  // 2. Extract content from code block (``` ... ```)
   const codeBlockMatch =
     processed.match(/```(?:\w+)?\n([\s\S]*?)```/) ||
     processed.match(/```([\s\S]*?)```/);
@@ -44,7 +48,7 @@ export async function generateScreenContent(
   const finalMessages: ModelMessage[] =
     existingMessages.length === 0
       ? [
-          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'system', content: systemPrompt },
           ...messages,
           { role: 'assistant', content: text },
         ]

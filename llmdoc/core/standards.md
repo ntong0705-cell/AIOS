@@ -1,6 +1,6 @@
 # Global Standards
 
-**Scope:** Global (Must be read by ALL Agents)
+**Level**: Core Standard | **Priority**: High | **Scope**: Global
 
 ## Visual Rigor: Deterministic Monospace Grid (DMA)
 

@@ -16,6 +16,11 @@ interface TerminalScreenProps {
   height?: number;
   className?: string;
   onSelectionChange?: (coord: Coordinate | null) => void;
+  // Debug Props
+  showGrid?: boolean;
+  onCellHover?: (
+    cell: { char: string; r: number; c: number; span: number } | null
+  ) => void;
 }
 
 interface GridCell {
@@ -71,6 +76,8 @@ export const TerminalScreen = React.memo(function TerminalScreen({
   height = 25,
   className,
   onSelectionChange,
+  showGrid = false,
+  onCellHover,
 }: TerminalScreenProps) {
   const [selectionStart, setSelectionStart] = useState<Coordinate | null>(null);
   const [selectionEnd, setSelectionEnd] = useState<Coordinate | null>(null);
@@ -180,13 +187,31 @@ export const TerminalScreen = React.memo(function TerminalScreen({
   return (
     <div
       className={cn(
-        'bg-white text-[#002451] inline-grid select-none cursor-default border-2 border-[#002451]',
+        'bg-white text-[#002451] inline-grid select-none cursor-default border-2 border-[#002451] relative',
         className
       )}
       style={gridStyle}
       onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseLeave}
+      onMouseLeave={() => {
+        handleMouseLeave();
+        onCellHover?.(null);
+      }}
     >
+      {/* Grid Overlay Layer */}
+      {showGrid && (
+        <div
+          className="absolute inset-0 pointer-events-none grid"
+          style={{
+            gridTemplateColumns: `repeat(${width}, 1ch)`,
+            gridTemplateRows: `repeat(${height}, 2ch)`,
+          }}
+        >
+          {Array.from({ length: width * height }).map((_, i) => (
+            <div key={i} className="border-[0.5px] border-zinc-200/50" />
+          ))}
+        </div>
+      )}
+
       {cells.map((cell) => {
         const selected =
           isSelected(cell.row, cell.col) ||
@@ -195,12 +220,20 @@ export const TerminalScreen = React.memo(function TerminalScreen({
           <span
             key={cell.key}
             className={cn(
-              'flex items-center justify-center whitespace-pre overflow-hidden',
+              'flex items-center justify-center whitespace-pre overflow-hidden relative z-10',
               cell.span === 2 && 'col-span-2',
               selected && 'bg-[#002451] text-white'
             )}
             onMouseDown={() => handleMouseDown(cell.row, cell.col)}
-            onMouseEnter={() => handleMouseEnter(cell.row, cell.col)}
+            onMouseEnter={() => {
+              handleMouseEnter(cell.row, cell.col);
+              onCellHover?.({
+                char: cell.char,
+                r: cell.row,
+                c: cell.col,
+                span: cell.span,
+              });
+            }}
           >
             {cell.char}
           </span>
