@@ -1,12 +1,19 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-02-04T08:34:07.714Z",
+  "generatedAt": "2026-02-04T09:31:58.845Z",
   "routes": [
     {
       "path": "/api/chat",
       "file": "src\\app\\api\\chat\\route.ts",
       "methods": [
         "POST"
+      ]
+    },
+    {
+      "path": "/api/host",
+      "file": "src\\app\\api\\host\\route.ts",
+      "methods": [
+        "GET"
       ]
     }
   ]
