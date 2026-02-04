@@ -5,7 +5,9 @@
       "Bash(findstr:*)",
       "Bash(powershell -Command:*)",
       "Bash(npx tsx llmdoc/_tools/query-components.ts:*)",
-      "Bash(npx tsx:*)"
+      "Bash(npx tsx:*)",
+      "Bash(node:*)",
+      "Bash(npx:*)"
     ]
   }
 }
