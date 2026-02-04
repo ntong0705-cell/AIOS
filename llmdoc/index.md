@@ -36,6 +36,7 @@ npx tsx llmdoc/private/_tools/query-api.ts --list
 | `private/_tools/query-api.ts` | Find and inspect API routes |
 | `private/_tools/codegen-pseudo.ts` | Generate pseudo code from source |
 | `private/_tools/generate-index.ts` | Update machine-readable indexes (Manager only) |
+| `private/_tools/script-analytics.ts` | Script usage analytics (Manager only) |
 
 ---
 

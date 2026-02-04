@@ -1,0 +1,20 @@
+{
+  "version": "1.0.0",
+  "generatedAt": "2026-02-04T09:00:10.266Z",
+  "scripts": {
+    "query-components": {
+      "name": "query-components",
+      "count": 2,
+      "firstUsed": "2026-02-04T08:59:50.530Z",
+      "lastUsed": "2026-02-04T09:00:10.265Z",
+      "category": "组件查询"
+    },
+    "codegen-pseudo": {
+      "name": "codegen-pseudo",
+      "count": 1,
+      "firstUsed": "2026-02-04T09:00:00.859Z",
+      "lastUsed": "2026-02-04T09:00:00.859Z",
+      "category": "代码生成"
+    }
+  }
+}
