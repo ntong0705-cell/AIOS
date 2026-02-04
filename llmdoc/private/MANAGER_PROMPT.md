@@ -46,9 +46,9 @@ git diff --name-only HEAD~1
 
 # 2. 判断类型
 if 组件文件(*.tsx)变更:
-    npx tsx llmdoc/_tools/generate-index.ts
+    npx tsx llmdoc/private/_tools/generate-index.ts
 elif API路由(route.ts)变更:
-    npx tsx llmdoc/_tools/generate-index.ts --apis
+    npx tsx llmdoc/private/_tools/generate-index.ts --apis
 
 # 3. 验证
 检查 _index/*.json 是否正确更新
@@ -61,7 +61,7 @@ Dev: "伪代码类型信息不足"
     ↓
 你:
     1. 复现问题
-       npx tsx llmdoc/_tools/codegen-pseudo.ts --component button
+       npx tsx llmdoc/private/_tools/codegen-pseudo.ts --component button
 
     2. 分析根因
        - 查看输出: variant: any
@@ -77,7 +77,7 @@ Dev: "伪代码类型信息不足"
        - 确认输出: variant: default | outline | ...
 
     5. 提交
-       git add llmdoc/_tools/codegen-pseudo.ts
+       git add llmdoc/private/_tools/codegen-pseudo.ts
        git commit -m "feat: extract cva variants in pseudo code"
 ```
 
@@ -85,10 +85,10 @@ Dev: "伪代码类型信息不足"
 
 ```bash
 # 每周运行
-npx tsx llmdoc/_tools/generate-index.ts
-npx tsx llmdoc/_tools/query-components.ts --list > /dev/null
-npx tsx llmdoc/_tools/query-api.ts --list > /dev/null
-npx tsx llmdoc/_tools/codegen-pseudo.ts --component button > /dev/null
+npx tsx llmdoc/private/_tools/generate-index.ts
+npx tsx llmdoc/private/_tools/query-components.ts --list > /dev/null
+npx tsx llmdoc/private/_tools/query-api.ts --list > /dev/null
+npx tsx llmdoc/private/_tools/codegen-pseudo.ts --component button > /dev/null
 
 # 检查指标
 - 索引生成时间 < 2s?
@@ -150,7 +150,7 @@ Dev Agent 反馈功能不足?
 
 | 文件 | 用途 | 修改频率 |
 |------|------|---------|
-| `_tools/*.ts` | 工具实现 | 按需优化 |
+| `private/_tools/*.ts` | 工具实现 | 按需优化 |
 | `_index/*.json` | 机器索引 | 自动生成 |
 | `AGENT.md` | Agent 指南 | 极少 |
 | `index.md` | 入口文档 | 极少 |
