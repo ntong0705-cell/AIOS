@@ -25,7 +25,20 @@ interface ComponentInfo {
   size: number;
 }
 
-const PROJECT_ROOT = path.resolve(__dirname, '../..');
+// 检测项目根目录：从当前工作目录向上查找包含 src/components 的目录
+function findProjectRoot(): string {
+  let current = process.cwd();
+  while (current !== path.dirname(current)) {
+    if (fs.existsSync(path.join(current, 'src', 'components'))) {
+      return current;
+    }
+    current = path.dirname(current);
+  }
+  // 回退到 cwd
+  return process.cwd();
+}
+
+const PROJECT_ROOT = findProjectRoot();
 const UI_DIR = path.join(PROJECT_ROOT, 'src/components/ui');
 const AI_ELEMENTS_DIR = path.join(PROJECT_ROOT, 'src/components/ai-elements');
 const SHARED_DIR = path.join(PROJECT_ROOT, 'src/components');
@@ -281,6 +294,285 @@ function formatComponentDetail(component: ComponentInfo): string {
   return output;
 }
 
+function formatComponentProps(component: ComponentInfo, searchName: string): string {
+  // Try to find the actual component name from exports (case-sensitive match)
+  const actualComponentName = component.exports.find(e =>
+    e.toLowerCase() === searchName.toLowerCase() && !e.includes('Props') && !e.includes('Variants')
+  ) || component.name;
+
+  let output = `# Props: ${actualComponentName}\n\n`;
+
+  // Parse the component file to extract detailed props
+  const fullPath = path.join(PROJECT_ROOT, component.path);
+  const props = extractPropsFromFile(fullPath, actualComponentName);
+
+  if (props.length === 0) {
+    output += 'No props found or component uses spread props.\n';
+    return output;
+  }
+
+  output += `| Prop | Type | Required | Description |\n`;
+  output += `|------|------|----------|-------------|\n`;
+
+  for (const prop of props) {
+    const required = prop.optional ? 'No' : 'Yes';
+    const desc = prop.description || '';
+    output += `| \`${prop.name}\` | ${prop.type} | ${required} | ${desc} |\n`;
+  }
+
+  output += `\n## Usage Example\n\n`;
+  output += '```tsx\n';
+  const requiredProps = props.filter(p => !p.optional).map(p => p.name);
+  const optionalProps = props.filter(p => p.optional).slice(0, 3).map(p => p.name);
+
+  output += `<${component.name}`;
+  for (const prop of requiredProps) {
+    output += ` ${prop}={...}`;
+  }
+  for (const prop of optionalProps) {
+    output += ` ${prop}={...}`;
+  }
+  if (props.some(p => p.name === 'children')) {
+    output += '>...</' + component.name + '>';
+  } else {
+    output += ' />';
+  }
+  output += '\n```\n';
+
+  return output;
+}
+
+function extractPropsFromFile(filePath: string, componentName: string): Array<{ name: string; type: string; optional: boolean; description?: string }> {
+  try {
+    const code = fs.readFileSync(filePath, 'utf-8');
+    const ast = parse(code, {
+      sourceType: 'module',
+      plugins: ['typescript', 'jsx'],
+    });
+
+    const props: Array<{ name: string; type: string; optional: boolean; description?: string }> = [];
+    const interfaces = new Map<string, Array<{ name: string; type: string; optional: boolean }>>();
+    const typeAliases = new Map<string, t.TSType>();
+
+    traverse(ast, {
+      // Find interface definitions
+      TSInterfaceDeclaration(nodePath) {
+        const { node } = nodePath;
+        const members: Array<{ name: string; type: string; optional: boolean }> = [];
+
+        for (const member of node.body.body) {
+          if (t.isTSPropertySignature(member) && t.isIdentifier(member.key)) {
+            const typeStr = typeAnnotationToString(member.typeAnnotation);
+            members.push({
+              name: member.key.name,
+              type: typeStr,
+              optional: member.optional || false,
+            });
+          }
+        }
+
+        interfaces.set(node.id.name, members);
+      },
+
+      // Find type alias definitions
+      TSTypeAliasDeclaration(nodePath) {
+        const { node } = nodePath;
+        typeAliases.set(node.id.name, node.typeAnnotation);
+      },
+
+      // Find component function with destructured params (e.g., function Button({ variant, size }))
+      FunctionDeclaration(nodePath) {
+        const { node } = nodePath;
+        if (node.id?.name === componentName) {
+          extractPropsFromParams(node.params[0], interfaces, typeAliases, props);
+        }
+      },
+
+      // Find arrow function component
+      VariableDeclarator(nodePath) {
+        const { node } = nodePath;
+        if (t.isIdentifier(node.id) && node.id.name === componentName) {
+          if (t.isArrowFunctionExpression(node.init)) {
+            extractPropsFromParams(node.init.params[0], interfaces, typeAliases, props);
+          }
+        }
+      },
+    });
+
+    return props;
+  } catch (e) {
+    return [];
+  }
+}
+
+function extractPropsFromParams(
+  param: t.Node | null | undefined,
+  interfaces: Map<string, Array<{ name: string; type: string; optional: boolean }>>,
+  typeAliases: Map<string, t.TSType>,
+  props: Array<{ name: string; type: string; optional: boolean; description?: string }>
+) {
+  if (!param) return;
+
+  // Case 1: Destructured object pattern (e.g., { className, variant = "default" })
+  if (t.isObjectPattern(param)) {
+    for (const prop of param.properties) {
+      if (t.isObjectProperty(prop) && t.isIdentifier(prop.key)) {
+        const propName = prop.key.name;
+        let optional = false;
+        let defaultValue = '';
+
+        // Check for default value in AssignmentPattern
+        if (t.isAssignmentPattern(prop.value)) {
+          optional = true;
+          const val = prop.value.right;
+          if (t.isStringLiteral(val)) defaultValue = `"${val.value}"`;
+          else if (t.isBooleanLiteral(val)) defaultValue = val.value.toString();
+          else if (t.isNumericLiteral(val)) defaultValue = val.value.toString();
+          else if (t.isIdentifier(val)) defaultValue = val.name;
+        }
+
+        // Check for rest element
+        if (t.isRestElement(prop)) {
+          const restName = t.isIdentifier(prop.argument) ? prop.argument.name : 'props';
+          props.push({
+            name: `...${restName}`,
+            type: 'any',
+            optional: false,
+            description: 'spread props',
+          });
+          continue;
+        }
+
+        props.push({
+          name: propName,
+          type: 'any',
+          optional,
+          description: defaultValue ? `default: ${defaultValue}` : undefined,
+        });
+      }
+    }
+
+    // If there's a type annotation on the destructured param, extract more info
+    if (param.typeAnnotation && t.isTSTypeAnnotation(param.typeAnnotation)) {
+      const type = param.typeAnnotation.typeAnnotation;
+
+      // Intersection type: React.ComponentProps<"button"> & VariantProps<...>
+      if (t.isTSIntersectionType(type)) {
+        for (const typeRef of type.types) {
+          if (t.isTSTypeReference(typeRef) && t.isIdentifier(typeRef.typeName)) {
+            const interfaceProps = interfaces.get(typeRef.typeName.name);
+            if (interfaceProps) {
+              // Merge interface props with destructured props
+              for (const ip of interfaceProps) {
+                const existing = props.find(p => p.name === ip.name);
+                if (existing) {
+                  existing.type = ip.type;
+                } else {
+                  props.push({ ...ip, description: undefined });
+                }
+              }
+            }
+          }
+          // VariantProps<typeof buttonVariants>
+          if (t.isTSTypeReference(typeRef) &&
+              t.isIdentifier(typeRef.typeName) &&
+              typeRef.typeName.name === 'VariantProps' &&
+              typeRef.typeParameters?.params[0]) {
+            const param = typeRef.typeParameters.params[0];
+            if (t.isTSTypeQuery(param) && t.isIdentifier(param.exprName)) {
+              const variantsName = param.exprName.name;
+              // Try to extract variant names from the type alias or variable
+              const variantType = typeAliases.get(variantsName);
+              if (variantType) {
+                // Extract variant keys
+                extractVariantProps(variantType, props);
+              }
+            }
+          }
+        }
+      }
+    }
+    return;
+  }
+
+  // Case 2: Identifier with type annotation (e.g., props: ButtonProps)
+  if (t.isIdentifier(param) && param.typeAnnotation) {
+    const type = param.typeAnnotation;
+    if (t.isTSTypeAnnotation(type)) {
+      const typeRef = type.typeAnnotation;
+      if (t.isTSTypeReference(typeRef) && t.isIdentifier(typeRef.typeName)) {
+        const interfaceName = typeRef.typeName.name;
+        const interfaceProps = interfaces.get(interfaceName);
+        if (interfaceProps) {
+          props.push(...interfaceProps.map(p => ({
+            ...p,
+            description: undefined as string | undefined,
+          })));
+        }
+      }
+    }
+  }
+}
+
+function extractVariantProps(
+  type: t.TSType,
+  props: Array<{ name: string; type: string; optional: boolean; description?: string }>
+) {
+  // This is a simplified extraction - in practice, cva variants are complex
+  // For now, we just note that variant props exist
+  if (t.isTSTypeLiteral(type)) {
+    for (const member of type.members) {
+      if (t.isTSPropertySignature(member) && t.isIdentifier(member.key)) {
+        const existing = props.find(p => p.name === member.key.name);
+        if (!existing) {
+          props.push({
+            name: member.key.name,
+            type: typeAnnotationToString(member.typeAnnotation),
+            optional: member.optional || true,
+            description: 'variant',
+          });
+        }
+      }
+    }
+  }
+}
+
+function typeAnnotationToString(typeAnnotation: t.TSTypeAnnotation | null | undefined): string {
+  if (!typeAnnotation) return 'any';
+
+  const type = typeAnnotation.typeAnnotation;
+
+  if (t.isTSStringKeyword(type)) return 'string';
+  if (t.isTSNumberKeyword(type)) return 'number';
+  if (t.isTSBooleanKeyword(type)) return 'boolean';
+  if (t.isTSAnyKeyword(type)) return 'any';
+  if (t.isTSUnknownKeyword(type)) return 'unknown';
+  if (t.isTSVoidKeyword(type)) return 'void';
+  if (t.isTSNullKeyword(type)) return 'null';
+  if (t.isTSUndefinedKeyword(type)) return 'undefined';
+
+  if (t.isTSTypeReference(type)) {
+    if (t.isIdentifier(type.typeName)) {
+      return type.typeName.name;
+    }
+  }
+
+  if (t.isTSUnionType(type)) {
+    return type.types.map(t => {
+      if (t.isTSLiteralType(t) && t.isStringLiteral(t.literal)) return `"${t.literal.value}"`;
+      if (t.isTSStringKeyword(t)) return 'string';
+      if (t.isTSNumberKeyword(t)) return 'number';
+      return '...';
+    }).join(' | ');
+  }
+
+  if (t.isTSTypeLiteral(type)) {
+    return '{ ... }';
+  }
+
+  return 'any';
+}
+
 function formatDependencyTree(component: ComponentInfo, allComponents: ComponentInfo[]): string {
   let output = `# Dependency Tree: ${component.name}\n\n`;
 
@@ -408,6 +700,25 @@ function main() {
     return;
   }
 
+  if (args[0] === '--props' || args[0] === '-p') {
+    const name = args[1];
+    if (!name) {
+      console.error('Usage: query-components.ts --props <component-name>');
+      process.exit(1);
+    }
+    // Find component by name (case-insensitive, check both filename and exports)
+    const component = components.find((c) =>
+      c.name.toLowerCase() === name.toLowerCase() ||
+      c.exports.some(e => e.toLowerCase() === name.toLowerCase())
+    );
+    if (!component) {
+      console.error(`Component "${name}" not found.`);
+      process.exit(1);
+    }
+    console.log(formatComponentProps(component, name));
+    return;
+  }
+
   if (args[0] === '--help' || args[0] === '-h') {
     console.log(`
 Component Query Tool
@@ -420,12 +731,15 @@ Options:
   --search, -s <query>    Search components by name
   --info, -i <name>       Show detailed info for a component
   --tree, -t <name>       Show dependency tree for a component
+  --props, -p <name>      Show detailed props for a component
   --help, -h              Show this help message
 
 Examples:
   query-components.ts --list
   query-components.ts --search dialog
   query-components.ts --info Button
+  query-components.ts --props Button
+  query-components.ts --tree Message
 `);
     return;
   }

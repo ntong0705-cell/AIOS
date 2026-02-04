@@ -14,7 +14,20 @@ import { parse } from '@babel/parser';
 import traverse from '@babel/traverse';
 import * as t from '@babel/types';
 
-const PROJECT_ROOT = path.resolve(__dirname, '../..');
+// 检测项目根目录：从当前工作目录向上查找包含 src/app/api 的目录
+function findProjectRoot(): string {
+  let current = process.cwd();
+  while (current !== path.dirname(current)) {
+    if (fs.existsSync(path.join(current, 'src', 'app', 'api'))) {
+      return current;
+    }
+    current = path.dirname(current);
+  }
+  // 回退到 cwd
+  return process.cwd();
+}
+
+const PROJECT_ROOT = findProjectRoot();
 const API_DIR = path.join(PROJECT_ROOT, 'src/app/api');
 
 interface ApiRoute {
@@ -255,20 +268,46 @@ function main() {
   }
 
   if (args[0] === '--route' || args[0] === '-r') {
-    const routePath = args[1];
+    let routePath = args[1];
     if (!routePath) {
       console.error('Usage: query-api.ts --route <path>');
       process.exit(1);
     }
 
+    // Fix Windows Git Bash path expansion issue (e.g., /api/chat -> C:/Program Files/Git/api/chat)
+    // Also handles: /Git/api/chat (when Git is in Program Files)
+    if (routePath.includes(':/') || routePath.includes('\\') || routePath.startsWith('/Git/') || routePath.startsWith('/Program Files/')) {
+      // Extract the meaningful route part (after api/ or last meaningful segment)
+      const parts = routePath.split(/[\\/]/).filter(p => p && p !== 'api');
+
+      // Remove Windows path parts
+      const cleanParts = parts.filter(p =>
+        !p.includes(':') &&
+        !p.includes(' ') &&
+        p !== 'Program Files' &&
+        p !== 'Git' &&
+        p !== 'Windows' &&
+        p !== 'Users'
+      );
+
+      if (cleanParts.length > 0) {
+        routePath = '/' + cleanParts.join('/');
+      }
+    }
+
     const normalizedPath = routePath.startsWith('/') ? routePath : '/' + routePath;
-    const route = routes.find((r) =>
-      r.route === normalizedPath ||
-      r.route === '/api' + normalizedPath.replace(/^\/api/, '') ||
-      r.route === normalizedPath.replace(/^\/api/, '')
-    );
+    // Support various route formats: /api/chat, /chat, api/chat, chat
+    const searchPatterns = [
+      normalizedPath,
+      normalizedPath.replace(/^\/api/, ''),
+      '/api' + normalizedPath,
+    ];
+
+    const route = routes.find((r) => searchPatterns.includes(r.route));
+
     if (!route) {
       console.error(`Route "${routePath}" not found.`);
+      console.error(`Available routes: ${routes.map(r => r.route).join(', ')}`);
       process.exit(1);
     }
 

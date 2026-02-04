@@ -18,7 +18,20 @@ import traverse from '@babel/traverse';
 import * as t from '@babel/types';
 import { createHash } from 'crypto';
 
-const PROJECT_ROOT = path.resolve(__dirname, '../..');
+// 检测项目根目录：从当前工作目录向上查找包含 src/components 的目录
+function findProjectRoot(): string {
+  let current = process.cwd();
+  while (current !== path.dirname(current)) {
+    if (fs.existsSync(path.join(current, 'src', 'components'))) {
+      return current;
+    }
+    current = path.dirname(current);
+  }
+  // 回退到 cwd
+  return process.cwd();
+}
+
+const PROJECT_ROOT = findProjectRoot();
 const INDEX_DIR = path.join(PROJECT_ROOT, 'llmdoc/_index');
 
 interface ComponentIndex {

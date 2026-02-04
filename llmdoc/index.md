@@ -58,6 +58,16 @@ npx tsx llmdoc/private/_tools/query-api.ts --list
 
 ---
 
+## Feedback 📝
+
+工具使用遇到问题？提交反馈：
+
+```bash
+npx tsx llmdoc/private/_tools/submit-feedback.ts --interactive
+```
+
+---
+
 ## ⚠️ Access Control
 
 **DO NOT access `llmdoc/private/` directory.**
