@@ -1,38 +1,38 @@
-# AIOS (Next.js App)
+# Project Overview
 
-## Project Overview
-This is a Next.js 16 application using React 19, TypeScript, and Tailwind CSS v4. It utilizes Shadcn UI for its component library.
+This is a Next.js project that provides a terminal-like chat interface for interacting with an AI model. The application is built with React and TypeScript, and it uses the Vercel AI SDK to stream responses from an NVIDIA AI model. The UI is built with shadcn/ui and custom components to create a terminal-like experience.
 
-## Tech Stack
-- **Framework:** Next.js 16.1.6 (App Router)
-- **Language:** TypeScript
-- **Styling:** Tailwind CSS v4
-- **UI Components:** Shadcn UI (Radix UI + Lucide Icons)
-- **Linting:** ESLint
+A key feature of this application is the ability to display multiple versions of a message, allowing the user to navigate between different responses from the AI.
 
-## Build and Run
-- **Development:** `npm run dev`
-- **Build:** `npm run build`
-- **Start Production:** `npm run start`
-- **Lint:** `npm run lint`
+## Building and Running
+
+To get the project up and running, follow these steps:
+
+1.  **Install dependencies:**
+    ```bash
+    npm install
+    ```
+
+2.  **Run the development server:**
+    ```bash
+    npm run dev
+    ```
+
+3.  **Build for production:**
+    ```bash
+    npm run build
+    ```
+
+4.  **Start the production server:**
+    ```bash
+    npm run start
+    ```
 
 ## Development Conventions
-- **Directory Structure:**
-  - `app/`: Next.js App Router pages and layouts.
-  - `components/ui/`: Shadcn UI components.
-  - `components/`: Custom application components.
-  - `lib/`: Utility functions (e.g., `utils.ts` for `cn`).
-- **Imports:** Use `@/` alias for imports (e.g., `@/components/ui/button`).
-- **Styling:** Use Tailwind utility classes.
-- **Components:** React Server Components (RSC) by default. Use `"use client"` directive only when necessary (state, effects, interactivity).
 
-## Agent Instructions
-- **Tone:** **STRICTLY NO AI FLAVOR.**
-  - **Do not** use conversational fillers ("Here is the code", "I have updated the file").
-  - **Do not** provide summaries unless explicitly asked.
-  - **Do not** express emotions or polite pleasantries ("Happy to help", "Great choice").
-  - **Be concise.** Output code or perform actions directly.
-- **Performance:** Adhere to Vercel React Best Practices.
-  - Eliminate waterfalls (parallelize async operations).
-  - Optimize bundle size (avoid large dependencies/barrel files if possible).
-  - Minimize client-side re-renders.
+*   **Linting:** The project uses ESLint for code quality. Run `npm run lint` to check for linting errors.
+*   **Dependencies:** Unused dependencies can be checked with `npm run knip`.
+*   **Styling:** The project uses Tailwind CSS for styling.
+*   **Components:** UI components are organized in `src/components`. Reusable, generic components are in `src/components/ui`, and application-specific components are in `src/components/ai-elements`.
+*   **API:** The backend API is built with Next.js API routes and is located in `src/app/api`.
+*   **Types:** TypeScript is used for static typing.

@@ -207,7 +207,7 @@ export const MicSelectorItem = (props: MicSelectorItemProps) => {
 
   return (
     <CommandItem
-      onSelect={(currentValue) => {
+      onSelect={(currentValue: string) => {
         onValueChange?.(currentValue);
         onOpenChange?.(false);
       }}

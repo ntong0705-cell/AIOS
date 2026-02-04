@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dir:*)",
+      "Bash(findstr:*)",
+      "Bash(powershell -Command:*)",
+      "Bash(npx tsx llmdoc/_tools/query-components.ts:*)",
+      "Bash(npx tsx:*)"
+    ]
+  }
+}
