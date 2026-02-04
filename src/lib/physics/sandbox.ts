@@ -32,6 +32,9 @@ export class Sandbox {
     this.config = config;
   }
 
+  public getSubAgents() { return Array.from(this.subAgents.entries()); }
+  public setSubAgents(entries: [string, string][]) { this.subAgents = new Map(entries); }
+
   /**
    * Validates if an evolutionary intent from the Agent is physically possible.
    */
@@ -46,6 +49,15 @@ export class Sandbox {
     }
 
     return true;
+  }
+
+  public spawn(role: string): string {
+    if (this.subAgents.size >= this.config.maxSubAgents) {
+      return "ERROR: RESOURCE_EXHAUSTED (Max sub-agents reached)";
+    }
+    const id = `agent-${Math.random().toString(36).substring(2, 7)}`;
+    this.subAgents.set(id, role);
+    return `SUCCESS: Sub-Agent [${id}] for role [${role}] registered.`;
   }
 
   public registerSubAgent(id: string, role: string) {

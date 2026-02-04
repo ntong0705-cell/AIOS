@@ -9,6 +9,9 @@ export class EvolutionEngine {
     this.baseDir = path.join(process.cwd(), 'src', 'civilization');
   }
 
+  public getTools() { return Array.from(this.tools.entries()); }
+  public setTools(entries: [string, string][]) { this.tools = new Map(entries); }
+
   /**
    * Allows GOD to write to its restricted territory.
    */

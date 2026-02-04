@@ -13,6 +13,9 @@ export class Metabolism {
     this.currentTokens = initialTokens;
   }
 
+  public getTokens(): number { return this.currentTokens; }
+  public setTokens(tokens: number): void { this.currentTokens = tokens; }
+
   public consume(tokens: number) {
     this.currentTokens += tokens;
   }

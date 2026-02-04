@@ -36,3 +36,27 @@ To get the project up and running, follow these steps:
 *   **Components:** UI components are organized in `src/components`. Reusable, generic components are in `src/components/ui`, and application-specific components are in `src/components/ai-elements`.
 *   **API:** The backend API is built with Next.js API routes and is located in `src/app/api`.
 *   **Types:** TypeScript is used for static typing.
+*   **Documentation & Setup:** Always use Context7 MCP when I need library/API documentation, code generation, setup or configuration steps without me having to explicitly ask.
+
+## AI SDK v6 Migration & Integration Insights
+
+During the migration to AI SDK v6, several critical patterns were identified and fixed:
+
+### 1. Tool UI Handling
+*   **Issue:** In v6, `isToolUIPart(part)` no longer provides a direct `toolName` property on the part object.
+*   **Fix:** Use the `getToolName(part)` helper function imported from `ai`.
+*   **Lesson:** Always check for specialized helper functions in the SDK for property extraction from discriminated unions.
+
+### 2. Multi-Step Execution
+*   **Issue:** The `maxSteps` property in `streamText` is deprecated/removed in favor of more explicit control.
+*   **Fix:** Use `stopWhen: stepCountIs(N)` to control the maximum number of tool-calling iterations.
+*   **Import:** `stepCountIs` must be imported from `ai`.
+
+### 3. Asynchronous Message Conversion
+*   **Issue:** `convertToModelMessages(messages)` can be asynchronous (returning a Promise) depending on the message content (e.g., attachments or specialized parts).
+*   **Fix:** Always `await convertToModelMessages(messages)` in API routes to ensure history is correctly passed to the agent.
+*   **Consequence:** Failing to await results in empty/incorrect message history, leading to context loss for the AI.
+
+### 4. Reliability & Architecture
+*   **Host/Guest Separation:** The `AiosHost` maintains the "physical" state (VRAM, metabolic energy), while `GODAgent` handles the logic. This separation allows the AI to "die" (energy = 0) or "evolve" (create tools) without crashing the server.
+*   **Metabolic Feedback:** Always handle `usage.totalTokens` as potentially `undefined` (use `|| 0`) when updating system state in `onStepFinish` to prevent runtime type errors.
