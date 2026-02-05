@@ -7,7 +7,11 @@
       "Bash(npx tsx llmdoc/_tools/query-components.ts:*)",
       "Bash(npx tsx:*)",
       "Bash(node:*)",
-      "Bash(npx:*)"
+      "Bash(npx:*)",
+      "mcp__docs-langchain__SearchDocsByLangChain",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "mcp__context7__resolve-library-id",
+      "Bash(npm run build:*)"
     ]
   }
 }

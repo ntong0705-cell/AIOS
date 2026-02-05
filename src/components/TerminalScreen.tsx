@@ -1,9 +1,9 @@
-"use client";
+'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { cn } from "@/lib/utils";
-import { isWideChar } from "@/lib/char-utils";
-import { TERMINAL_FONT_FAMILY } from "@/lib/constants";
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { cn } from '@/lib/utils';
+import { isWideChar } from '@/lib/char-utils';
+import { TERMINAL_FONT_FAMILY } from '@/lib/constants';
 
 export interface Coordinate {
   r: number;
@@ -29,13 +29,13 @@ interface GridCell {
 function createGridCells(
   content: string,
   width: number,
-  height: number,
+  height: number
 ): GridCell[] {
-  const lines = content.split("\n");
+  const lines = content.split('\n');
   const cells: GridCell[] = [];
 
   for (let row = 0; row < height; row++) {
-    const line = lines[row] ?? "";
+    const line = lines[row] ?? '';
     let col = 0;
 
     for (const char of line) {
@@ -48,7 +48,7 @@ function createGridCells(
     }
 
     while (col < width) {
-      cells.push({ char: " ", row, col, span: 1, key: `${row}-${col}` });
+      cells.push({ char: ' ', row, col, span: 1, key: `${row}-${col}` });
       col++;
     }
   }
@@ -78,7 +78,7 @@ export function TerminalScreen({
 
   const cells = useMemo(
     () => createGridCells(content, width, height),
-    [content, width, height],
+    [content, width, height]
   );
 
   const selectionBounds = useMemo(() => {
@@ -118,7 +118,7 @@ export function TerminalScreen({
       const { minRow, maxRow, minCol, maxCol } = selectionBounds;
       return r >= minRow && r <= maxRow && c >= minCol && c <= maxCol;
     },
-    [selectionBounds],
+    [selectionBounds]
   );
 
   useEffect(() => {
@@ -126,7 +126,7 @@ export function TerminalScreen({
       if (!selectionBounds) return;
 
       const { minRow, maxRow, minCol, maxCol } = selectionBounds;
-      let text = "";
+      let text = '';
 
       for (let r = minRow; r <= maxRow; r++) {
         const rowCells = cells
@@ -134,44 +134,44 @@ export function TerminalScreen({
             (cell) =>
               cell.row === r &&
               cell.col >= minCol &&
-              cell.col + cell.span - 1 <= maxCol,
+              cell.col + cell.span - 1 <= maxCol
           )
           .sort((a, b) => a.col - b.col);
 
-        let rowText = "";
+        let rowText = '';
         let visualCol = minCol;
 
         for (const cell of rowCells) {
           if (cell.col > visualCol) {
-            rowText += " ".repeat(cell.col - visualCol);
+            rowText += ' '.repeat(cell.col - visualCol);
           }
           rowText += cell.char;
           visualCol = cell.col + cell.span;
         }
 
-        text += rowText + "\n";
+        text += rowText + '\n';
       }
 
-      e.clipboardData?.setData("text/plain", text);
+      e.clipboardData?.setData('text/plain', text);
       e.preventDefault();
     };
 
-    document.addEventListener("copy", handleCopy);
-    return () => document.removeEventListener("copy", handleCopy);
+    document.addEventListener('copy', handleCopy);
+    return () => document.removeEventListener('copy', handleCopy);
   }, [selectionBounds, cells]);
 
   return (
     <div
       className={cn(
-        "bg-white text-[#002451] inline-grid select-none cursor-default border-2 border-[#002451]",
-        className,
+        'inline-grid cursor-default border-2 border-[#002451] bg-white text-[#002451] select-none',
+        className
       )}
       style={{
         gridTemplateColumns: `repeat(${width}, 1ch)`,
         gridTemplateRows: `repeat(${height}, 2ch)`,
         fontFamily: TERMINAL_FONT_FAMILY,
-        fontSize: "16px",
-        lineHeight: "2ch",
+        fontSize: '16px',
+        lineHeight: '2ch',
       }}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseLeave}
@@ -184,9 +184,9 @@ export function TerminalScreen({
           <span
             key={cell.key}
             className={cn(
-              "flex items-center justify-center whitespace-pre overflow-hidden",
-              cell.span === 2 && "col-span-2",
-              selected && "bg-[#002451] text-white",
+              'flex items-center justify-center overflow-hidden whitespace-pre',
+              cell.span === 2 && 'col-span-2',
+              selected && 'bg-[#002451] text-white'
             )}
             onMouseDown={() => handleMouseDown(cell.row, cell.col)}
             onMouseEnter={() => handleMouseEnter(cell.row, cell.col)}

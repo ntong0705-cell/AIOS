@@ -22,6 +22,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      'langsmith/vercel': path.resolve(__dirname, './src/aios/kernel/providers/langsmith-mock.ts'),
     },
   },
 });

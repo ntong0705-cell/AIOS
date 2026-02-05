@@ -1,9 +1,9 @@
-"use client";
+'use client';
 
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import Ansi from "ansi-to-react";
-import { CheckIcon, CopyIcon, TerminalIcon, Trash2Icon } from "lucide-react";
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import Ansi from 'ansi-to-react';
+import { CheckIcon, CopyIcon, TerminalIcon, Trash2Icon } from 'lucide-react';
 import {
   type ComponentProps,
   createContext,
@@ -12,8 +12,8 @@ import {
   useEffect,
   useRef,
   useState,
-} from "react";
-import { Shimmer } from "./shimmer";
+} from 'react';
+import { Shimmer } from './shimmer';
 
 interface TerminalContextType {
   output: string;
@@ -23,7 +23,7 @@ interface TerminalContextType {
 }
 
 const TerminalContext = createContext<TerminalContextType>({
-  output: "",
+  output: '',
   isStreaming: false,
   autoScroll: true,
 });
@@ -49,7 +49,7 @@ export const Terminal = ({
   >
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-lg border bg-zinc-950 text-zinc-100",
+        'flex flex-col overflow-hidden rounded-lg border bg-zinc-950 text-zinc-100',
         className
       )}
       {...props}
@@ -82,7 +82,7 @@ export const TerminalHeader = ({
 }: TerminalHeaderProps) => (
   <div
     className={cn(
-      "flex items-center justify-between border-zinc-800 border-b px-4 py-2",
+      'flex items-center justify-between border-b border-zinc-800 px-4 py-2',
       className
     )}
     {...props}
@@ -99,11 +99,11 @@ export const TerminalTitle = ({
   ...props
 }: TerminalTitleProps) => (
   <div
-    className={cn("flex items-center gap-2 text-sm text-zinc-400", className)}
+    className={cn('flex items-center gap-2 text-sm text-zinc-400', className)}
     {...props}
   >
     <TerminalIcon className="size-4" />
-    {children ?? "Terminal"}
+    {children ?? 'Terminal'}
   </div>
 );
 
@@ -122,7 +122,7 @@ export const TerminalStatus = ({
 
   return (
     <div
-      className={cn("flex items-center gap-2 text-xs text-zinc-400", className)}
+      className={cn('flex items-center gap-2 text-xs text-zinc-400', className)}
       {...props}
     >
       {children ?? <Shimmer className="w-16">...</Shimmer>}
@@ -137,7 +137,7 @@ export const TerminalActions = ({
   children,
   ...props
 }: TerminalActionsProps) => (
-  <div className={cn("flex items-center gap-1", className)} {...props}>
+  <div className={cn('flex items-center gap-1', className)} {...props}>
     {children}
   </div>
 );
@@ -160,8 +160,8 @@ export const TerminalCopyButton = ({
   const { output } = useContext(TerminalContext);
 
   const copyToClipboard = async () => {
-    if (typeof window === "undefined" || !navigator?.clipboard?.writeText) {
-      onError?.(new Error("Clipboard API not available"));
+    if (typeof window === 'undefined' || !navigator?.clipboard?.writeText) {
+      onError?.(new Error('Clipboard API not available'));
       return;
     }
 
@@ -180,7 +180,7 @@ export const TerminalCopyButton = ({
   return (
     <Button
       className={cn(
-        "size-7 shrink-0 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100",
+        'size-7 shrink-0 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100',
         className
       )}
       onClick={copyToClipboard}
@@ -209,7 +209,7 @@ export const TerminalClearButton = ({
   return (
     <Button
       className={cn(
-        "size-7 shrink-0 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100",
+        'size-7 shrink-0 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100',
         className
       )}
       onClick={onClear}
@@ -242,14 +242,14 @@ export const TerminalContent = ({
   return (
     <div
       className={cn(
-        "max-h-96 overflow-auto p-4 font-mono text-sm leading-relaxed",
+        'max-h-96 overflow-auto p-4 font-mono text-sm leading-relaxed',
         className
       )}
       ref={containerRef}
       {...props}
     >
       {children ?? (
-        <pre className="whitespace-pre-wrap break-words">
+        <pre className="break-words whitespace-pre-wrap">
           <Ansi>{output}</Ansi>
           {isStreaming && (
             <span className="ml-0.5 inline-block h-4 w-2 animate-pulse bg-zinc-100" />

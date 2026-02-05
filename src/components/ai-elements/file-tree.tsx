@@ -1,24 +1,24 @@
-"use client";
+'use client';
 
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { cn } from "@/lib/utils";
+} from '@/components/ui/collapsible';
+import { cn } from '@/lib/utils';
 import {
   ChevronRightIcon,
   FileIcon,
   FolderIcon,
   FolderOpenIcon,
-} from "lucide-react";
+} from 'lucide-react';
 import {
   createContext,
   type HTMLAttributes,
   type ReactNode,
   useContext,
   useState,
-} from "react";
+} from 'react';
 
 interface FileTreeContextType {
   expandedPaths: Set<string>;
@@ -70,7 +70,7 @@ export const FileTree = ({
     >
       <div
         className={cn(
-          "rounded-lg border bg-background font-mono text-sm",
+          'bg-background rounded-lg border font-mono text-sm',
           className
         )}
         role="tree"
@@ -89,8 +89,8 @@ interface FileTreeFolderContextType {
 }
 
 const FileTreeFolderContext = createContext<FileTreeFolderContextType>({
-  path: "",
-  name: "",
+  path: '',
+  name: '',
   isExpanded: false,
 });
 
@@ -115,7 +115,7 @@ export const FileTreeFolder = ({
     <FileTreeFolderContext.Provider value={{ path, name, isExpanded }}>
       <Collapsible onOpenChange={() => togglePath(path)} open={isExpanded}>
         <div
-          className={cn("", className)}
+          className={cn('', className)}
           role="treeitem"
           tabIndex={0}
           {...props}
@@ -123,16 +123,16 @@ export const FileTreeFolder = ({
           <CollapsibleTrigger asChild>
             <button
               className={cn(
-                "flex w-full items-center gap-1 rounded px-2 py-1 text-left transition-colors hover:bg-muted/50",
-                isSelected && "bg-muted"
+                'hover:bg-muted/50 flex w-full items-center gap-1 rounded px-2 py-1 text-left transition-colors',
+                isSelected && 'bg-muted'
               )}
               onClick={() => onSelect?.(path)}
               type="button"
             >
               <ChevronRightIcon
                 className={cn(
-                  "size-4 shrink-0 text-muted-foreground transition-transform",
-                  isExpanded && "rotate-90"
+                  'text-muted-foreground size-4 shrink-0 transition-transform',
+                  isExpanded && 'rotate-90'
                 )}
               />
               <FileTreeIcon>
@@ -160,8 +160,8 @@ interface FileTreeFileContextType {
 }
 
 const FileTreeFileContext = createContext<FileTreeFileContextType>({
-  path: "",
-  name: "",
+  path: '',
+  name: '',
 });
 
 export type FileTreeFileProps = HTMLAttributes<HTMLDivElement> & {
@@ -185,13 +185,13 @@ export const FileTreeFile = ({
     <FileTreeFileContext.Provider value={{ path, name }}>
       <div
         className={cn(
-          "flex cursor-pointer items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted/50",
-          isSelected && "bg-muted",
+          'hover:bg-muted/50 flex cursor-pointer items-center gap-1 rounded px-2 py-1 transition-colors',
+          isSelected && 'bg-muted',
           className
         )}
         onClick={() => onSelect?.(path)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
+          if (e.key === 'Enter' || e.key === ' ') {
             onSelect?.(path);
           }
         }}
@@ -203,7 +203,7 @@ export const FileTreeFile = ({
           <>
             <span className="size-4" /> {/* Spacer for alignment */}
             <FileTreeIcon>
-              {icon ?? <FileIcon className="size-4 text-muted-foreground" />}
+              {icon ?? <FileIcon className="text-muted-foreground size-4" />}
             </FileTreeIcon>
             <FileTreeName>{name}</FileTreeName>
           </>
@@ -220,7 +220,7 @@ export const FileTreeIcon = ({
   children,
   ...props
 }: FileTreeIconProps) => (
-  <span className={cn("shrink-0", className)} {...props}>
+  <span className={cn('shrink-0', className)} {...props}>
     {children}
   </span>
 );
@@ -232,7 +232,7 @@ export const FileTreeName = ({
   children,
   ...props
 }: FileTreeNameProps) => (
-  <span className={cn("truncate", className)} {...props}>
+  <span className={cn('truncate', className)} {...props}>
     {children}
   </span>
 );
@@ -247,7 +247,7 @@ export const FileTreeActions = ({
   // biome-ignore lint/a11y/noNoninteractiveElementInteractions: stopPropagation required for nested interactions
   // biome-ignore lint/a11y/useSemanticElements: fieldset doesn't fit this UI pattern
   <div
-    className={cn("ml-auto flex items-center gap-1", className)}
+    className={cn('ml-auto flex items-center gap-1', className)}
     onClick={(e) => e.stopPropagation()}
     onKeyDown={(e) => e.stopPropagation()}
     role="group"

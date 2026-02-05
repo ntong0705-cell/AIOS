@@ -1,4 +1,4 @@
-"use client";
+'use client';
 
 import {
   InputGroup,
@@ -6,9 +6,9 @@ import {
   InputGroupButton,
   InputGroupInput,
   InputGroupText,
-} from "@/components/ui/input-group";
-import { cn } from "@/lib/utils";
-import { CheckIcon, CopyIcon } from "lucide-react";
+} from '@/components/ui/input-group';
+import { cn } from '@/lib/utils';
+import { CheckIcon, CopyIcon } from 'lucide-react';
 import {
   type ComponentProps,
   createContext,
@@ -16,14 +16,14 @@ import {
   useEffect,
   useRef,
   useState,
-} from "react";
+} from 'react';
 
 interface SnippetContextType {
   code: string;
 }
 
 const SnippetContext = createContext<SnippetContextType>({
-  code: "",
+  code: '',
 });
 
 export type SnippetProps = ComponentProps<typeof InputGroup> & {
@@ -37,7 +37,7 @@ export const Snippet = ({
   ...props
 }: SnippetProps) => (
   <SnippetContext.Provider value={{ code }}>
-    <InputGroup className={cn("font-mono", className)} {...props}>
+    <InputGroup className={cn('font-mono', className)} {...props}>
       {children}
     </InputGroup>
   </SnippetContext.Provider>
@@ -53,14 +53,14 @@ export type SnippetTextProps = ComponentProps<typeof InputGroupText>;
 
 export const SnippetText = ({ className, ...props }: SnippetTextProps) => (
   <InputGroupText
-    className={cn("pl-2 font-normal text-muted-foreground", className)}
+    className={cn('text-muted-foreground pl-2 font-normal', className)}
     {...props}
   />
 );
 
 export type SnippetInputProps = Omit<
   ComponentProps<typeof InputGroupInput>,
-  "readOnly" | "value"
+  'readOnly' | 'value'
 >;
 
 export const SnippetInput = ({ className, ...props }: SnippetInputProps) => {
@@ -68,7 +68,7 @@ export const SnippetInput = ({ className, ...props }: SnippetInputProps) => {
 
   return (
     <InputGroupInput
-      className={cn("text-foreground", className)}
+      className={cn('text-foreground', className)}
       readOnly
       value={code}
       {...props}
@@ -95,8 +95,8 @@ export const SnippetCopyButton = ({
   const { code } = useContext(SnippetContext);
 
   const copyToClipboard = async () => {
-    if (typeof window === "undefined" || !navigator?.clipboard?.writeText) {
-      onError?.(new Error("Clipboard API not available"));
+    if (typeof window === 'undefined' || !navigator?.clipboard?.writeText) {
+      onError?.(new Error('Clipboard API not available'));
       return;
     }
 

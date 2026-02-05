@@ -1,15 +1,15 @@
-"use client";
+'use client';
 
-import { Button } from "@/components/ui/button";
+import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { cn } from "@/lib/utils";
-import { CheckIcon, CopyIcon } from "lucide-react";
+} from '@/components/ui/select';
+import { cn } from '@/lib/utils';
+import { CheckIcon, CopyIcon } from 'lucide-react';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -21,14 +21,14 @@ import {
   useMemo,
   useRef,
   useState,
-} from "react";
+} from 'react';
 import {
   type BundledLanguage,
   type BundledTheme,
   createHighlighter,
   type HighlighterGeneric,
   type ThemedToken,
-} from "shiki";
+} from 'shiki';
 
 // Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline
 // biome-ignore lint/suspicious/noBitwiseOperators: shiki bitflag check
@@ -67,9 +67,9 @@ const TokenSpan = ({ token }: { token: ThemedToken }) => (
         color: token.color,
         backgroundColor: token.bgColor,
         ...token.htmlStyle,
-        fontStyle: isItalic(token.fontStyle) ? "italic" : undefined,
-        fontWeight: isBold(token.fontStyle) ? "bold" : undefined,
-        textDecoration: isUnderline(token.fontStyle) ? "underline" : undefined,
+        fontStyle: isItalic(token.fontStyle) ? 'italic' : undefined,
+        fontWeight: isBold(token.fontStyle) ? 'bold' : undefined,
+        textDecoration: isUnderline(token.fontStyle) ? 'underline' : undefined,
       } as CSSProperties
     }
   >
@@ -85,9 +85,9 @@ const LineSpan = ({
   keyedLine: KeyedLine;
   showLineNumbers: boolean;
 }) => (
-  <span className={showLineNumbers ? LINE_NUMBER_CLASSES : "block"}>
+  <span className={showLineNumbers ? LINE_NUMBER_CLASSES : 'block'}>
     {keyedLine.tokens.length === 0
-      ? "\n"
+      ? '\n'
       : keyedLine.tokens.map(({ token, key }) => (
           <TokenSpan key={key} token={token} />
         ))}
@@ -113,7 +113,7 @@ interface CodeBlockContextType {
 
 // Context
 const CodeBlockContext = createContext<CodeBlockContextType>({
-  code: "",
+  code: '',
 });
 
 // Highlighter cache (singleton per language)
@@ -130,7 +130,7 @@ const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
 
 const getTokensCacheKey = (code: string, language: BundledLanguage) => {
   const start = code.slice(0, 100);
-  const end = code.length > 100 ? code.slice(-100) : "";
+  const end = code.length > 100 ? code.slice(-100) : '';
   return `${language}:${code.length}:${start}:${end}`;
 };
 
@@ -143,7 +143,7 @@ const getHighlighter = (
   }
 
   const highlighterPromise = createHighlighter({
-    themes: ["github-light", "github-dark"],
+    themes: ['github-light', 'github-dark'],
     langs: [language],
   });
 
@@ -153,18 +153,18 @@ const getHighlighter = (
 
 // Create raw tokens for immediate display while highlighting loads
 const createRawTokens = (code: string): TokenizedCode => ({
-  tokens: code.split("\n").map((line) =>
-    line === ""
+  tokens: code.split('\n').map((line) =>
+    line === ''
       ? []
       : [
           {
             content: line,
-            color: "inherit",
+            color: 'inherit',
           } as ThemedToken,
         ]
   ),
-  fg: "inherit",
-  bg: "transparent",
+  fg: 'inherit',
+  bg: 'transparent',
 });
 
 // Synchronous highlight with callback for async results
@@ -193,20 +193,20 @@ export function highlightCode(
   getHighlighter(language)
     .then((highlighter) => {
       const availableLangs = highlighter.getLoadedLanguages();
-      const langToUse = availableLangs.includes(language) ? language : "text";
+      const langToUse = availableLangs.includes(language) ? language : 'text';
 
       const result = highlighter.codeToTokens(code, {
         lang: langToUse,
         themes: {
-          light: "github-light",
-          dark: "github-dark",
+          light: 'github-light',
+          dark: 'github-dark',
         },
       });
 
       const tokenized: TokenizedCode = {
         tokens: result.tokens,
-        fg: result.fg ?? "inherit",
-        bg: result.bg ?? "transparent",
+        fg: result.fg ?? 'inherit',
+        bg: result.bg ?? 'transparent',
       };
 
       // Cache the result
@@ -222,7 +222,7 @@ export function highlightCode(
       }
     })
     .catch((error) => {
-      console.error("Failed to highlight code:", error);
+      console.error('Failed to highlight code:', error);
       subscribers.delete(tokensCacheKey);
     });
 
@@ -231,16 +231,16 @@ export function highlightCode(
 
 // Line number styles using CSS counters
 const LINE_NUMBER_CLASSES = cn(
-  "block",
-  "before:content-[counter(line)]",
-  "before:inline-block",
-  "before:[counter-increment:line]",
-  "before:w-8",
-  "before:mr-4",
-  "before:text-right",
-  "before:text-muted-foreground/50",
-  "before:font-mono",
-  "before:select-none"
+  'block',
+  'before:content-[counter(line)]',
+  'before:inline-block',
+  'before:[counter-increment:line]',
+  'before:w-8',
+  'before:mr-4',
+  'before:text-right',
+  'before:text-muted-foreground/50',
+  'before:font-mono',
+  'before:select-none'
 );
 
 const CodeBlockBody = memo(
@@ -269,15 +269,15 @@ const CodeBlockBody = memo(
     return (
       <pre
         className={cn(
-          "dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)] m-0 p-4 text-sm",
+          'm-0 p-4 text-sm dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]',
           className
         )}
         style={preStyle}
       >
         <code
           className={cn(
-            "font-mono text-sm",
-            showLineNumbers && "[counter-increment:line_0] [counter-reset:line]"
+            'font-mono text-sm',
+            showLineNumbers && '[counter-increment:line_0] [counter-reset:line]'
           )}
         >
           {keyedLines.map((keyedLine) => (
@@ -305,13 +305,13 @@ export const CodeBlockContainer = ({
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "group relative w-full overflow-hidden rounded-md border bg-background text-foreground",
+      'group bg-background text-foreground relative w-full overflow-hidden rounded-md border',
       className
     )}
     data-language={language}
     style={{
-      contentVisibility: "auto",
-      containIntrinsicSize: "auto 200px",
+      contentVisibility: 'auto',
+      containIntrinsicSize: 'auto 200px',
       ...style,
     }}
     {...props}
@@ -325,7 +325,7 @@ export const CodeBlockHeader = ({
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex items-center justify-between border-b bg-muted/80 px-3 py-2 text-muted-foreground text-xs",
+      'bg-muted/80 text-muted-foreground flex items-center justify-between border-b px-3 py-2 text-xs',
       className
     )}
     {...props}
@@ -339,7 +339,7 @@ export const CodeBlockTitle = ({
   className,
   ...props
 }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex items-center gap-2", className)} {...props}>
+  <div className={cn('flex items-center gap-2', className)} {...props}>
     {children}
   </div>
 );
@@ -349,7 +349,7 @@ export const CodeBlockFilename = ({
   className,
   ...props
 }: HTMLAttributes<HTMLSpanElement>) => (
-  <span className={cn("font-mono", className)} {...props}>
+  <span className={cn('font-mono', className)} {...props}>
     {children}
   </span>
 );
@@ -360,7 +360,7 @@ export const CodeBlockActions = ({
   ...props
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("-my-1 -mr-1 flex items-center gap-2", className)}
+    className={cn('-my-1 -mr-1 flex items-center gap-2', className)}
     {...props}
   >
     {children}
@@ -438,8 +438,8 @@ export const CodeBlockCopyButton = ({
   const { code } = useContext(CodeBlockContext);
 
   const copyToClipboard = async () => {
-    if (typeof window === "undefined" || !navigator?.clipboard?.writeText) {
-      onError?.(new Error("Clipboard API not available"));
+    if (typeof window === 'undefined' || !navigator?.clipboard?.writeText) {
+      onError?.(new Error('Clipboard API not available'));
       return;
     }
 
@@ -469,7 +469,7 @@ export const CodeBlockCopyButton = ({
 
   return (
     <Button
-      className={cn("shrink-0", className)}
+      className={cn('shrink-0', className)}
       onClick={copyToClipboard}
       size="icon"
       variant="ghost"
@@ -496,7 +496,7 @@ export const CodeBlockLanguageSelectorTrigger = ({
 }: CodeBlockLanguageSelectorTriggerProps) => (
   <SelectTrigger
     className={cn(
-      "h-7 border-none bg-transparent px-2 text-xs shadow-none",
+      'h-7 border-none bg-transparent px-2 text-xs shadow-none',
       className
     )}
     size="sm"
@@ -517,7 +517,7 @@ export type CodeBlockLanguageSelectorContentProps = ComponentProps<
 >;
 
 export const CodeBlockLanguageSelectorContent = ({
-  align = "end",
+  align = 'end',
   ...props
 }: CodeBlockLanguageSelectorContentProps) => (
   <SelectContent align={align} {...props} />

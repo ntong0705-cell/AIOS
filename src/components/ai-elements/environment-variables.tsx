@@ -1,17 +1,17 @@
-"use client";
+'use client';
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
-import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from "lucide-react";
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
+import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from 'lucide-react';
 import {
   type ComponentProps,
   createContext,
   type HTMLAttributes,
   useContext,
   useState,
-} from "react";
+} from 'react';
 
 interface EnvironmentVariablesContextType {
   showValues: boolean;
@@ -50,7 +50,7 @@ export const EnvironmentVariables = ({
   return (
     <EnvironmentVariablesContext.Provider value={{ showValues, setShowValues }}>
       <div
-        className={cn("rounded-lg border bg-background", className)}
+        className={cn('bg-background rounded-lg border', className)}
         {...props}
       >
         {children}
@@ -68,7 +68,7 @@ export const EnvironmentVariablesHeader = ({
 }: EnvironmentVariablesHeaderProps) => (
   <div
     className={cn(
-      "flex items-center justify-between border-b px-4 py-3",
+      'flex items-center justify-between border-b px-4 py-3',
       className
     )}
     {...props}
@@ -84,8 +84,8 @@ export const EnvironmentVariablesTitle = ({
   children,
   ...props
 }: EnvironmentVariablesTitleProps) => (
-  <h3 className={cn("font-medium text-sm", className)} {...props}>
-    {children ?? "Environment Variables"}
+  <h3 className={cn('text-sm font-medium', className)} {...props}>
+    {children ?? 'Environment Variables'}
   </h3>
 );
 
@@ -98,7 +98,7 @@ export const EnvironmentVariablesToggle = ({
   const { showValues, setShowValues } = useContext(EnvironmentVariablesContext);
 
   return (
-    <div className={cn("flex items-center gap-2", className)}>
+    <div className={cn('flex items-center gap-2', className)}>
       <span className="text-muted-foreground text-xs">
         {showValues ? <EyeIcon size={14} /> : <EyeOffIcon size={14} />}
       </span>
@@ -119,7 +119,7 @@ export const EnvironmentVariablesContent = ({
   children,
   ...props
 }: EnvironmentVariablesContentProps) => (
-  <div className={cn("divide-y", className)} {...props}>
+  <div className={cn('divide-y', className)} {...props}>
     {children}
   </div>
 );
@@ -131,8 +131,8 @@ interface EnvironmentVariableContextType {
 
 const EnvironmentVariableContext =
   createContext<EnvironmentVariableContextType>({
-    name: "",
-    value: "",
+    name: '',
+    value: '',
   });
 
 export type EnvironmentVariableProps = HTMLAttributes<HTMLDivElement> & {
@@ -150,7 +150,7 @@ export const EnvironmentVariable = ({
   <EnvironmentVariableContext.Provider value={{ name, value }}>
     <div
       className={cn(
-        "flex items-center justify-between gap-4 px-4 py-3",
+        'flex items-center justify-between gap-4 px-4 py-3',
         className
       )}
       {...props}
@@ -174,7 +174,7 @@ export const EnvironmentVariableGroup = ({
   children,
   ...props
 }: EnvironmentVariableGroupProps) => (
-  <div className={cn("flex items-center gap-2", className)} {...props}>
+  <div className={cn('flex items-center gap-2', className)} {...props}>
     {children}
   </div>
 );
@@ -189,7 +189,7 @@ export const EnvironmentVariableName = ({
   const { name } = useContext(EnvironmentVariableContext);
 
   return (
-    <span className={cn("font-mono text-sm", className)} {...props}>
+    <span className={cn('font-mono text-sm', className)} {...props}>
       {children ?? name}
     </span>
   );
@@ -207,13 +207,13 @@ export const EnvironmentVariableValue = ({
 
   const displayValue = showValues
     ? value
-    : "•".repeat(Math.min(value.length, 20));
+    : '•'.repeat(Math.min(value.length, 20));
 
   return (
     <span
       className={cn(
-        "font-mono text-muted-foreground text-sm",
-        !showValues && "select-none",
+        'text-muted-foreground font-mono text-sm',
+        !showValues && 'select-none',
         className
       )}
       {...props}
@@ -229,14 +229,14 @@ export type EnvironmentVariableCopyButtonProps = ComponentProps<
   onCopy?: () => void;
   onError?: (error: Error) => void;
   timeout?: number;
-  copyFormat?: "name" | "value" | "export";
+  copyFormat?: 'name' | 'value' | 'export';
 };
 
 export const EnvironmentVariableCopyButton = ({
   onCopy,
   onError,
   timeout = 2000,
-  copyFormat = "value",
+  copyFormat = 'value',
   children,
   className,
   ...props
@@ -245,15 +245,15 @@ export const EnvironmentVariableCopyButton = ({
   const { name, value } = useContext(EnvironmentVariableContext);
 
   const copyToClipboard = async () => {
-    if (typeof window === "undefined" || !navigator?.clipboard?.writeText) {
-      onError?.(new Error("Clipboard API not available"));
+    if (typeof window === 'undefined' || !navigator?.clipboard?.writeText) {
+      onError?.(new Error('Clipboard API not available'));
       return;
     }
 
     let textToCopy = value;
-    if (copyFormat === "name") {
+    if (copyFormat === 'name') {
       textToCopy = name;
-    } else if (copyFormat === "export") {
+    } else if (copyFormat === 'export') {
       textToCopy = `export ${name}="${value}"`;
     }
 
@@ -271,7 +271,7 @@ export const EnvironmentVariableCopyButton = ({
 
   return (
     <Button
-      className={cn("size-6 shrink-0", className)}
+      className={cn('size-6 shrink-0', className)}
       onClick={copyToClipboard}
       size="icon"
       variant="ghost"
@@ -289,7 +289,7 @@ export const EnvironmentVariableRequired = ({
   children,
   ...props
 }: EnvironmentVariableRequiredProps) => (
-  <Badge className={cn("text-xs", className)} variant="secondary" {...props}>
-    {children ?? "Required"}
+  <Badge className={cn('text-xs', className)} variant="secondary" {...props}>
+    {children ?? 'Required'}
   </Badge>
 );
