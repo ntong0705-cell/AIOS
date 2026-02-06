@@ -11,7 +11,22 @@
       "mcp__docs-langchain__SearchDocsByLangChain",
       "WebFetch(domain:raw.githubusercontent.com)",
       "mcp__context7__resolve-library-id",
-      "Bash(npm run build:*)"
+      "Bash(npm run build:*)",
+      "Bash(ls:*)",
+      "Bash(NODE_OPTIONS='--import=tsx' node:*)",
+      "Bash(npm test:*)",
+      "Bash(npm run test:run:*)",
+      "Bash(set:*)",
+      "Bash(curl -X POST:*)",
+      "Bash(echo:*)",
+      "Bash(curl:*)",
+      "Bash(taskkill:*)",
+      "WebSearch",
+      "WebFetch(domain:js.langchain.com)",
+      "WebFetch(domain:docs.langchain.com)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:api.js.langchain.com)",
+      "Bash(npm run test:*)"
     ]
   }
 }
