@@ -4,17 +4,23 @@
  *
  * This module implements the IRenderer interface defined in the core protocol,
  * providing deterministic, sandboxed rendering of Virtual DOM trees.
+ *
+ * AIOS 1.0 Protocol Features:
+ * - 30x20 minimal terminal dimensions (default)
+ * - flexWeight-based layout system
+ * - Automatic Ref indexing for interactive elements
+ * - Glitch mode for heat/energy states
  */
 
 import React from 'react';
 import { render, Box, Text } from 'ink';
-import type { IRenderer, IUIState, IBox, IText, IList, IInput } from '../protocol/core';
+import type { IRenderer, IUIState, IBox, IText, IList, IInput, ISession } from '../protocol/core';
 import { UIStateSchema } from '../protocol/schema';
 import { BoxComponent } from './box';
 import { TextComponent } from './text';
 import { ListComponent } from './list';
 import { InputComponent } from './input';
-import { cropToDimensions } from './utils';
+import { cropToDimensions, RefIndexer, Spinner, ProgressBar, GlitchOverlay } from './utils';
 import { EventEmitter } from 'events';
 
 // ==========================================
@@ -28,9 +34,13 @@ export interface RendererConfig {
   height: number;
   /** Theme mode */
   theme?: 'dark' | 'light';
+  /** Session state for glitch effects */
+  session?: ISession;
+  /** Enable compact mode for minimal spacing */
+  compact?: boolean;
 }
 
-/** Standard terminal dimensions */
+/** Standard terminal dimensions (legacy) */
 export const STANDARD_TERMINAL: RendererConfig = {
   width: 80,
   height: 24,
@@ -40,6 +50,13 @@ export const STANDARD_TERMINAL: RendererConfig = {
 export const MINI_TERMINAL: RendererConfig = {
   width: 30,
   height: 20,
+};
+
+/** Minimal terminal dimensions - AIOS 1.0 default (30x20) */
+export const MINIMAL_TERMINAL: RendererConfig = {
+  width: 30,
+  height: 20,
+  compact: true,
 };
 
 // ==========================================
@@ -82,7 +99,7 @@ class MockStdout extends EventEmitter {
 }
 
 // ==========================================
-// Renderer Implementation
+// Root Component
 // ==========================================
 
 /**
@@ -96,42 +113,50 @@ interface RootComponentProps {
 function RootComponent({ state, config }: RootComponentProps): React.ReactElement {
   const { root } = state;
 
+  // Process VDOM for automatic ref indexing
+  const refIndexer = new RefIndexer();
+  const processedRoot = refIndexer.process(root);
+
   // Render the root node based on its type
   const renderNode = (): React.ReactElement => {
-    switch (root.type) {
+    switch (processedRoot.type) {
       case 'box':
         return (
           <BoxComponent
-            node={root as IBox}
+            node={processedRoot as IBox}
             availableWidth={config.width}
             availableHeight={config.height}
+            compact={config.compact}
           />
         );
       case 'text':
         return (
           <TextComponent
-            node={root as IText}
+            node={processedRoot as IText}
             maxWidth={config.width}
+            compact={config.compact}
           />
         );
       case 'list':
         return (
           <ListComponent
-            node={root as IList}
+            node={processedRoot as IList}
             maxWidth={config.width}
+            compact={config.compact}
           />
         );
       case 'input':
         return (
           <InputComponent
-            node={root as IInput}
+            node={processedRoot as IInput}
             maxWidth={config.width}
+            compact={config.compact}
           />
         );
       default:
         return (
           <Text color="red">
-            {`[Error: Unknown root node type "${(root as any).type}"]`}
+            {`[Error: Unknown root node type "${(processedRoot as any).type}"]`}
           </Text>
         );
     }
@@ -148,6 +173,10 @@ function RootComponent({ state, config }: RootComponentProps): React.ReactElemen
   );
 }
 
+// ==========================================
+// Renderer Implementation
+// ==========================================
+
 /**
  * AIOS Renderer class implementing the IRenderer interface.
  *
@@ -155,18 +184,21 @@ function RootComponent({ state, config }: RootComponentProps): React.ReactElemen
  * - Is deterministic: same state always produces same output
  * - Is sandboxed: no network access, no external dependencies
  * - Handles CJK characters correctly using string-width
- * - Crops output to fixed dimensions (80x24 or 30x20)
+ * - Crops output to fixed dimensions (30x20 by default for AIOS 1.0)
+ * - Supports flexWeight-based layout
+ * - Implements automatic ref indexing
+ * - Provides glitch effects for heat/energy states
  */
 export class AIOSRenderer implements IRenderer {
   private config: RendererConfig;
 
   /**
    * Create a new renderer instance.
-   * @param config - Renderer configuration (defaults to 80x24)
+   * @param config - Renderer configuration (defaults to MINIMAL_TERMINAL 30x20)
    */
   constructor(config: Partial<RendererConfig> = {}) {
     this.config = {
-      ...STANDARD_TERMINAL,
+      ...MINIMAL_TERMINAL,
       ...config,
     };
   }
@@ -196,9 +228,9 @@ export class AIOSRenderer implements IRenderer {
    * const ansi = renderer.render({
    *   root: {
    *     type: 'box',
-   *     props: { borderStyle: 'single', title: 'Hello' },
+   *     props: { borderStyle: 'classic', title: 'AIOS' },
    *     children: [
-   *       { type: 'text', props: { content: 'World' } }
+   *       { type: 'text', props: { content: 'Hello' } }
    *     ]
    *   },
    *   lastUpdated: Date.now()
@@ -234,10 +266,18 @@ export class AIOSRenderer implements IRenderer {
       // 6. Strip cursor positioning ANSI sequences for clean snapshot
       output = this.stripAnsiSequences(output);
 
-      // 7. Crop to fixed dimensions
+      // 7. Apply glitch overlay if session has heat/energy issues
+      if (this.config.session) {
+        const { energy, heat } = this.config.session.metabolism;
+        if (heat > 80 || energy < 20) {
+          output = GlitchOverlay.apply(output, this.config.width, this.config.height, heat, energy);
+        }
+      }
+
+      // 8. Crop to fixed dimensions (30x20 for AIOS 1.0)
       output = cropToDimensions(output, this.config.width, this.config.height);
 
-      // 8. Ensure output ends with newline for terminal compatibility
+      // 9. Ensure output ends with newline for terminal compatibility
       if (!output.endsWith('\n')) {
         output += '\n';
       }
@@ -300,6 +340,14 @@ export class AIOSRenderer implements IRenderer {
       ...config,
     });
   }
+
+  /**
+   * Set session for glitch effect detection.
+   * @param session - Session state containing metabolism data
+   */
+  setSession(session: ISession): void {
+    this.config.session = session;
+  }
 }
 
 // ==========================================
@@ -315,9 +363,18 @@ export function createStandardRenderer(): AIOSRenderer {
 
 /**
  * Create a mini 30x20 terminal renderer.
+ * @deprecated Use createMinimalRenderer instead for AIOS 1.0
  */
 export function createMiniRenderer(): AIOSRenderer {
   return new AIOSRenderer(MINI_TERMINAL);
+}
+
+/**
+ * Create a minimal 30x20 terminal renderer (AIOS 1.0 default).
+ * Enables compact mode and flexWeight layout.
+ */
+export function createMinimalRenderer(): AIOSRenderer {
+  return new AIOSRenderer(MINIMAL_TERMINAL);
 }
 
 /**
@@ -328,6 +385,9 @@ export function createMiniRenderer(): AIOSRenderer {
  * @returns New renderer instance
  * @throws Error if width or height are invalid
  */
+/** Maximum allowed dimension to prevent memory issues */
+const MAX_DIMENSION = 1000;
+
 export function createRenderer(width: number, height: number): AIOSRenderer {
   if (!Number.isInteger(width) || width <= 0) {
     throw new Error(`Invalid width: ${width}. Must be a positive integer.`);
@@ -335,8 +395,20 @@ export function createRenderer(width: number, height: number): AIOSRenderer {
   if (!Number.isInteger(height) || height <= 0) {
     throw new Error(`Invalid height: ${height}. Must be a positive integer.`);
   }
+  if (width > MAX_DIMENSION) {
+    throw new Error(`Invalid width: ${width}. Must not exceed ${MAX_DIMENSION}.`);
+  }
+  if (height > MAX_DIMENSION) {
+    throw new Error(`Invalid height: ${height}. Must not exceed ${MAX_DIMENSION}.`);
+  }
   return new AIOSRenderer({ width, height });
 }
+
+// ==========================================
+// Component Exports for Advanced Usage
+// ==========================================
+
+export { Spinner, ProgressBar, GlitchOverlay, RefIndexer };
 
 // ==========================================
 // Default Export

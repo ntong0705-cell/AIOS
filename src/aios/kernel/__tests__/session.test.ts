@@ -17,6 +17,7 @@ import {
   formatHistoryForPrompt,
   InMemorySessionStore,
   SessionManager,
+  isValidSessionId,
 } from '../session';
 import type { IBox, IText } from '../../protocol/core';
 
@@ -32,7 +33,7 @@ describe('Session Factory Functions', () => {
 
     it('should generate IDs with correct format', () => {
       const id = generateSessionId();
-      expect(id).toMatch(/^sess_[a-z0-9]+$/);
+      expect(id).toMatch(/^sess_[a-f0-9]{16}$/);
     });
   });
 
@@ -70,6 +71,36 @@ describe('Session Factory Functions', () => {
     it('should use provided context', () => {
       const session = createSession({ context: { key: 'value' } });
       expect(session.context.key).toBe('value');
+    });
+  });
+});
+
+describe('Session ID Validation', () => {
+  describe('isValidSessionId', () => {
+    it('should validate correct session IDs', () => {
+      expect(isValidSessionId('sess_abc123def4567890')).toBe(true);
+      expect(isValidSessionId('sess_0000000000000000')).toBe(true);
+      expect(isValidSessionId('sess_ffffffffffffffff')).toBe(true);
+    });
+
+    it('should reject invalid session IDs', () => {
+      // Wrong prefix
+      expect(isValidSessionId('session_abc123def4567890')).toBe(false);
+      // Too short
+      expect(isValidSessionId('sess_abc123')).toBe(false);
+      // Too long
+      expect(isValidSessionId('sess_abc123def45678901')).toBe(false);
+      // Invalid characters
+      expect(isValidSessionId('sess_abc123def456789g')).toBe(false);
+      expect(isValidSessionId('sess_ABC123DEF4567890')).toBe(false);
+      // SQL injection attempt
+      expect(isValidSessionId("sess_' OR '1'='1")).toBe(false);
+      // Path traversal attempt
+      expect(isValidSessionId('sess_../../../etc/passwd')).toBe(false);
+      // Empty string
+      expect(isValidSessionId('')).toBe(false);
+      // Special characters
+      expect(isValidSessionId('sess_abc123def456789;')).toBe(false);
     });
   });
 });
@@ -148,6 +179,53 @@ describe('Session Update Functions', () => {
       expect(updated.context.existing).toBe('value');
       expect(updated.context.newKey).toBe('newValue');
     });
+
+    describe('Prototype Pollution Protection', () => {
+      it('should prevent __proto__ pollution', () => {
+        const session = createSession();
+        const updated = updateSessionContext(session, {
+          __proto__: { polluted: true },
+          safeKey: 'safeValue',
+        });
+
+        expect(updated.context.safeKey).toBe('safeValue');
+        expect((updated.context as any).__proto__).toBeUndefined();
+        expect(({} as any).polluted).toBeUndefined();
+      });
+
+      it('should prevent constructor pollution', () => {
+        const session = createSession();
+        const updated = updateSessionContext(session, {
+          constructor: { polluted: true },
+          safeKey: 'safeValue',
+        });
+
+        expect(updated.context.safeKey).toBe('safeValue');
+        expect(updated.context.constructor).toBeUndefined();
+      });
+
+      it('should prevent prototype pollution', () => {
+        const session = createSession();
+        const updated = updateSessionContext(session, {
+          prototype: { polluted: true },
+          safeKey: 'safeValue',
+        });
+
+        expect(updated.context.safeKey).toBe('safeValue');
+        expect(updated.context.prototype).toBeUndefined();
+      });
+
+      it('should allow nested objects with safe keys', () => {
+        const session = createSession();
+        const updated = updateSessionContext(session, {
+          nested: { key: 'value' },
+          array: [1, 2, 3],
+        });
+
+        expect(updated.context.nested).toEqual({ key: 'value' });
+        expect(updated.context.array).toEqual([1, 2, 3]);
+      });
+    });
   });
 });
 
@@ -218,6 +296,21 @@ describe('InMemorySessionStore', () => {
   it('should return undefined for non-existent session', async () => {
     const retrieved = await store.get('non_existent');
     expect(retrieved).toBeUndefined();
+  });
+
+  it('should reject invalid session IDs on get', async () => {
+    const retrieved = await store.get("sess_' OR '1'='1");
+    expect(retrieved).toBeUndefined();
+  });
+
+  it('should reject invalid session IDs on save', async () => {
+    const session = createSession({ id: 'invalid-id' });
+    await expect(store.save(session)).rejects.toThrow('Invalid session ID format');
+  });
+
+  it('should reject invalid session IDs on delete', async () => {
+    // Should not throw, just silently return
+    await expect(store.delete('invalid-id')).resolves.toBeUndefined();
   });
 
   it('should delete sessions', async () => {

@@ -1,18 +1,25 @@
 /**
  * AIOS Box Component
  * Renders box containers with borders, padding, and flex layout using Ink.
+ *
+ * AIOS 1.0 Features:
+ * - flexWeight-based layout system for 30x20 grid
+ * - Compact mode for minimal spacing
+ * - Classic border style support
  */
 
 import React from 'react';
 import { Box, Text } from 'ink';
-import type { IBox, IVirtualNode, IText } from '../protocol/core';
+import type { IBox, IVirtualNode, IText, IList, IInput } from '../protocol/core';
 import { TextComponent } from './text';
+import { ListComponent } from './list';
+import { InputComponent } from './input';
 import {
   getBorderChars,
   createHorizontalBorder,
   createTitleBar,
-  padToWidth,
-  cropString,
+  getCompactSpacing,
+  calculateFlexLayout,
   type BorderStyle,
 } from './utils';
 
@@ -20,6 +27,7 @@ export interface BoxComponentProps {
   node: IBox;
   availableWidth?: number;
   availableHeight?: number;
+  compact?: boolean;
 }
 
 /**
@@ -49,23 +57,33 @@ function parseDimension(
 
 /**
  * Box component for rendering IBox nodes.
- * Handles borders, padding, flex layout, and child rendering.
+ * Handles borders, padding, flex layout with flexWeight support, and child rendering.
  */
 export function BoxComponent({
   node,
   availableWidth,
   availableHeight,
+  compact = false,
 }: BoxComponentProps): React.ReactElement {
   const {
     flexDirection = 'column',
-    padding = 0,
-    margin = 0,
-    borderStyle,
+    padding: rawPadding = 0,
+    margin: rawMargin = 0,
+    borderStyle: rawBorderStyle,
     borderColor,
     title,
     width,
     height,
+    compact: nodeCompact,
   } = node.props;
+
+  // Determine if compact mode is enabled (from props or inherited)
+  const isCompact = nodeCompact ?? compact;
+
+  // Apply compact spacing adjustments
+  const padding = getCompactSpacing(rawPadding, isCompact);
+  const margin = isCompact ? 0 : rawMargin;
+  const borderStyle = isCompact && !rawBorderStyle ? 'classic' : rawBorderStyle;
 
   const children = node.children || [];
 
@@ -76,40 +94,63 @@ export function BoxComponent({
   // Account for borders in internal width calculation
   const hasBorder = !!borderStyle;
   const borderWidth = hasBorder ? 2 : 0; // Left + right borders
+
+  // Calculate internal content dimensions
   const internalWidth = parsedWidth !== undefined
     ? Math.max(0, parsedWidth - borderWidth - padding * 2)
     : availableWidth !== undefined
       ? Math.max(0, availableWidth - borderWidth - padding * 2)
       : undefined;
 
-  // Render children
-  const renderedChildren = children.map((child, index) => (
-    <VirtualNodeComponent
-      key={child.id || `child-${index}`}
-      node={child}
-      availableWidth={internalWidth}
-      availableHeight={parsedHeight}
-    />
-  ));
+  const internalHeight = parsedHeight !== undefined
+    ? Math.max(0, parsedHeight - borderWidth - padding * 2)
+    : availableHeight !== undefined
+      ? Math.max(0, availableHeight - borderWidth - padding * 2)
+      : undefined;
+
+  // Calculate flex layout for children if they have flexWeight
+  const flexLayout = children.length > 0 && children.some(c => c.flexWeight)
+    ? calculateFlexLayout(
+        children,
+        internalWidth ?? availableWidth ?? 30,
+        internalHeight ?? availableHeight ?? 20,
+        flexDirection
+      )
+    : null;
+
+  // Render children with flex layout dimensions
+  const renderedChildren = children.map((child, index) => {
+    const flexDimensions = flexLayout?.dimensions[index];
+
+    return (
+      <VirtualNodeComponent
+        key={child.id || `child-${index}`}
+        node={child}
+        availableWidth={flexDimensions?.width ?? internalWidth}
+        availableHeight={flexDimensions?.height ?? internalHeight}
+        compact={isCompact}
+      />
+    );
+  });
 
   // Build the box content
   let content: React.ReactElement;
 
   if (flexDirection === 'row') {
     content = (
-      <Box flexDirection="row" gap={0}>
+      <Box flexDirection="row" gap={isCompact ? 0 : 0}>
         {renderedChildren}
       </Box>
     );
   } else {
     content = (
-      <Box flexDirection="column" gap={0}>
+      <Box flexDirection="column" gap={isCompact ? 0 : 0}>
         {renderedChildren}
       </Box>
     );
   }
 
-  // Apply padding
+  // Apply padding (skip in compact mode if padding is 0)
   if (padding > 0) {
     content = (
       <Box padding={padding}>
@@ -126,14 +167,15 @@ export function BoxComponent({
         color={borderColor}
         title={title}
         width={parsedWidth ?? availableWidth}
+        compact={isCompact}
       >
         {content}
       </BorderWrapper>
     );
   }
 
-  // Apply margin (using nested boxes for margin)
-  if (margin > 0) {
+  // Apply margin (skip in compact mode)
+  if (margin > 0 && !isCompact) {
     content = (
       <Box margin={margin}>
         {content}
@@ -166,9 +208,10 @@ interface BorderWrapperProps {
   color?: string;
   title?: string;
   width?: number;
+  compact?: boolean;
 }
 
-function BorderWrapper({ children, style = 'single', color, title, width }: BorderWrapperProps): React.ReactElement {
+function BorderWrapper({ children, style = 'single', color, title, width, compact }: BorderWrapperProps): React.ReactElement {
   const chars = getBorderChars(style);
 
   // Map border color - Ink's Text component accepts string colors
@@ -220,9 +263,10 @@ interface VirtualNodeComponentProps {
   node: IVirtualNode;
   availableWidth?: number;
   availableHeight?: number;
+  compact?: boolean;
 }
 
-function VirtualNodeComponent({ node, availableWidth, availableHeight }: VirtualNodeComponentProps): React.ReactElement {
+function VirtualNodeComponent({ node, availableWidth, availableHeight, compact }: VirtualNodeComponentProps): React.ReactElement {
   switch (node.type) {
     case 'box':
       return (
@@ -230,6 +274,7 @@ function VirtualNodeComponent({ node, availableWidth, availableHeight }: Virtual
           node={node as IBox}
           availableWidth={availableWidth}
           availableHeight={availableHeight}
+          compact={compact}
         />
       );
     case 'text':
@@ -237,6 +282,23 @@ function VirtualNodeComponent({ node, availableWidth, availableHeight }: Virtual
         <TextComponent
           node={node as IText}
           maxWidth={availableWidth}
+          compact={compact}
+        />
+      );
+    case 'list':
+      return (
+        <ListComponent
+          node={node as IList}
+          maxWidth={availableWidth}
+          compact={compact}
+        />
+      );
+    case 'input':
+      return (
+        <InputComponent
+          node={node as IInput}
+          maxWidth={availableWidth}
+          compact={compact}
         />
       );
     default:
@@ -253,6 +315,7 @@ function VirtualNodeComponent({ node, availableWidth, availableHeight }: Virtual
  *
  * @param node - The box node to calculate internal width for
  * @param availableWidth - The available width constraint from parent
+ * @param compact - Whether compact mode is enabled
  * @returns The internal content width, or undefined if not constrained
  *
  * @example
@@ -265,9 +328,10 @@ function VirtualNodeComponent({ node, availableWidth, availableHeight }: Virtual
  * const internalWidth = getBoxInternalWidth(box);
  * ```
  */
-export function getBoxInternalWidth(node: IBox, availableWidth?: number): number | undefined {
-  const { width, padding = 0, borderStyle } = node.props;
+export function getBoxInternalWidth(node: IBox, availableWidth?: number, compact?: boolean): number | undefined {
+  const { width, padding: rawPadding = 0, borderStyle } = node.props;
   const parsedWidth = parseDimension(width, availableWidth);
+  const padding = getCompactSpacing(rawPadding, compact);
 
   if (parsedWidth === undefined) {
     return availableWidth !== undefined
@@ -276,4 +340,26 @@ export function getBoxInternalWidth(node: IBox, availableWidth?: number): number
   }
 
   return Math.max(0, parsedWidth - (borderStyle ? 2 : 0) - padding * 2);
+}
+
+/**
+ * Calculate the internal content height of a box.
+ *
+ * @param node - The box node to calculate internal height for
+ * @param availableHeight - The available height constraint from parent
+ * @param compact - Whether compact mode is enabled
+ * @returns The internal content height, or undefined if not constrained
+ */
+export function getBoxInternalHeight(node: IBox, availableHeight?: number, compact?: boolean): number | undefined {
+  const { height, padding: rawPadding = 0, borderStyle } = node.props;
+  const parsedHeight = parseDimension(height, availableHeight);
+  const padding = getCompactSpacing(rawPadding, compact);
+
+  if (parsedHeight === undefined) {
+    return availableHeight !== undefined
+      ? Math.max(0, availableHeight - (borderStyle ? 2 : 0) - padding * 2)
+      : undefined;
+  }
+
+  return Math.max(0, parsedHeight - (borderStyle ? 2 : 0) - padding * 2);
 }

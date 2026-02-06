@@ -14,7 +14,16 @@ import {
   createHorizontalBorder,
   createTitleBar,
   BORDER_CHARS,
+  calculateFlexLayout,
+  RefIndexer,
+  Spinner,
+  ProgressBar,
+  GlitchOverlay,
+  Typewriter,
+  getCompactSpacing,
+  getCompactBorderStyle,
 } from '../utils';
+import type { IVirtualNode, IBox, ISession } from '../../protocol/core';
 
 describe('getStringWidth', () => {
   it('should return correct width for ASCII characters', () => {
@@ -184,6 +193,16 @@ describe('cropToDimensions', () => {
     const result = cropToDimensions(input, 6, 2);
     expect(result).toBe('中文  \n测试  ');
   });
+
+  it('should enforce 30x20 dimensions', () => {
+    const input = 'A'.repeat(100);
+    const result = cropToDimensions(input, 30, 20);
+    const lines = result.split('\n');
+    expect(lines.length).toBe(20);
+    lines.forEach(line => {
+      expect(line.length).toBe(30);
+    });
+  });
 });
 
 describe('getBorderChars', () => {
@@ -236,6 +255,11 @@ describe('createHorizontalBorder', () => {
     expect(createHorizontalBorder(2, 'single', true)).toBe('┌┐');
     expect(createHorizontalBorder(1, 'single', true)).toBe('┌┐');
   });
+
+  it('should create classic borders', () => {
+    expect(createHorizontalBorder(5, 'classic', true)).toBe('+---+');
+    expect(createHorizontalBorder(5, 'classic', false)).toBe('+---+');
+  });
 });
 
 describe('createTitleBar', () => {
@@ -254,5 +278,363 @@ describe('createTitleBar', () => {
   it('should work with different border styles', () => {
     expect(createTitleBar(8, 'double', 'Test')).toContain('╔');
     expect(createTitleBar(8, 'round', 'Test')).toContain('╭');
+    expect(createTitleBar(8, 'classic', 'Test')).toContain('+');
+  });
+});
+
+describe('calculateFlexLayout', () => {
+  it('should return empty result for empty children', () => {
+    const result = calculateFlexLayout([], 30, 20, 'column');
+    expect(result.dimensions).toEqual([]);
+    expect(result.totalWeight).toBe(0);
+  });
+
+  it('should distribute space equally with default weights', () => {
+    const children: IVirtualNode[] = [
+      { type: 'box', props: {} },
+      { type: 'box', props: {} },
+    ];
+    const result = calculateFlexLayout(children, 30, 20, 'column');
+    expect(result.dimensions.length).toBe(2);
+    expect(result.dimensions[0].height).toBe(10);
+    expect(result.dimensions[1].height).toBe(10);
+  });
+
+  it('should distribute space based on flexWeight in column direction', () => {
+    const children: IVirtualNode[] = [
+      { type: 'box', flexWeight: 1, props: {} },
+      { type: 'box', flexWeight: 2, props: {} },
+    ];
+    const result = calculateFlexLayout(children, 30, 18, 'column');
+    expect(result.dimensions[0].height).toBe(6);
+    expect(result.dimensions[1].height).toBe(12);
+  });
+
+  it('should distribute space based on flexWeight in row direction', () => {
+    const children: IVirtualNode[] = [
+      { type: 'box', flexWeight: 1, props: {} },
+      { type: 'box', flexWeight: 1, props: {} },
+    ];
+    const result = calculateFlexLayout(children, 30, 20, 'row');
+    expect(result.dimensions[0].width).toBe(15);
+    expect(result.dimensions[1].width).toBe(15);
+    expect(result.dimensions[0].height).toBe(20);
+  });
+
+  it('should distribute remaining space to last child', () => {
+    const children: IVirtualNode[] = [
+      { type: 'box', flexWeight: 1, props: {} },
+      { type: 'box', flexWeight: 1, props: {} },
+    ];
+    const result = calculateFlexLayout(children, 30, 21, 'column');
+    // 21 / 2 = 10.5, so first gets 10, second gets 11
+    expect(result.dimensions[0].height).toBe(10);
+    expect(result.dimensions[1].height).toBe(11);
+  });
+});
+
+describe('RefIndexer', () => {
+  it('should add numeric indices to interactive nodes with id', () => {
+    const indexer = new RefIndexer();
+    const node: IVirtualNode = {
+      type: 'box',
+      id: 'submit-btn',
+      semanticRole: 'button',
+      props: {},
+    };
+
+    const result = indexer.process(node);
+    expect(result.props._refIndex).toBe('(1)');
+  });
+
+  it('should increment indices for multiple nodes', () => {
+    const indexer = new RefIndexer();
+    const parent: IVirtualNode = {
+      type: 'box',
+      props: {},
+      children: [
+        { type: 'box', id: 'btn1', semanticRole: 'button', props: {} },
+        { type: 'box', id: 'btn2', semanticRole: 'button', props: {} },
+      ],
+    };
+
+    const result = indexer.process(parent);
+    expect(result.children?.[0].props._refIndex).toBe('(1)');
+    expect(result.children?.[1].props._refIndex).toBe('(2)');
+  });
+
+  it('should use letter indices when configured', () => {
+    const indexer = new RefIndexer();
+    indexer.useLetterIndexing(true);
+    const node: IVirtualNode = {
+      type: 'box',
+      id: 'submit-btn',
+      semanticRole: 'button',
+      props: {},
+    };
+
+    const result = indexer.process(node);
+    expect(result.props._refIndex).toBe('[A]');
+  });
+
+  it('should not add indices to nodes without id', () => {
+    const indexer = new RefIndexer();
+    const node: IVirtualNode = {
+      type: 'box',
+      props: {},
+    };
+
+    const result = indexer.process(node);
+    expect(result.props._refIndex).toBeUndefined();
+  });
+
+  it('should not add indices to non-interactive nodes', () => {
+    const indexer = new RefIndexer();
+    const node: IVirtualNode = {
+      type: 'text',
+      id: 'label',
+      props: { content: 'Label' },
+    };
+
+    const result = indexer.process(node);
+    expect(result.props._refIndex).toBeUndefined();
+  });
+
+  it('should count indexed elements correctly', () => {
+    const indexer = new RefIndexer();
+    const parent: IVirtualNode = {
+      type: 'box',
+      props: {},
+      children: [
+        { type: 'box', id: 'btn1', semanticRole: 'button', props: {} },
+        { type: 'box', id: 'btn2', semanticRole: 'button', props: {} },
+        { type: 'box', id: 'btn3', semanticRole: 'button', props: {} },
+      ],
+    };
+
+    indexer.process(parent);
+    expect(indexer.getIndexCount()).toBe(3);
+  });
+
+  it('should reset index counter', () => {
+    const indexer = new RefIndexer();
+    const node: IVirtualNode = {
+      type: 'box',
+      id: 'btn',
+      semanticRole: 'button',
+      props: {},
+    };
+
+    indexer.process(node);
+    expect(indexer.getIndexCount()).toBe(1);
+
+    indexer.reset();
+    expect(indexer.getIndexCount()).toBe(0);
+  });
+});
+
+describe('Spinner', () => {
+  it('should return initial frame', () => {
+    const spinner = new Spinner();
+    expect(spinner.getChar()).toBe('/');
+  });
+
+  it('should cycle through frames', () => {
+    const spinner = new Spinner();
+    const frames = ['/', '-', '\\', '|'];
+
+    frames.forEach((expected, i) => {
+      if (i > 0) spinner.next();
+      expect(spinner.getChar()).toBe(expected);
+    });
+
+    // Should cycle back to first
+    spinner.next();
+    expect(spinner.getChar()).toBe('/');
+  });
+
+  it('should reset to first frame', () => {
+    const spinner = new Spinner();
+    spinner.next();
+    spinner.next();
+    spinner.reset();
+    expect(spinner.getChar()).toBe('/');
+  });
+
+  it('should provide all frames', () => {
+    const frames = Spinner.getFrames();
+    expect(frames).toEqual(['/', '-', '\\', '|']);
+  });
+});
+
+describe('ProgressBar', () => {
+  it('should render empty bar at 0%', () => {
+    const bar = ProgressBar.render(0, 10);
+    expect(bar).toBe('░░░░░░░░░░');
+  });
+
+  it('should render full bar at 100%', () => {
+    const bar = ProgressBar.render(100, 10);
+    expect(bar).toBe('██████████');
+  });
+
+  it('should render partial bar', () => {
+    const bar = ProgressBar.render(50, 10);
+    expect(bar).toBe('█████░░░░░');
+  });
+
+  it('should clamp values to 0-100', () => {
+    expect(ProgressBar.render(-10, 5)).toBe('░░░░░');
+    expect(ProgressBar.render(110, 5)).toBe('█████');
+  });
+
+  it('should show percentage when requested', () => {
+    const bar = ProgressBar.render(75, 10, true);
+    expect(bar).toContain('75%');
+  });
+
+  it('should render compact version', () => {
+    const bar = ProgressBar.renderCompact(50);
+    expect(bar).toContain('█████');
+    expect(bar).toContain('50%');
+  });
+
+  it('should render gradient version', () => {
+    const bar = ProgressBar.renderGradient(50, 10);
+    expect(bar.length).toBe(10);
+  });
+});
+
+describe('GlitchOverlay', () => {
+  it('should return original output when no stress', () => {
+    const input = 'Hello World';
+    const result = GlitchOverlay.apply(input, 30, 1, 50, 50);
+    expect(result).toBe(input);
+  });
+
+  it('should apply glitch when heat is high', () => {
+    const input = 'Hello World';
+    const result = GlitchOverlay.apply(input, 30, 1, 90, 50);
+    // Result should still contain most of the original text
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('should apply glitch when energy is low', () => {
+    const input = 'Hello World';
+    const result = GlitchOverlay.apply(input, 30, 1, 50, 10);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('should create noise pattern', () => {
+    const pattern = GlitchOverlay.createNoisePattern(10, 5, 0.5);
+    const lines = pattern.split('\n');
+    expect(lines.length).toBe(5);
+    lines.forEach(line => {
+      expect(line.length).toBe(10);
+    });
+  });
+
+  it('should corrupt text', () => {
+    const input = 'Hello World';
+    const result = GlitchOverlay.corruptText(input, 1.0);
+    expect(result).not.toBe(input);
+  });
+
+  it('should check if glitch should be applied based on session', () => {
+    const normalSession: ISession = {
+      id: 'test',
+      mode: { type: 'ROOT', view: 'dashboard' },
+      metabolism: { energy: 50, heat: 50, load: 30 },
+      ui: { root: { type: 'box', props: {} }, lastUpdated: Date.now() },
+      history: [],
+      context: {},
+      turnCount: 0,
+    };
+
+    const stressedSession: ISession = {
+      id: 'test',
+      mode: { type: 'ROOT', view: 'dashboard' },
+      metabolism: { energy: 10, heat: 90, load: 30 },
+      ui: { root: { type: 'box', props: {} }, lastUpdated: Date.now() },
+      history: [],
+      context: {},
+      turnCount: 0,
+    };
+
+    expect(GlitchOverlay.shouldApplyGlitch(normalSession)).toBe(false);
+    expect(GlitchOverlay.shouldApplyGlitch(stressedSession)).toBe(true);
+    expect(GlitchOverlay.shouldApplyGlitch(undefined)).toBe(false);
+  });
+
+  it('should get glitch intensity', () => {
+    const session: ISession = {
+      id: 'test',
+      mode: { type: 'ROOT', view: 'dashboard' },
+      metabolism: { energy: 10, heat: 90, load: 30 },
+      ui: { root: { type: 'box', props: {} }, lastUpdated: Date.now() },
+      history: [],
+      context: {},
+      turnCount: 0,
+    };
+
+    const intensity = GlitchOverlay.getGlitchIntensity(session);
+    expect(intensity).toBeGreaterThan(0);
+    expect(intensity).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('Typewriter', () => {
+  it('should start with empty text', () => {
+    const typewriter = new Typewriter('Hello');
+    expect(typewriter.getCurrentText()).toBe('');
+  });
+
+  it('should complete immediately when calling complete()', () => {
+    const typewriter = new Typewriter('Hello World');
+    typewriter.complete();
+    expect(typewriter.getCurrentText()).toBe('Hello World');
+    expect(typewriter.isComplete()).toBe(true);
+  });
+
+  it('should reset to beginning', () => {
+    const typewriter = new Typewriter('Hello');
+    typewriter.complete();
+    typewriter.reset();
+    expect(typewriter.getCurrentText()).toBe('');
+    expect(typewriter.isComplete()).toBe(false);
+  });
+});
+
+describe('Compact mode helpers', () => {
+  describe('getCompactSpacing', () => {
+    it('should return normal value when not compact', () => {
+      expect(getCompactSpacing(4, false)).toBe(4);
+      expect(getCompactSpacing(4, undefined)).toBe(4);
+    });
+
+    it('should halve value when compact', () => {
+      expect(getCompactSpacing(4, true)).toBe(2);
+      expect(getCompactSpacing(5, true)).toBe(2); // floor(5/2)
+    });
+
+    it('should not go below 0', () => {
+      expect(getCompactSpacing(0, true)).toBe(0);
+      expect(getCompactSpacing(1, true)).toBe(0);
+    });
+  });
+
+  describe('getCompactBorderStyle', () => {
+    it('should return requested style when not compact', () => {
+      expect(getCompactBorderStyle('single', false)).toBe('single');
+      expect(getCompactBorderStyle('double', false)).toBe('double');
+    });
+
+    it('should default to classic when compact and no style specified', () => {
+      expect(getCompactBorderStyle(undefined, true)).toBe('classic');
+    });
+
+    it('should respect explicit style even in compact mode', () => {
+      expect(getCompactBorderStyle('double', true)).toBe('double');
+    });
   });
 });

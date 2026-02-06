@@ -49,11 +49,21 @@ export {
   createSession,
   generateSessionId,
   createDefaultUIState,
+  createDefaultMetabolism,
+  createDefaultSystemMode,
   // Updates
   updateSessionUI,
   addMessageToHistory,
   incrementTurn,
   updateSessionContext,
+  updateSystemMode,
+  // Metabolism
+  updateMetabolism,
+  consumeEnergy,
+  increaseHeat,
+  updateLoad,
+  isEnergyDepleted,
+  forceInterruptMode,
   // Message factories
   createUserMessage,
   createAssistantMessage,
@@ -63,6 +73,7 @@ export {
   historyToLangChainMessages,
   // Store
   InMemorySessionStore,
+  DrizzleSessionStore,
   SessionManager,
 } from './session';
 
@@ -101,6 +112,7 @@ export {
 
 export {
   SYSTEM_PROMPT,
+  COMPACT_SYSTEM_PROMPT,
   REACT_PROMPT_TEMPLATE,
   TOOL_DESCRIPTIONS,
   VDOM_SCHEMA_REFERENCE,
@@ -145,6 +157,30 @@ export type {
   KernelEvents,
   EventHandler,
 } from './types';
+
+// ==========================================
+// VFS
+// ==========================================
+
+export type {
+  VFSNode,
+  VFSNodeType,
+  VFSPermission,
+  VFSOperation,
+  VFSRequest,
+  VFSResponse,
+  VFSHandler,
+} from './vfs';
+
+export {
+  VFSDispatcher,
+  getVFSDispatcher,
+  resetVFSDispatcher,
+  parseVFSPath,
+  buildVFSPath,
+  getParentPath,
+  getBasename,
+} from './vfs';
 
 // ==========================================
 // Streaming Types

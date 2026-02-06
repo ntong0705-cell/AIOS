@@ -1,6 +1,11 @@
 /**
  * AIOS Input Component
  * Renders an input field with label, placeholder, and focus state using Ink.
+ *
+ * AIOS 1.0 Features:
+ * - Compact mode for minimal spacing
+ * - Auto-indexing support with ref indices
+ * - Minimal bracket style in compact mode
  */
 
 import React from 'react';
@@ -11,6 +16,7 @@ import { getStringWidth, cropString } from './utils';
 export interface InputComponentProps {
   node: IInput;
   maxWidth?: number;
+  compact?: boolean;
 }
 
 /**
@@ -19,17 +25,22 @@ export interface InputComponentProps {
  * When focused, shows a cursor underscore; when blurred, shows plain value.
  * Password type masks characters with asterisks.
  */
-export function InputComponent({ node, maxWidth }: InputComponentProps): React.ReactElement {
+export function InputComponent({ node, maxWidth, compact }: InputComponentProps): React.ReactElement {
   const {
     placeholder = '',
     value = '',
     label,
     type = 'text',
     focused = false,
+    _refIndex, // Auto-generated ref index from RefIndexer
   } = node.props;
 
   // Calculate effective max width
-  const effectiveWidth = maxWidth ?? 80;
+  const effectiveMaxWidth = maxWidth ?? (compact ? 30 : 80);
+
+  // Adjust for ref index prefix
+  const refPrefixWidth = _refIndex ? getStringWidth(_refIndex) + 1 : 0;
+  const availableWidth = Math.max(0, effectiveMaxWidth - refPrefixWidth);
 
   // Determine display value
   const hasValue = value.length > 0;
@@ -50,27 +61,41 @@ export function InputComponent({ node, maxWidth }: InputComponentProps): React.R
     innerContent = '';
   }
 
+  // In compact mode, use minimal bracket style
+  const bracketStyle = compact
+    ? { open: '[', close: ']', padding: 0 }
+    : { open: '[ ', close: ' ]', padding: 2 };
+
   // Calculate available space for input content
-  // Format: "label [content_]" or "[content_]"
+  // Format: "ref label [content_]" or "[content_]"
   const labelPrefix = label ? label + ' ' : '';
-  const bracketsWidth = 2; // '[' + ']'
+  const bracketsWidth = bracketStyle.padding + 2; // Account for brackets and spaces
   const cursorWidth = focused ? 1 : 0; // '_' when focused
-  const availableContentWidth = Math.max(0, effectiveWidth - getStringWidth(labelPrefix) - bracketsWidth - cursorWidth);
+  const availableContentWidth = Math.max(
+    0,
+    availableWidth - getStringWidth(labelPrefix) - bracketsWidth - cursorWidth
+  );
 
   // Truncate content if needed
   const truncatedContent = cropString(innerContent, availableContentWidth);
 
   // Build the input box display
   const cursorChar = focused ? '_' : '';
-  const inputBox = `[ ${truncatedContent}${cursorChar} ]`;
+  const inputBox = compact
+    ? `[${truncatedContent}${cursorChar}]`
+    : `[ ${truncatedContent}${cursorChar} ]`;
 
   // Determine colors
   const isPlaceholder = !hasValue && placeholder.length > 0;
   const inputColor = focused ? 'green' : isPlaceholder ? 'gray' : undefined;
   const inputDimColor = isPlaceholder;
 
+  // Build the full output with ref index prefix
+  const refPrefix = _refIndex ? `${_refIndex} ` : '';
+
   return (
     <Box flexDirection="row">
+      <Text>{refPrefix}</Text>
       {label && (
         <Text>{labelPrefix}</Text>
       )}
@@ -93,10 +118,21 @@ export function getInputHeight(): number {
  * Get the width an input component will occupy.
  * Includes label, brackets, content, and cursor.
  */
-export function getInputWidth(node: IInput, maxWidth?: number): number {
-  const { value = '', label, placeholder = '', focused = false } = node.props;
+export function getInputWidth(node: IInput, maxWidth?: number, compact?: boolean): number {
+  const {
+    value = '',
+    label,
+    placeholder = '',
+    focused = false,
+    _refIndex,
+  } = node.props;
 
   let width = 0;
+
+  // Ref index prefix
+  if (_refIndex) {
+    width += getStringWidth(_refIndex) + 1;
+  }
 
   // Label width
   if (label) {
@@ -104,14 +140,14 @@ export function getInputWidth(node: IInput, maxWidth?: number): number {
   }
 
   // Brackets
-  width += 2; // '[' + ']'
+  width += compact ? 2 : 4; // '[]' vs '[  ]' with spaces
 
-  // Content width (accounting for spaces inside brackets)
+  // Content width
   const contentWidth = Math.max(
     getStringWidth(value),
     getStringWidth(placeholder)
   );
-  width += contentWidth + 2; // +2 for spaces inside brackets
+  width += contentWidth;
 
   // Cursor when focused
   if (focused) {

@@ -147,6 +147,14 @@ export interface SessionOptions {
   initialUI?: IUIState;
   /** Initial context values */
   context?: Record<string, any>;
+  /** Initial system mode */
+  mode?: import('../protocol/core').SystemMode;
+  /** Initial metabolism state */
+  metabolism?: {
+    energy: number;
+    heat: number;
+    load: number;
+  };
 }
 
 /**

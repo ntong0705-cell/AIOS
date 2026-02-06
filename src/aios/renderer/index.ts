@@ -2,16 +2,17 @@
  * AIOS Renderer Module
  *
  * Provides deterministic, sandboxed rendering of Virtual DOM trees to ANSI strings.
+ * Implements the AIOS 1.0 Protocol with 30x20 minimal terminal support.
  *
  * @example
  * ```typescript
- * import { createStandardRenderer } from './renderer';
+ * import { createMinimalRenderer } from './renderer';
  *
- * const renderer = createStandardRenderer();
+ * const renderer = createMinimalRenderer();
  * const ansi = renderer.render({
  *   root: {
  *     type: 'box',
- *     props: { borderStyle: 'single', title: 'AIOS' },
+ *     props: { borderStyle: 'classic', title: 'AIOS' },
  *     children: [
  *       { type: 'text', props: { content: 'Hello, World!' } }
  *     ]
@@ -28,9 +29,11 @@ export {
   AIOSRenderer,
   createStandardRenderer,
   createMiniRenderer,
+  createMinimalRenderer,
   createRenderer,
   STANDARD_TERMINAL,
   MINI_TERMINAL,
+  MINIMAL_TERMINAL,
   type RendererConfig,
 } from './renderer';
 
@@ -52,7 +55,17 @@ export {
   getBorderChars,
   createHorizontalBorder,
   createTitleBar,
+  calculateFlexLayout,
+  RefIndexer,
+  Spinner,
+  ProgressBar,
+  GlitchOverlay,
+  Typewriter,
+  getCompactSpacing,
+  getCompactBorderStyle,
+  calculateCompactContentDimensions,
   type BorderStyle,
+  type FlexLayoutResult,
 } from './utils';
 
 // Default export

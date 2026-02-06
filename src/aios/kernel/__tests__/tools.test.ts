@@ -34,9 +34,10 @@ describe('Tool Registry', () => {
   });
 
   it('ALL_TOOLS should contain all tools', () => {
-    expect(ALL_TOOLS).toHaveLength(2);
+    expect(ALL_TOOLS).toHaveLength(3);
     expect(ALL_TOOLS.map(t => t.name)).toContain('UPDATE_UI');
     expect(ALL_TOOLS.map(t => t.name)).toContain('EXEC_SYS');
+    expect(ALL_TOOLS.map(t => t.name)).toContain('NAVIGATE');
   });
 });
 
@@ -73,41 +74,75 @@ describe('UpdateUIParamsSchema', () => {
 });
 
 describe('SysOpParamsSchema', () => {
-  it('should validate clear command', () => {
+  it('should validate read operation', () => {
     const valid = {
-      command: 'clear',
+      path: '/sys/energy',
+      method: 'read',
     };
 
     const result = SysOpParamsSchema.safeParse(valid);
     expect(result.success).toBe(true);
   });
 
-  it('should validate navigate with args', () => {
+  it('should validate write operation with payload', () => {
     const valid = {
-      command: 'navigate',
-      args: ['/home'],
+      path: '/sys/energy',
+      method: 'write',
+      payload: 80,
     };
 
     const result = SysOpParamsSchema.safeParse(valid);
     expect(result.success).toBe(true);
   });
 
-  it('should reject invalid command', () => {
+  it('should validate exec operation with payload', () => {
+    const valid = {
+      path: '/proc/mode',
+      method: 'exec',
+      payload: { cmd: 'switch', args: ['ROOT'] },
+    };
+
+    const result = SysOpParamsSchema.safeParse(valid);
+    expect(result.success).toBe(true);
+  });
+
+  it('should reject invalid method', () => {
     const invalid = {
-      command: 'invalid_command',
+      path: '/sys/energy',
+      method: 'invalid_method',
     };
 
     const result = SysOpParamsSchema.safeParse(invalid);
     expect(result.success).toBe(false);
   });
 
-  it('should require command property', () => {
-    const result = SysOpParamsSchema.safeParse({});
+  it('should require path property', () => {
+    const result = SysOpParamsSchema.safeParse({ method: 'read' });
+    expect(result.success).toBe(false);
+  });
+
+  it('should require method property', () => {
+    const result = SysOpParamsSchema.safeParse({ path: '/sys/energy' });
     expect(result.success).toBe(false);
   });
 });
 
 describe('executeTool', () => {
+  const mockSession = {
+    id: 'test-session',
+    mode: { type: 'BOOT' as const },
+    metabolism: { energy: 100, heat: 0, load: 0 },
+    ui: {
+      root: { type: 'box' as const, props: {} },
+      focusedId: 'root',
+      theme: 'dark' as const,
+      lastUpdated: Date.now(),
+    },
+    history: [],
+    context: {},
+    turnCount: 0,
+  };
+
   it('should execute UPDATE_UI tool', async () => {
     const params = {
       root: {
@@ -116,41 +151,43 @@ describe('executeTool', () => {
       },
     };
 
-    const result = await executeTool('UPDATE_UI', params);
+    const result = await executeTool('UPDATE_UI', params, mockSession);
     expect(result.success).toBe(true);
     expect(result.action).toBeDefined();
     expect(result.action!.type).toBe('UPDATE_UI');
   });
 
-  it('should execute EXEC_SYS clear command', async () => {
+  it('should execute EXEC_SYS read operation', async () => {
     const params = {
-      command: 'clear' as const,
+      path: '/sys/energy',
+      method: 'read' as const,
     };
 
-    const result = await executeTool('EXEC_SYS', params);
+    const result = await executeTool('EXEC_SYS', params, mockSession);
     expect(result.success).toBe(true);
     expect(result.action).toBeDefined();
     expect(result.action!.type).toBe('EXEC_SYS');
   });
 
-  it('should execute EXEC_SYS echo command', async () => {
+  it('should execute EXEC_SYS write operation', async () => {
     const params = {
-      command: 'echo' as const,
-      args: ['Hello World'],
+      path: '/sys/energy',
+      method: 'write' as const,
+      payload: 80,
     };
 
-    const result = await executeTool('EXEC_SYS', params);
+    const result = await executeTool('EXEC_SYS', params, mockSession);
     expect(result.success).toBe(true);
   });
 
   it('should return error for unknown tool', async () => {
-    const result = await executeTool('unknown_tool', {});
+    const result = await executeTool('unknown_tool', {}, mockSession);
     expect(result.success).toBe(false);
     expect(result.error).toContain('Unknown tool');
   });
 
   it('should return error for invalid parameters', async () => {
-    const result = await executeTool('UPDATE_UI', { invalid: 'data' });
+    const result = await executeTool('UPDATE_UI', { invalid: 'data' }, mockSession);
     expect(result.success).toBe(false);
     expect(result.error).toBeDefined();
   });

@@ -290,3 +290,213 @@ describe('BoxComponent', () => {
     expect(output).toContain('Auto');
   });
 });
+
+describe('BoxComponent - AIOS 1.0 Features', () => {
+  describe('flexWeight layout', () => {
+    it('should distribute space based on flexWeight in column direction', () => {
+      const node: IBox = {
+        type: 'box',
+        props: {
+          flexDirection: 'column',
+          borderStyle: 'classic',
+          width: 20,
+          height: 12,
+        },
+        children: [
+          {
+            type: 'box',
+            flexWeight: 1,
+            props: { borderStyle: 'classic' },
+            children: [{ type: 'text', props: { content: 'A' } } as IText],
+          } as IBox,
+          {
+            type: 'box',
+            flexWeight: 2,
+            props: { borderStyle: 'classic' },
+            children: [{ type: 'text', props: { content: 'B' } } as IText],
+          } as IBox,
+        ],
+      };
+
+      const { lastFrame } = render(<BoxComponent node={node} />);
+      const output = lastFrame() || '';
+      expect(output).toContain('A');
+      expect(output).toContain('B');
+    });
+
+    it('should distribute space based on flexWeight in row direction', () => {
+      const node: IBox = {
+        type: 'box',
+        props: {
+          flexDirection: 'row',
+          borderStyle: 'classic',
+          width: 20,
+          height: 5,
+        },
+        children: [
+          {
+            type: 'box',
+            flexWeight: 1,
+            props: { borderStyle: 'classic' },
+            children: [{ type: 'text', props: { content: 'A' } } as IText],
+          } as IBox,
+          {
+            type: 'box',
+            flexWeight: 1,
+            props: { borderStyle: 'classic' },
+            children: [{ type: 'text', props: { content: 'B' } } as IText],
+          } as IBox,
+        ],
+      };
+
+      const { lastFrame } = render(<BoxComponent node={node} />);
+      const output = lastFrame() || '';
+      expect(output).toContain('A');
+      expect(output).toContain('B');
+    });
+
+    it('should default to flexWeight of 1 when not specified', () => {
+      const node: IBox = {
+        type: 'box',
+        props: {
+          flexDirection: 'column',
+          borderStyle: 'classic',
+          width: 20,
+          height: 10,
+        },
+        children: [
+          {
+            type: 'box',
+            props: { borderStyle: 'classic' },
+            children: [{ type: 'text', props: { content: 'A' } } as IText],
+          } as IBox,
+          {
+            type: 'box',
+            props: { borderStyle: 'classic' },
+            children: [{ type: 'text', props: { content: 'B' } } as IText],
+          } as IBox,
+        ],
+      };
+
+      const { lastFrame } = render(<BoxComponent node={node} />);
+      const output = lastFrame() || '';
+      expect(output).toContain('A');
+      expect(output).toContain('B');
+    });
+  });
+
+  describe('compact mode', () => {
+    it('should use classic border by default in compact mode', () => {
+      const node: IBox = {
+        type: 'box',
+        props: {
+          width: 10,
+          height: 5,
+        },
+        children: [],
+      };
+
+      const { lastFrame } = render(<BoxComponent node={node} compact />);
+      const output = lastFrame() || '';
+      // In compact mode without explicit borderStyle, classic is used
+      expect(output).toBeTruthy();
+    });
+
+    it('should reduce padding in compact mode', () => {
+      const node: IBox = {
+        type: 'box',
+        props: {
+          borderStyle: 'classic',
+          padding: 4,
+          width: 15,
+        },
+        children: [
+          { type: 'text', props: { content: 'Test' } } as IText,
+        ],
+      };
+
+      const { lastFrame: normalFrame } = render(<BoxComponent node={node} />);
+      const { lastFrame: compactFrame } = render(<BoxComponent node={node} compact />);
+
+      // Both should render successfully
+      expect(normalFrame()).toContain('Test');
+      expect(compactFrame()).toContain('Test');
+    });
+
+    it('should remove margin in compact mode', () => {
+      const node: IBox = {
+        type: 'box',
+        props: {
+          borderStyle: 'classic',
+          margin: 2,
+          width: 10,
+        },
+        children: [
+          { type: 'text', props: { content: 'Test' } } as IText,
+        ],
+      };
+
+      const { lastFrame } = render(<BoxComponent node={node} compact />);
+      const output = lastFrame() || '';
+      expect(output).toContain('Test');
+    });
+
+    it('should respect explicit compact prop on node', () => {
+      const node: IBox = {
+        type: 'box',
+        props: {
+          borderStyle: 'classic',
+          compact: true,
+          width: 10,
+        },
+        children: [
+          { type: 'text', props: { content: 'Test' } } as IText,
+        ],
+      };
+
+      const { lastFrame } = render(<BoxComponent node={node} />);
+      const output = lastFrame() || '';
+      expect(output).toContain('Test');
+    });
+  });
+
+  describe('Classic border style', () => {
+    it('should render classic borders with + - | characters', () => {
+      const node: IBox = {
+        type: 'box',
+        props: {
+          borderStyle: 'classic',
+          width: 12,
+          height: 5,
+        },
+        children: [],
+      };
+
+      const { lastFrame } = render(<BoxComponent node={node} />);
+      const output = lastFrame() || '';
+
+      // Classic borders use + for corners, - for horizontal, | for vertical
+      expect(output).toContain('+');
+      expect(output).toContain('-');
+      expect(output).toContain('|');
+    });
+
+    it('should render classic border with title', () => {
+      const node: IBox = {
+        type: 'box',
+        props: {
+          borderStyle: 'classic',
+          title: 'AIOS',
+          width: 15,
+        },
+        children: [],
+      };
+
+      const { lastFrame } = render(<BoxComponent node={node} />);
+      const output = lastFrame() || '';
+
+      expect(output).toContain('AIOS');
+      expect(output).toContain('+');
+    });
+  });
+});

@@ -8,11 +8,12 @@ export const BoxPropsSchema = z.object({
   flexDirection: z.enum(['row', 'column']).optional(),
   padding: z.number().optional(),
   margin: z.number().optional(),
-  borderStyle: z.enum(['single', 'double', 'round', 'classic']).optional(),
+  borderStyle: z.enum(['single', 'double', 'round', 'classic', 'none']).optional(),
   borderColor: z.string().optional(),
   title: z.string().optional(),
   width: z.union([z.number(), z.string()]).optional(),
   height: z.union([z.number(), z.string()]).optional(),
+  compact: z.boolean().optional(),
 });
 
 export const TextPropsSchema = z.object({
@@ -20,6 +21,7 @@ export const TextPropsSchema = z.object({
   color: z.string().optional(),
   bold: z.boolean().optional(),
   wrap: z.enum(['wrap', 'truncate', 'truncate-end']).optional(),
+  animation: z.enum(['typewriter', 'blink', 'glitch']).optional(),
 });
 
 export const ListPropsSchema = z.object({
@@ -30,6 +32,7 @@ export const ListPropsSchema = z.object({
   })),
   selectedIndex: z.number().optional(),
   title: z.string().optional(),
+  columns: z.union([z.literal(1), z.literal(2)]).optional(),
 });
 
 export const InputPropsSchema = z.object({
@@ -43,7 +46,8 @@ export const InputPropsSchema = z.object({
 // Recursive schema for Virtual Node
 const BaseNodeSchema = z.object({
   id: z.string().optional(),
-  // Type will be discriminated in the union
+  flexWeight: z.number().optional(),
+  semanticRole: z.string().optional(),
 });
 
 export const TextNodeSchema: z.ZodType = BaseNodeSchema.extend({
@@ -82,18 +86,36 @@ export const UIStateSchema = z.object({
 });
 
 // ==========================================
-// 2. Agent Action Schemas
+// 2. System State & Metabolism Schemas
+// ==========================================
+
+export const SystemModeSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('BOOT') }),
+  z.object({ type: z.literal('ROOT'), view: z.enum(['launcher', 'dashboard']) }),
+  z.object({ type: z.literal('APP'), appId: z.string(), appState: z.any() }),
+  z.object({ type: z.literal('INTERRUPT'), priority: z.number(), message: z.string(), origin: z.string() }),
+]);
+
+export const MetabolismSchema = z.object({
+  energy: z.number().min(0).max(100),
+  heat: z.number(),
+  load: z.number(),
+});
+
+// ==========================================
+// 3. Agent Action Schemas
 // ==========================================
 
 export const UpdateUIActionSchema = z.object({
-  action: z.literal('UPDATE_UI'), // Changed from 'update_ui' to uppercase
-  patch: UIComponentSchema, // Ideally this would be a JSON patch, but replacing root for MVP
+  action: z.literal('UPDATE_UI'),
+  patch: UIComponentSchema, // Root replacement for MVP
 });
 
 export const SystemOpActionSchema = z.object({
-  action: z.literal('EXEC_SYS'), // Changed from 'sys_op' to uppercase
-  command: z.string(),
-  args: z.array(z.string()).optional(),
+  action: z.literal('EXEC_SYS'),
+  path: z.string(), // VFS path (e.g., /sys/energy)
+  method: z.enum(['read', 'write', 'exec']),
+  payload: z.any().optional(),
 });
 
 export const NavigateActionSchema = z.object({

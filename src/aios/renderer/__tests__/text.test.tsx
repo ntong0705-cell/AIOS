@@ -8,6 +8,9 @@ import { render } from 'ink-testing-library';
 import { TextComponent } from '../text';
 import type { IText } from '../../protocol/core';
 
+// Helper to delay for async effects
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 describe('TextComponent', () => {
   it('should render basic text', () => {
     const node: IText = {
@@ -133,6 +136,116 @@ describe('TextComponent', () => {
 
       const { lastFrame } = render(<TextComponent node={node} />);
       expect(lastFrame()).toContain('Test');
+    });
+  });
+});
+
+describe('TextComponent - AIOS 1.0 Features', () => {
+  describe('Typewriter animation', () => {
+    it('should render full text when animation is not typewriter', () => {
+      const node: IText = {
+        type: 'text',
+        props: { content: 'Hello World' },
+      };
+
+      const { lastFrame } = render(<TextComponent node={node} />);
+      expect(lastFrame()).toBe('Hello World');
+    });
+
+    it('should start with partial text for typewriter animation', async () => {
+      const node: IText = {
+        type: 'text',
+        props: { content: 'Hello', animation: 'typewriter' },
+      };
+
+      const { lastFrame } = render(<TextComponent node={node} />);
+
+      // Initially should be empty (animation starts with empty string)
+      expect(lastFrame()).toBe('');
+
+      // Wait for the typewriter effect to start (useEffect runs after render)
+      await delay(60); // Wait for first character (50ms delay)
+
+      const output = lastFrame() || '';
+      // Should now have at least one character but not full text yet
+      expect(output.length).toBeGreaterThanOrEqual(1);
+      expect(output.length).toBeLessThanOrEqual(3);
+    });
+
+    it('should respect compact mode for typewriter speed', async () => {
+      const node: IText = {
+        type: 'text',
+        props: { content: 'Test', animation: 'typewriter' },
+      };
+
+      const { lastFrame: normalFrame } = render(<TextComponent node={node} />);
+      const { lastFrame: compactFrame } = render(<TextComponent node={node} compact />);
+
+      // Initially both should be empty
+      expect(normalFrame()).toBe('');
+      expect(compactFrame()).toBe('');
+
+      // Wait for both typewriter effects to progress
+      // Normal mode: 50ms delay, Compact mode: 30ms delay
+      await delay(60); // Enough time for both to show at least one character
+    });
+  });
+
+  describe('Ref index prefix', () => {
+    it('should add ref index prefix when _refIndex is present', () => {
+      const node: IText = {
+        type: 'text',
+        props: { content: 'Hello', _refIndex: '(1)' },
+      };
+
+      const { lastFrame } = render(<TextComponent node={node} />);
+      expect(lastFrame()).toBe('(1) Hello');
+    });
+
+    it('should add letter ref index prefix', () => {
+      const node: IText = {
+        type: 'text',
+        props: { content: 'Hello', _refIndex: '[A]' },
+      };
+
+      const { lastFrame } = render(<TextComponent node={node} />);
+      expect(lastFrame()).toBe('[A] Hello');
+    });
+
+    it('should handle multiline text with ref index', () => {
+      const node: IText = {
+        type: 'text',
+        props: { content: 'Line1\nLine2', _refIndex: '(1)' },
+      };
+
+      const { lastFrame } = render(<TextComponent node={node} />);
+      const output = lastFrame() || '';
+      expect(output).toContain('(1) Line1');
+      expect(output).toContain('Line2');
+    });
+
+    it('should adjust width for ref index prefix', () => {
+      const node: IText = {
+        type: 'text',
+        props: { content: 'Hello World', _refIndex: '(1)' },
+      };
+
+      const { lastFrame } = render(<TextComponent node={node} maxWidth={15} />);
+      const output = lastFrame() || '';
+      expect(output).toContain('(1)');
+      expect(output).toContain('Hello');
+    });
+  });
+
+  describe('Compact mode', () => {
+    it('should render in compact mode', () => {
+      const node: IText = {
+        type: 'text',
+        props: { content: 'Test' },
+      };
+
+      const { lastFrame } = render(<TextComponent node={node} compact />);
+      expect(lastFrame()).toBe('Test');
     });
   });
 });

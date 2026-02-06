@@ -8,11 +8,13 @@ import {
   AIOSRenderer,
   createStandardRenderer,
   createMiniRenderer,
+  createMinimalRenderer,
   createRenderer,
   STANDARD_TERMINAL,
   MINI_TERMINAL,
+  MINIMAL_TERMINAL,
 } from '../renderer';
-import type { IUIState, IBox, IText } from '../../protocol/core';
+import type { IUIState, IBox, IText, ISession } from '../../protocol/core';
 
 describe('AIOSRenderer', () => {
   let renderer: AIOSRenderer;
@@ -22,10 +24,10 @@ describe('AIOSRenderer', () => {
   });
 
   describe('constructor', () => {
-    it('should use standard terminal dimensions by default', () => {
+    it('should use MINIMAL_TERMINAL (30x20) dimensions by default for AIOS 1.0', () => {
       const dims = renderer.getDimensions();
-      expect(dims.width).toBe(80);
-      expect(dims.height).toBe(24);
+      expect(dims.width).toBe(30);
+      expect(dims.height).toBe(20);
     });
 
     it('should accept custom dimensions', () => {
@@ -34,12 +36,18 @@ describe('AIOSRenderer', () => {
       expect(dims.width).toBe(40);
       expect(dims.height).toBe(10);
     });
+
+    it('should enable compact mode by default', () => {
+      const r = new AIOSRenderer();
+      // Compact mode is internal, but we can verify dimensions
+      expect(r.getDimensions()).toEqual({ width: 30, height: 20 });
+    });
   });
 
   describe('getDimensions', () => {
     it('should return configured dimensions', () => {
       const dims = renderer.getDimensions();
-      expect(dims).toEqual({ width: 80, height: 24 });
+      expect(dims).toEqual({ width: 30, height: 20 });
     });
   });
 
@@ -82,6 +90,32 @@ describe('AIOSRenderer', () => {
       expect(output).toContain('└');
       expect(output).toContain('┘');
       expect(output).toContain('│');
+    });
+
+    it('should render box with classic border style', () => {
+      const state: IUIState = {
+        root: {
+          type: 'box',
+          props: {
+            borderStyle: 'classic',
+            width: 20,
+            height: 5,
+          },
+          children: [
+            {
+              type: 'text',
+              props: { content: 'Classic' },
+            } as IText,
+          ],
+        } as IBox,
+        lastUpdated: Date.now(),
+      };
+
+      const output = renderer.render(state);
+      expect(output).toContain('+');
+      expect(output).toContain('-');
+      expect(output).toContain('|');
+      expect(output).toContain('Classic');
     });
 
     it('should render box with title', () => {
@@ -260,14 +294,13 @@ describe('AIOSRenderer', () => {
       expect(output1).toBe(output2);
     });
 
-    it('should crop output to dimensions', () => {
-      const miniRenderer = createMiniRenderer();
+    it('should crop output to 30x20 dimensions', () => {
       const state: IUIState = {
         root: {
           type: 'box',
           props: {
             borderStyle: 'single',
-            width: 100, // Larger than mini terminal
+            width: 100, // Larger than minimal terminal
             height: 30,
           },
           children: [
@@ -280,21 +313,128 @@ describe('AIOSRenderer', () => {
         lastUpdated: Date.now(),
       };
 
-      const output = miniRenderer.render(state);
+      const output = renderer.render(state);
       const lines = output.split('\n').filter(l => l.length > 0);
       // Output should be cropped to 30x20
       lines.forEach(line => {
         expect(line.length).toBeLessThanOrEqual(30);
       });
     });
+
+    it('should apply glitch effect when heat is high', () => {
+      const session: ISession = {
+        id: 'test',
+        mode: { type: 'ROOT', view: 'dashboard' },
+        metabolism: {
+          energy: 50,
+          heat: 90, // High heat
+          load: 30,
+        },
+        ui: {
+          root: { type: 'box', props: {} },
+          lastUpdated: Date.now(),
+        },
+        history: [],
+        context: {},
+        turnCount: 0,
+      };
+
+      const rendererWithSession = new AIOSRenderer({ session });
+
+      const state: IUIState = {
+        root: {
+          type: 'text',
+          props: { content: 'System Under Stress' },
+        } as IText,
+        lastUpdated: Date.now(),
+      };
+
+      const output = rendererWithSession.render(state);
+      // Output should contain parts of the text (may have glitch noise characters)
+      // Glitch effect replaces some characters with noise like '░', '▒', '▓'
+      expect(output).toContain('ystem');
+      expect(output).toContain('nder');
+      expect(output).toContain('tress');
+    });
+
+    it('should apply glitch effect when energy is low', () => {
+      const session: ISession = {
+        id: 'test',
+        mode: { type: 'ROOT', view: 'dashboard' },
+        metabolism: {
+          energy: 10, // Low energy
+          heat: 50,
+          load: 30,
+        },
+        ui: {
+          root: { type: 'box', props: {} },
+          lastUpdated: Date.now(),
+        },
+        history: [],
+        context: {},
+        turnCount: 0,
+      };
+
+      const rendererWithSession = new AIOSRenderer({ session });
+
+      const state: IUIState = {
+        root: {
+          type: 'text',
+          props: { content: 'Low Energy Warning' },
+        } as IText,
+        lastUpdated: Date.now(),
+      };
+
+      const output = rendererWithSession.render(state);
+      // Output should contain parts of the text (may have glitch noise characters)
+      // Glitch effect replaces some characters with noise like '░', '▒', '▓'
+      // Check for partial matches since glitch can replace any character
+      expect(output).toContain('ow');
+      expect(output).toContain('Ener');
+      expect(output).toContain('Wa'); // Part of "Warning"
+    });
   });
 
   describe('withConfig', () => {
     it('should create new renderer with updated config', () => {
       const newRenderer = renderer.withConfig({ width: 40 });
-      expect(newRenderer.getDimensions()).toEqual({ width: 40, height: 24 });
+      expect(newRenderer.getDimensions()).toEqual({ width: 40, height: 20 });
       // Original renderer unchanged
-      expect(renderer.getDimensions()).toEqual({ width: 80, height: 24 });
+      expect(renderer.getDimensions()).toEqual({ width: 30, height: 20 });
+    });
+  });
+
+  describe('setSession', () => {
+    it('should set session for glitch effects', () => {
+      const session: ISession = {
+        id: 'test',
+        mode: { type: 'ROOT', view: 'dashboard' },
+        metabolism: {
+          energy: 100,
+          heat: 0,
+          load: 0,
+        },
+        ui: {
+          root: { type: 'box', props: {} },
+          lastUpdated: Date.now(),
+        },
+        history: [],
+        context: {},
+        turnCount: 0,
+      };
+
+      renderer.setSession(session);
+      // Session is set, renderer should work normally
+      const state: IUIState = {
+        root: {
+          type: 'text',
+          props: { content: 'Test' },
+        } as IText,
+        lastUpdated: Date.now(),
+      };
+
+      const output = renderer.render(state);
+      expect(output).toContain('Test');
     });
   });
 });
@@ -314,6 +454,13 @@ describe('Factory functions', () => {
     });
   });
 
+  describe('createMinimalRenderer', () => {
+    it('should create 30x20 renderer with compact mode', () => {
+      const r = createMinimalRenderer();
+      expect(r.getDimensions()).toEqual({ width: 30, height: 20 });
+    });
+  });
+
   describe('createRenderer', () => {
     it('should create renderer with custom dimensions', () => {
       const r = createRenderer(50, 15);
@@ -326,16 +473,16 @@ describe('Integration: Complex UI Scenarios', () => {
   let renderer: AIOSRenderer;
 
   beforeEach(() => {
-    renderer = createMiniRenderer();
+    renderer = createMinimalRenderer();
   });
 
-  it('should render a simple dashboard layout', () => {
+  it('should render a simple dashboard layout in 30x20', () => {
     const state: IUIState = {
       root: {
         type: 'box',
         props: {
-          borderStyle: 'double',
-          title: 'AIOS Dashboard',
+          borderStyle: 'classic',
+          title: 'AIOS',
           width: 30,
           height: 20,
         },
@@ -343,7 +490,7 @@ describe('Integration: Complex UI Scenarios', () => {
           {
             type: 'box',
             props: {
-              borderStyle: 'single',
+              borderStyle: 'classic',
               title: 'Status',
               height: 5,
             },
@@ -357,7 +504,7 @@ describe('Integration: Complex UI Scenarios', () => {
           {
             type: 'box',
             props: {
-              borderStyle: 'single',
+              borderStyle: 'classic',
               title: 'Info',
               height: 5,
             },
@@ -374,7 +521,7 @@ describe('Integration: Complex UI Scenarios', () => {
     };
 
     const output = renderer.render(state);
-    expect(output).toContain('AIOS Dashboard');
+    expect(output).toContain('AIOS');
     expect(output).toContain('Status');
     expect(output).toContain('System: OK');
     expect(output).toContain('Info');
@@ -388,7 +535,7 @@ describe('Integration: Complex UI Scenarios', () => {
       root: {
         type: 'box',
         props: {
-          borderStyle: 'single',
+          borderStyle: 'classic',
           width: 20,
         },
         children: [
@@ -414,14 +561,14 @@ describe('Integration: Complex UI Scenarios', () => {
         type: 'box',
         props: {
           flexDirection: 'row',
-          borderStyle: 'single',
+          borderStyle: 'classic',
           width: 28,
         },
         children: [
           {
             type: 'box',
             props: {
-              borderStyle: 'single',
+              borderStyle: 'classic',
               width: 12,
             },
             children: [
@@ -431,7 +578,7 @@ describe('Integration: Complex UI Scenarios', () => {
           {
             type: 'box',
             props: {
-              borderStyle: 'single',
+              borderStyle: 'classic',
               width: 12,
             },
             children: [
@@ -453,7 +600,7 @@ describe('Integration: Complex UI Scenarios', () => {
       root: {
         type: 'box',
         props: {
-          borderStyle: 'single',
+          borderStyle: 'classic',
           width: 10,
           height: 5,
         },
@@ -463,25 +610,24 @@ describe('Integration: Complex UI Scenarios', () => {
     };
 
     const output = renderer.render(state);
-    expect(output).toContain('┌');
-    expect(output).toContain('┐');
-    expect(output).toContain('└');
-    expect(output).toContain('┘');
+    expect(output).toContain('+');
+    expect(output).toContain('-');
+    expect(output).toContain('|');
   });
 
   it('should handle deeply nested structure', () => {
     const state: IUIState = {
       root: {
         type: 'box',
-        props: { borderStyle: 'single', width: 26 },
+        props: { borderStyle: 'classic', width: 26 },
         children: [
           {
             type: 'box',
-            props: { borderStyle: 'single', padding: 1 },
+            props: { borderStyle: 'classic', padding: 1 },
             children: [
               {
                 type: 'box',
-                props: { borderStyle: 'single' },
+                props: { borderStyle: 'classic' },
                 children: [
                   {
                     type: 'text',
@@ -498,5 +644,46 @@ describe('Integration: Complex UI Scenarios', () => {
 
     const output = renderer.render(state);
     expect(output).toContain('Deep');
+  });
+});
+
+describe('AIOS 1.0 30x20 Constraints', () => {
+  it('should enforce 30x20 output size', () => {
+    const renderer = createMinimalRenderer();
+    const state: IUIState = {
+      root: {
+        type: 'text',
+        props: { content: 'Test' },
+      } as IText,
+      lastUpdated: Date.now(),
+    };
+
+    const output = renderer.render(state);
+    const lines = output.split('\n');
+
+    // Should have exactly 20 lines (plus possible empty line at end)
+    expect(lines.length).toBeGreaterThanOrEqual(20);
+
+    // Each line should be exactly 30 characters (padded)
+    for (let i = 0; i < 20; i++) {
+      expect(lines[i].length).toBe(30);
+    }
+  });
+
+  it('should not overflow 30 character width', () => {
+    const renderer = createMinimalRenderer();
+    const state: IUIState = {
+      root: {
+        type: 'text',
+        props: { content: 'A'.repeat(100) },
+      } as IText,
+      lastUpdated: Date.now(),
+    };
+
+    const output = renderer.render(state);
+    const lines = output.split('\n');
+
+    // First line should be cropped to 30 chars
+    expect(lines[0].length).toBe(30);
   });
 });

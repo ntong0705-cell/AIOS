@@ -14,6 +14,9 @@ export interface IVirtualNode {
     type: UIComponentType;
     props: Record<string, any>;
     children?: IVirtualNode[];
+    // Layout & Semantics
+    flexWeight?: number; // Relative weight for 30x20 grid layout
+    semanticRole?: string; // Role-based context (e.g., "status", "nav", "alert")
 }
 
 export interface IBox extends IVirtualNode {
@@ -22,11 +25,13 @@ export interface IBox extends IVirtualNode {
         flexDirection?: 'row' | 'column';
         padding?: number;
         margin?: number;
-        borderStyle?: 'single' | 'double' | 'round' | 'classic';
+        borderStyle?: 'single' | 'double' | 'round' | 'classic' | 'none';
         borderColor?: string;
         title?: string;
         width?: number | string;
         height?: number | string;
+        compact?: boolean; // If true, minimizes spacing for 30x20 mode
+        _refIndex?: string; // Auto-generated ref index (e.g., "(1)" or "[A]")
     };
 }
 
@@ -37,6 +42,8 @@ export interface IText extends IVirtualNode {
         color?: string;
         bold?: boolean;
         wrap?: 'wrap' | 'truncate' | 'truncate-end';
+        animation?: 'typewriter' | 'blink' | 'glitch'; // Immersive feedback
+        _refIndex?: string; // Auto-generated ref index (e.g., "(1)" or "[A]")
     };
 }
 
@@ -46,6 +53,7 @@ export interface IList extends IVirtualNode {
         items: Array<{ id: string; label: string; metadata?: Record<string, any> }>;
         selectedIndex?: number;
         title?: string;
+        columns?: 1 | 2; // Support for 2-column mode in small screens
     };
 }
 
@@ -72,8 +80,20 @@ export interface IUIState {
 // 2. Kernel Interfaces (The Brain Contract)
 // ==========================================
 
+export type SystemMode = 
+    | { type: 'BOOT' }
+    | { type: 'ROOT'; view: 'launcher' | 'dashboard' }
+    | { type: 'APP'; appId: string; appState: any }
+    | { type: 'INTERRUPT'; priority: number; message: string; origin: string };
+
 export interface ISession {
     id: string;
+    mode: SystemMode;
+    metabolism: {
+        energy: number; // 0-100, Token budget / metabolism
+        heat: number;   // Reasoning density
+        load: number;   // Context/VDOM complexity
+    };
     ui: IUIState;
     history: any[]; // Chat history
     context: Record<string, any>; // Arbitrary memory

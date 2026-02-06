@@ -8,7 +8,8 @@
 import { z } from 'zod';
 import type { ISession, IAgentAction, IVirtualNode } from '../protocol/core';
 import type { ToolDefinition, ToolResult, UIComponent } from './types';
-import { UIComponentSchema } from '../protocol/schema';
+import { UIComponentSchema, SystemModeSchema } from '../protocol/schema';
+import { getVFSDispatcher, type VFSOperation } from './vfs';
 
 // ==========================================
 // Tool Parameter Schemas
@@ -23,11 +24,12 @@ export const UpdateUIParamsSchema = z.object({
 });
 
 /**
- * Schema for sys_op tool parameters.
+ * Schema for sys_op tool parameters (VFS-based).
  */
 export const SysOpParamsSchema = z.object({
-  command: z.enum(['clear', 'echo', 'navigate', 'set_context']).describe('System command to execute'),
-  args: z.array(z.string()).optional().describe('Command arguments'),
+  path: z.string().describe('VFS path (e.g., /sys/energy, /proc/mode)'),
+  method: z.enum(['read', 'write', 'exec']).describe('VFS operation method'),
+  payload: z.any().optional().describe('Data to write or command arguments for exec'),
 });
 
 // ==========================================
@@ -64,6 +66,7 @@ export async function executeUpdateUI(
   }
 
   // Create the action
+  // Safe cast: params.root has been validated by UIComponentSchema in validateUIComponent
   const action: IAgentAction = {
     type: 'UPDATE_UI',
     payload: {
@@ -72,11 +75,14 @@ export async function executeUpdateUI(
     },
   };
 
+  // Safe access: type is validated by schema to be one of the allowed component types
+  const validatedRoot = params.root as { type: string };
+
   return {
     success: true,
     data: {
       message: 'UI updated successfully',
-      componentType: (params.root as { type?: string }).type ?? 'unknown',
+      componentType: validatedRoot.type ?? 'unknown',
     },
     action,
     actions: [action],
@@ -84,67 +90,59 @@ export async function executeUpdateUI(
 }
 
 /**
- * sys_op tool: Executes a system operation.
+ * sys_op tool: Executes a system operation via VFS.
  */
 export async function executeSysOp(
   params: z.infer<typeof SysOpParamsSchema>,
   session: ISession
 ): Promise<ToolResult> {
-  const { command, args = [] } = params;
+  const { path, method, payload } = params;
 
-  // Validate command
-  const allowedCommands = ['clear', 'echo', 'navigate', 'set_context'];
-  if (!allowedCommands.includes(command)) {
+  // Get VFS dispatcher
+  const vfs = getVFSDispatcher();
+
+  // Validate and execute VFS operation
+  // Schema validation ensures method is one of the allowed values, but we double-check at runtime
+  const validMethods = ['read', 'write', 'exec'] as const;
+  if (!validMethods.includes(method)) {
     return {
       success: false,
-      error: `Unknown command: ${command}. Allowed commands: ${allowedCommands.join(', ')}`,
+      error: `Invalid VFS method: ${method}. Must be one of: ${validMethods.join(', ')}`,
     };
   }
 
-  // Note: 'exec' command removed for security until properly sandboxed
+  const result = await vfs.execute({
+    path,
+    operation: method as VFSOperation,
+    data: payload,
+    session,
+  });
+
+  if (!result.success) {
+    return {
+      success: false,
+      error: result.error ?? 'VFS operation failed',
+    };
+  }
 
   // Create the action
   const action: IAgentAction = {
     type: 'EXEC_SYS',
     payload: {
-      command,
-      args,
+      path,
+      method,
+      payload,
+      result: result.data,
     },
   };
 
-  // Handle specific commands with immediate feedback
-  let data: Record<string, any> = { command, args };
-
-  switch (command) {
-    case 'clear':
-      data = { ...data, message: 'Screen cleared' };
-      break;
-    case 'echo':
-      data = { ...data, message: args.join(' ') };
-      break;
-    case 'navigate':
-      if (args.length === 0) {
-        return {
-          success: false,
-          error: 'navigate command requires a path argument',
-        };
-      }
-      data = { ...data, path: args[0] };
-      break;
-    case 'set_context':
-      if (args.length < 2) {
-        return {
-          success: false,
-          error: 'set_context requires key and value arguments',
-        };
-      }
-      data = { ...data, key: args[0], value: args[1] };
-      break;
-  }
-
   return {
     success: true,
-    data,
+    data: {
+      path,
+      method,
+      result: result.data,
+    },
     action,
     actions: [action],
   };
@@ -302,28 +300,44 @@ Use this to change the overall state of the OS, such as switching from "Home" to
  */
 export const sysOpTool: ToolDefinition = {
   name: 'EXEC_SYS',
-  description: `Execute a system operation command.
+  description: `Execute a system operation via the Virtual File System (VFS).
 
-Available commands:
-- clear: Clear the terminal screen
-- echo [message]: Print a message to the system log
-- set_context [key] [value]: Set a context variable
+VFS Paths:
+- /sys/energy - Read/write system energy level (0-100)
+- /sys/heat - Read/write system heat level (reasoning density)
+- /sys/load - Read cognitive load (read-only)
+- /dev/ui/root - Read/write UI root VDOM node
+- /dev/ui/focused - Read/write focused element ID
+- /proc/mode - Read/write system mode (BOOT, ROOT, APP, INTERRUPT)
+- /proc/session - Read session metadata
 
-Use these for system-level operations that don't directly affect the UI or navigation.`,
+Methods:
+- read: Read the current value at the path
+- write: Write a new value to the path
+- exec: Execute a command at the path (e.g., mode switch)
+
+Examples:
+- Read energy: { path: "/sys/energy", method: "read" }
+- Write energy: { path: "/sys/energy", method: "write", payload: 80 }
+- Switch mode: { path: "/proc/mode", method: "exec", payload: { cmd: "switch", args: ["ROOT"] } }`,
   parameters: {
     type: 'object',
     properties: {
-      command: {
+      path: {
         type: 'string',
-        description: 'Command name (clear, echo, set_context)',
+        description: 'VFS path (e.g., /sys/energy, /proc/mode)',
       },
-      args: {
-        type: 'array',
-        items: { type: 'string' },
-        description: 'Command arguments',
+      method: {
+        type: 'string',
+        enum: ['read', 'write', 'exec'],
+        description: 'VFS operation method',
+      },
+      payload: {
+        type: 'object',
+        description: 'Data to write or command arguments for exec',
       },
     },
-    required: ['command'],
+    required: ['path', 'method'],
   },
   execute: executeSysOp,
 };
@@ -405,11 +419,13 @@ Parameters: ${params}`;
 
 /**
  * Creates an UPDATE_UI action from a VDOM component.
+ * Note: Component should be validated before calling this function.
  */
 export function createUpdateUIAction(
   component: UIComponent,
   focusedId?: string
 ): IAgentAction {
+  // Safe cast: UIComponent type is validated by the function parameter type
   return {
     type: 'UPDATE_UI',
     payload: {

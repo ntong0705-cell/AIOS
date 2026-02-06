@@ -26,7 +26,8 @@
       "WebFetch(domain:docs.langchain.com)",
       "WebFetch(domain:github.com)",
       "WebFetch(domain:api.js.langchain.com)",
-      "Bash(npm run test:*)"
+      "Bash(npm run test:*)",
+      "Bash(npm install:*)"
     ]
   }
 }
