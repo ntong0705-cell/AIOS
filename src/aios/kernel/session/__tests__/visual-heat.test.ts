@@ -8,8 +8,12 @@ import {
   calculatePixelDensity,
   calculateVisualHeat,
   consumeEnergyWithHeat,
+  calculateStyleHeat,
+  calculateVisualHeatWithStyle,
   type HeatConfig,
+  type StyleHeatConfig,
 } from '../visual-heat';
+import type { StyleUsage } from '../../../tml/style-tracker';
 
 // ==========================================
 // Test Helpers
@@ -234,5 +238,240 @@ describe('consumeEnergyWithHeat', () => {
     // With higher weights, energy should be lower
     const defaultUpdated = consumeEnergyWithHeat(createMockSession(100), 10, snapshot);
     expect(updated.metabolism.energy).toBeLessThan(defaultUpdated.metabolism.energy);
+  });
+});
+
+// ==========================================
+// calculateStyleHeat Tests
+// ==========================================
+
+describe('calculateStyleHeat', () => {
+  const defaultStyleConfig: StyleHeatConfig = {
+    tokenWeight: 0.1,
+    pixelWeight: 0.05,
+    densityThreshold: 0.8,
+    colorPenalty: 2,
+    effectPenalty: 5,
+  };
+
+  it('should return 0 for empty style usage', () => {
+    const styleUsage: StyleUsage = {
+      brightColors: 0,
+      effects: 0,
+      totalCells: 0,
+    };
+    const heat = calculateStyleHeat(styleUsage, defaultStyleConfig);
+    expect(heat).toBe(0);
+  });
+
+  it('should calculate heat from bright colors only', () => {
+    const styleUsage: StyleUsage = {
+      brightColors: 10,
+      effects: 0,
+      totalCells: 10,
+    };
+    const heat = calculateStyleHeat(styleUsage, defaultStyleConfig);
+    // 10 bright colors × 2 penalty = 20
+    expect(heat).toBe(20);
+  });
+
+  it('should calculate heat from effects only', () => {
+    const styleUsage: StyleUsage = {
+      brightColors: 0,
+      effects: 5,
+      totalCells: 5,
+    };
+    const heat = calculateStyleHeat(styleUsage, defaultStyleConfig);
+    // 5 effects × 5 penalty = 25
+    expect(heat).toBe(25);
+  });
+
+  it('should calculate combined heat from colors and effects', () => {
+    const styleUsage: StyleUsage = {
+      brightColors: 10,
+      effects: 5,
+      totalCells: 15,
+    };
+    const heat = calculateStyleHeat(styleUsage, defaultStyleConfig);
+    // (10 × 2) + (5 × 5) = 20 + 25 = 45
+    expect(heat).toBe(45);
+  });
+
+  it('should use default config when not provided', () => {
+    const styleUsage: StyleUsage = {
+      brightColors: 5,
+      effects: 2,
+      totalCells: 7,
+    };
+    const heat = calculateStyleHeat(styleUsage);
+    // (5 × 2) + (2 × 5) = 10 + 10 = 20
+    expect(heat).toBe(20);
+  });
+
+  it('should respect custom color penalty', () => {
+    const styleUsage: StyleUsage = {
+      brightColors: 10,
+      effects: 0,
+      totalCells: 10,
+    };
+    const customConfig: Partial<StyleHeatConfig> = {
+      colorPenalty: 5, // Higher penalty
+    };
+    const heat = calculateStyleHeat(styleUsage, customConfig);
+    // 10 × 5 = 50
+    expect(heat).toBe(50);
+  });
+
+  it('should respect custom effect penalty', () => {
+    const styleUsage: StyleUsage = {
+      brightColors: 0,
+      effects: 10,
+      totalCells: 10,
+    };
+    const customConfig: Partial<StyleHeatConfig> = {
+      effectPenalty: 10, // Higher penalty
+    };
+    const heat = calculateStyleHeat(styleUsage, customConfig);
+    // 10 × 10 = 100
+    expect(heat).toBe(100);
+  });
+
+  it('should allow zero penalties', () => {
+    const styleUsage: StyleUsage = {
+      brightColors: 100,
+      effects: 100,
+      totalCells: 200,
+    };
+    const customConfig: Partial<StyleHeatConfig> = {
+      colorPenalty: 0,
+      effectPenalty: 0,
+    };
+    const heat = calculateStyleHeat(styleUsage, customConfig);
+    expect(heat).toBe(0);
+  });
+});
+
+// ==========================================
+// calculateVisualHeatWithStyle Tests
+// ==========================================
+
+describe('calculateVisualHeatWithStyle', () => {
+  const defaultStyleConfig: StyleHeatConfig = {
+    tokenWeight: 0.1,
+    pixelWeight: 0.05,
+    densityThreshold: 0.8,
+    colorPenalty: 2,
+    effectPenalty: 5,
+  };
+
+  it('should calculate base heat when no style usage', () => {
+    const snapshot = createSnapshot('X', 300);
+    const styleUsage: StyleUsage = {
+      brightColors: 0,
+      effects: 0,
+      totalCells: 0,
+    };
+    const heat = calculateVisualHeatWithStyle(snapshot, 10, styleUsage, defaultStyleConfig);
+    // Should equal base heat: tokenHeat (1) + pixelHeat (7.5) = 8.5
+    expect(heat).toBeCloseTo(8.5, 2);
+  });
+
+  it('should add style heat to base heat', () => {
+    const snapshot = createSnapshot('X', 300);
+    const styleUsage: StyleUsage = {
+      brightColors: 5,
+      effects: 2,
+      totalCells: 7,
+    };
+    const heat = calculateVisualHeatWithStyle(snapshot, 10, styleUsage, defaultStyleConfig);
+    // baseHeat = 8.5
+    // styleHeat = (5 × 2) + (2 × 5) = 20
+    // total = 28.5
+    expect(heat).toBeCloseTo(28.5, 2);
+  });
+
+  it('should cap heat at 100', () => {
+    const snapshot = '█'.repeat(600);
+    const styleUsage: StyleUsage = {
+      brightColors: 50,
+      effects: 20,
+      totalCells: 70,
+    };
+    const heat = calculateVisualHeatWithStyle(snapshot, 100, styleUsage, defaultStyleConfig);
+    expect(heat).toBe(100);
+  });
+
+  it('should use default config when not provided', () => {
+    const snapshot = createSnapshot('X', 300);
+    const styleUsage: StyleUsage = {
+      brightColors: 5,
+      effects: 2,
+      totalCells: 7,
+    };
+    const heat = calculateVisualHeatWithStyle(snapshot, 10, styleUsage);
+    // Same calculation as with explicit defaults
+    expect(heat).toBeCloseTo(28.5, 2);
+  });
+
+  it('should handle high style heat with low base heat', () => {
+    const snapshot = ' '.repeat(600); // Empty screen, low base heat
+    const styleUsage: StyleUsage = {
+      brightColors: 20,
+      effects: 10,
+      totalCells: 30,
+    };
+    const heat = calculateVisualHeatWithStyle(snapshot, 0, styleUsage, defaultStyleConfig);
+    // baseHeat = 0 (no tokens, empty screen)
+    // styleHeat = (20 × 2) + (10 × 5) = 40 + 50 = 90
+    expect(heat).toBe(90);
+  });
+});
+
+// ==========================================
+// Energy vs Heat Separation Tests
+// ==========================================
+
+describe('Energy vs Heat separation', () => {
+  it('should not affect energy calculation when using style heat', () => {
+    const session1 = createMockSession(100);
+    const session2 = createMockSession(100);
+
+    const snapshot = createSnapshot('X', 100);
+    const tokens = 10;
+
+    // Both sessions use same snapshot and tokens
+    const updated1 = consumeEnergyWithHeat(session1, tokens, snapshot);
+
+    // Create style usage that would add significant heat
+    const styleUsage: StyleUsage = {
+      brightColors: 50,
+      effects: 20,
+      totalCells: 70,
+    };
+
+    // Calculate heat with style (but energy function doesn't use style)
+    const heatWithStyle = calculateVisualHeatWithStyle(snapshot, tokens, styleUsage);
+    const heatWithoutStyle = calculateVisualHeat(snapshot, tokens);
+
+    // Heat should be different
+    expect(heatWithStyle).toBeGreaterThan(heatWithoutStyle);
+
+    // But energy consumption should be the same (style doesn't affect energy)
+    const updated2 = consumeEnergyWithHeat(session2, tokens, snapshot);
+    expect(updated2.metabolism.energy).toBe(updated1.metabolism.energy);
+  });
+
+  it('should verify energy only depends on tokens, not style', () => {
+    const session = createMockSession(100);
+    const snapshot = ' '.repeat(600); // Empty screen
+
+    // Use many tokens
+    const updated = consumeEnergyWithHeat(session, 50, snapshot);
+
+    // Energy consumed should only be based on tokens
+    // baseEnergy = 50 × 0.1 = 5
+    // heatEnergy = minimal (empty screen)
+    expect(updated.metabolism.energy).toBeGreaterThan(90);
+    expect(updated.metabolism.energy).toBeLessThan(100);
   });
 });

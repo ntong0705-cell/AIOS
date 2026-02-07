@@ -30,20 +30,15 @@ export type {
   ANSIFrame,
 } from './tml.d';
 
-// Runtime implementations of constants
-export const TERMINAL = {
-  WIDTH: 30 as const,
-  HEIGHT: 20 as const,
-  CELLS: 600 as const,
-};
-
-export const METABOLISM = {
-  TOKEN_WEIGHT: 0.1 as const,
-  PIXEL_WEIGHT: 0.05 as const,
-  DENSITY_THRESHOLD: 0.8 as const,
-  MAX_ENERGY: 100 as const,
-  MAX_HEAT: 100 as const,
-};
+// Re-export constants and utilities from constants.ts (single source of truth)
+export {
+  TERMINAL,
+  METABOLISM,
+  calculateVisualHeat,
+  isHighDensity,
+  calculatePixelDensity,
+  validateDimensions,
+} from './constants';
 
 // Runtime type guards (re-implemented for JS compatibility)
 import type { ITMLState, TMLAgentAction } from './tml.d';

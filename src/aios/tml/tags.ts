@@ -4,12 +4,15 @@
  */
 
 import type { AnsiBuffer, AnsiStyle } from './ansi-buffer';
-import { BORDER_CHARS, type BorderStyle } from '../renderer/utils/border';
+import { BORDER_CHARS, type BorderStyle } from '../protocol';
 import { cropString, getStringWidth } from '../renderer/utils/text';
+import type { RefRegistry } from './ref-registry';
+import type { StyleTracker } from './style-tracker';
+import { BaseRenderer } from './base-renderer';
 
 /** TML Tag interface */
 export interface TMLTag {
-  name: 'Box' | 'Stack' | 'Ref';
+  name: 'Box' | 'Stack' | 'Ref' | 'Color' | 'Effect';
   attributes: Record<string, string>;
   children: TMLNode[];
 }
@@ -19,15 +22,9 @@ export type TMLNode =
   | { type: 'tag'; tag: TMLTag }
   | { type: 'text'; content: string };
 
-/** Tag renderer interface */
-export interface TagRenderer {
-  render(
-    buffer: AnsiBuffer,
-    attributes: Record<string, string>,
-    children: TMLNode[],
-    context: RenderContext
-  ): void;
-}
+/** Tag renderer interface - re-exported from base-renderer */
+export type { TagRenderer } from './base-renderer';
+import type { TagRenderer } from './base-renderer';
 
 /** Render context for layout calculations */
 export interface RenderContext {
@@ -36,10 +33,12 @@ export interface RenderContext {
   width: number;
   height: number;
   style?: AnsiStyle;
+  registry?: RefRegistry;  // NEW: 用于Ref注册
+  tracker?: StyleTracker;  // NEW: 用于样式追踪
 }
 
 /** Box tag renderer - draws bordered container */
-export class BoxRenderer implements TagRenderer {
+export class BoxRenderer extends BaseRenderer {
   render(
     buffer: AnsiBuffer,
     attributes: Record<string, string>,
@@ -52,24 +51,18 @@ export class BoxRenderer implements TagRenderer {
     const explicitHeight = attributes.height ? parseInt(attributes.height, 10) : undefined;
 
     // Calculate dimensions
-    // context.width/height represent the available space from context.x/y
-    const width = Math.min(
-      explicitWidth || context.width,
-      context.width
-    );
-    const height = Math.min(
-      explicitHeight || context.height,
-      context.height
-    );
+    const width = Math.min(explicitWidth || context.width, context.width);
+    const height = Math.min(explicitHeight || context.height, context.height);
 
     // Hard clip check
     if (width <= 0 || height <= 0) return;
     if (context.x >= buffer.width || context.y >= buffer.height) return;
 
     const chars = BORDER_CHARS[borderStyle] || BORDER_CHARS.single;
+    const hasBorder = borderStyle !== 'none';
 
     // Draw top border with optional title
-    if (borderStyle !== 'none') {
+    if (hasBorder) {
       if (title && width > 4) {
         // Title bar: ┌ Title ──┐
         const maxTitleWidth = Math.max(0, width - 4);
@@ -92,14 +85,14 @@ export class BoxRenderer implements TagRenderer {
       const y = context.y + row;
       if (y >= buffer.height) break;
 
-      if (borderStyle !== 'none') {
+      if (hasBorder) {
         buffer.write(context.x, y, chars.vertical, context.style);
         buffer.write(context.x + width - 1, y, chars.vertical, context.style);
       }
     }
 
     // Draw bottom border
-    if (borderStyle !== 'none' && height > 1) {
+    if (hasBorder && height > 1) {
       const bottomY = context.y + height - 1;
       if (bottomY < buffer.height) {
         const bottomBorder = chars.bottomLeft + chars.horizontal.repeat(Math.max(0, width - 2)) + chars.bottomRight;
@@ -107,66 +100,32 @@ export class BoxRenderer implements TagRenderer {
       }
     }
 
-    // Render children in the content area
-    const contentX = context.x + (borderStyle !== 'none' ? 1 : 0);
-    const contentY = context.y + (borderStyle !== 'none' ? 1 : 0);
-    const contentWidth = width - (borderStyle !== 'none' ? 2 : 0);
-    const contentHeight = height - (borderStyle !== 'none' ? 2 : 0);
-
-    if (contentWidth > 0 && contentHeight > 0) {
-      const childContext: RenderContext = {
-        x: contentX,
-        y: contentY,
-        width: contentWidth,
-        height: contentHeight,
-        style: context.style,
-      };
+    // Render children in the content area using base class method
+    const contentArea = this.calculateContentArea(width, height, hasBorder);
+    if (contentArea.width > 0 && contentArea.height > 0) {
+      const childContext = this.createChildContext(context, {
+        x: context.x + (hasBorder ? 1 : 0),
+        y: context.y + (hasBorder ? 1 : 0),
+        width: contentArea.width,
+        height: contentArea.height,
+      });
 
       this.renderChildren(buffer, children, childContext);
     }
   }
 
-  private renderChildren(
-    buffer: AnsiBuffer,
-    children: TMLNode[],
-    context: RenderContext
-  ): void {
-    let currentY = context.y;
+  // Override to use imported functions
+  protected override getTagRenderer(name: string): TagRenderer | undefined {
+    return getTagRenderer(name);
+  }
 
-    for (const child of children) {
-      if (currentY >= context.y + context.height) break;
-
-      if (child.type === 'text') {
-        // Skip whitespace-only text nodes
-        if (/^\s*$/.test(child.content)) {
-          continue;
-        }
-        const lines = child.content.split('\n');
-        for (const line of lines) {
-          if (currentY >= context.y + context.height) break;
-          const cropped = cropString(line, context.width);
-          buffer.writeLine(currentY, cropped, context.x, context.style);
-          currentY++;
-        }
-      } else if (child.type === 'tag') {
-        const renderer = getTagRenderer(child.tag.name);
-        if (renderer) {
-          // Calculate the height this tag will use
-          const tagHeight = calculateTagHeight(child.tag, context.y + context.height - currentY);
-          renderer.render(buffer, child.tag.attributes, child.tag.children, {
-            ...context,
-            y: currentY,
-            height: tagHeight,
-          });
-          currentY += tagHeight;
-        }
-      }
-    }
+  protected override calculateTagHeight(tag: TMLTag, availableHeight: number): number {
+    return calculateTagHeight(tag, availableHeight);
   }
 }
 
 /** Stack tag renderer - row/column layout */
-export class StackRenderer implements TagRenderer {
+export class StackRenderer extends BaseRenderer {
   render(
     buffer: AnsiBuffer,
     attributes: Record<string, string>,
@@ -201,24 +160,21 @@ export class StackRenderer implements TagRenderer {
 
       if (currentX >= context.x + context.width) break;
 
-      const childContext: RenderContext = {
-        ...context,
+      const childContext = this.createChildContext(context, {
         x: currentX,
         width: Math.max(0, width),
-      };
+      });
 
       if (child.type === 'tag') {
-        const renderer = getTagRenderer(child.tag.name);
+        const renderer = this.getTagRenderer(child.tag.name);
         if (renderer) {
           renderer.render(buffer, child.tag.attributes, child.tag.children, childContext);
         }
       } else if (child.type === 'text') {
-        // Skip whitespace-only text nodes
-        if (/^\s*$/.test(child.content)) {
-          continue;
+        const lines = this.processTextNode(child.content, width);
+        if (lines.length > 0) {
+          buffer.writeLine(context.y, lines[0], currentX, context.style);
         }
-        const cropped = cropString(child.content, width);
-        buffer.writeLine(context.y, cropped, currentX, context.style);
       }
 
       currentX += width;
@@ -242,10 +198,9 @@ export class StackRenderer implements TagRenderer {
       let height = 0;
 
       if (child.type === 'tag') {
-        height = calculateTagHeight(child.tag, remainingHeight - totalHeight);
+        height = this.calculateTagHeight(child.tag, remainingHeight - totalHeight);
       } else if (child.type === 'text') {
-        const nonEmptyLines = child.content.split('\n').filter(line => line.trim());
-        height = Math.max(0, nonEmptyLines.length);
+        height = Math.max(0, this.countContentLines(child.content));
       }
 
       childHeights.push(height);
@@ -269,28 +224,21 @@ export class StackRenderer implements TagRenderer {
       if (currentY >= context.y + context.height) break;
       if (height <= 0) continue;
 
-      const childContext: RenderContext = {
-        ...context,
+      const childContext = this.createChildContext(context, {
         y: currentY,
         height: Math.max(0, height),
-      };
+      });
 
       if (child.type === 'tag') {
-        const renderer = getTagRenderer(child.tag.name);
+        const renderer = this.getTagRenderer(child.tag.name);
         if (renderer) {
           renderer.render(buffer, child.tag.attributes, child.tag.children, childContext);
         }
       } else if (child.type === 'text') {
-        // Skip whitespace-only text nodes
-        if (/^\s*$/.test(child.content)) {
-          currentY += height;
-          continue;
-        }
-        const lines = child.content.split('\n');
+        const lines = this.processTextNode(child.content, context.width);
         for (const line of lines) {
           if (currentY >= context.y + context.height) break;
-          const cropped = cropString(line, context.width);
-          buffer.writeLine(currentY, cropped, context.x, context.style);
+          buffer.writeLine(currentY, line, context.x, context.style);
           currentY++;
         }
         continue;
@@ -299,10 +247,19 @@ export class StackRenderer implements TagRenderer {
       currentY += height;
     }
   }
+
+  // Override to use imported functions
+  protected override getTagRenderer(name: string): TagRenderer | undefined {
+    return getTagRenderer(name);
+  }
+
+  protected override calculateTagHeight(tag: TMLTag, availableHeight: number): number {
+    return calculateTagHeight(tag, availableHeight);
+  }
 }
 
 /** Ref tag renderer - reference marker (minimal rendering) */
-export class RefRenderer implements TagRenderer {
+export class RefRenderer extends BaseRenderer {
   render(
     buffer: AnsiBuffer,
     attributes: Record<string, string>,
@@ -311,31 +268,48 @@ export class RefRenderer implements TagRenderer {
   ): void {
     const id = attributes.id || '';
 
-    // Ref is primarily a semantic marker, render children with optional ID prefix
-    // In a minimal implementation, we just render children
-    // The ID can be used for reference indexing but doesn't affect visual output
+    // Calculate actual rendered height first
+    const actualHeight = this.calculateRenderedHeight(children, context);
+
+    // Register to RefRegistry if available
+    if (context.registry && id) {
+      context.registry.register(id, {
+        id,
+        x: context.x,
+        y: context.y,
+        width: context.width,
+        height: actualHeight
+      });
+    }
+
+    // Render children using base class method
+    this.renderChildren(buffer, children, context);
+  }
+
+  private calculateRenderedHeight(
+    children: TMLNode[],
+    context: RenderContext
+  ): number {
+    let height = 0;
 
     for (const child of children) {
       if (child.type === 'text') {
-        // Skip whitespace-only text nodes
-        if (/^\s*$/.test(child.content)) {
-          continue;
-        }
-        const lines = child.content.split('\n');
-        let currentY = context.y;
-        for (const line of lines) {
-          if (currentY >= context.y + context.height) break;
-          const cropped = cropString(line, context.width);
-          buffer.writeLine(currentY, cropped, context.x, context.style);
-          currentY++;
-        }
+        height += Math.max(0, this.countContentLines(child.content));
       } else if (child.type === 'tag') {
-        const renderer = getTagRenderer(child.tag.name);
-        if (renderer) {
-          renderer.render(buffer, child.tag.attributes, child.tag.children, context);
-        }
+        height += this.calculateTagHeight(child.tag, context.height - height);
       }
     }
+
+    return Math.min(height, context.height);
+  }
+
+  // Override to use imported functions
+  protected override getTagRenderer(name: string): TagRenderer | undefined {
+    return getTagRenderer(name);
+  }
+
+  protected override calculateTagHeight(tag: TMLTag, availableHeight: number): number {
+    return calculateTagHeight(tag, availableHeight);
   }
 }
 
@@ -362,7 +336,7 @@ function isWhitespaceOnly(text: string): boolean {
 }
 
 /** Calculate the actual height used by a tag based on its children */
-function calculateTagHeight(tag: TMLTag, availableHeight: number): number {
+export function calculateTagHeight(tag: TMLTag, availableHeight: number): number {
   const explicitHeight = tag.attributes.height ? parseInt(tag.attributes.height, 10) : undefined;
   const borderStyle = tag.attributes.border as BorderStyle;
   const hasBorder = borderStyle !== 'none' && tag.name === 'Box';

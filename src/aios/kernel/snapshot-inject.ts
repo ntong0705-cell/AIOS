@@ -24,6 +24,8 @@ export interface LLMMessage {
 // Snapshot Injection
 // ==========================================
 
+import type { RefRegistry } from '../tml/ref-registry';
+
 /**
  * Injects a terminal snapshot into the message list for the perception loop.
  * The snapshot is inserted after the system prompt (first message) and before
@@ -31,17 +33,36 @@ export interface LLMMessage {
  *
  * @param messages - Original message array
  * @param snapshot - The 30x20 ASCII snapshot to inject
+ * @param registry - Optional RefRegistry for including active refs
  * @returns Modified message array with snapshot injected
  */
 export function injectSnapshot(
   messages: LLMMessage[],
-  snapshot: string | undefined
+  snapshot: string | undefined,
+  registry?: RefRegistry  // NEW: Optional parameter for ref registry
 ): LLMMessage[] {
   if (!snapshot) return messages;
 
+  // Build snapshot content with optional ACTIVE_REFS block
+  let snapshotContent = `[SNAPSHOT]\n${formatSnapshot(snapshot)}\n`;
+
+  // NEW: Add ACTIVE_REFS block if registry provided
+  if (registry) {
+    const refs = registry.getAll();
+    if (refs.length > 0) {
+      snapshotContent += '[ACTIVE_REFS]\n';
+      for (const ref of refs) {
+        snapshotContent += `${ref.id}: (${ref.x},${ref.y},${ref.width},${ref.height})\n`;
+      }
+      snapshotContent += '[/ACTIVE_REFS]\n';
+    }
+  }
+
+  snapshotContent += '[/SNAPSHOT]';
+
   const snapshotMessage: LLMMessage = {
     role: 'system',
-    content: `[SNAPSHOT]\n${formatSnapshot(snapshot)}\n[/SNAPSHOT]`,
+    content: snapshotContent,
   };
 
   // Insert after system prompt (index 0) if it exists, otherwise at start

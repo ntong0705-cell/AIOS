@@ -10,7 +10,6 @@ export {
   // Tag handlers
   type TMLTag,
   type TMLNode,
-  type TagRenderer,
   type RenderContext,
   BoxRenderer,
   StackRenderer,
@@ -20,5 +19,14 @@ export {
   renderNodeTree,
 } from './tags';
 
-// Re-export border utilities for convenience
-export { BORDER_CHARS, type BorderStyle, getBorderChars } from '../renderer/utils/border';
+// Base renderer
+export { BaseRenderer, type TagRenderer } from './base-renderer';
+
+// Style renderers
+export { ColorRenderer, EffectRenderer, registerStyleRenderers } from './style-renderers';
+
+// Unified rendering pipeline
+export { renderTML, renderTMLWithDimensions, renderTMLQuick, type RenderResult } from './pipeline';
+
+// Re-export border utilities from protocol (single source of truth)
+export { BORDER_CHARS, type BorderStyle } from '../protocol';

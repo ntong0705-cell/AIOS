@@ -13,6 +13,7 @@ export interface AnsiStyle {
   bold?: boolean;
   dim?: boolean;
   underline?: boolean;
+  blink?: boolean;
 }
 
 /** Cell in the buffer */
@@ -21,15 +22,17 @@ interface BufferCell {
   style: AnsiStyle;
 }
 
-/** ANSI Buffer for 30x20 terminal */
+/** ANSI Buffer for terminal rendering */
 export class AnsiBuffer {
-  readonly width = 30;
-  readonly height = 20;
+  readonly width: number;
+  readonly height: number;
 
   private buffer: BufferCell[][];
   private defaultStyle: AnsiStyle;
 
-  constructor() {
+  constructor(width?: number, height?: number) {
+    this.width = width ?? 30;
+    this.height = height ?? 20;
     this.defaultStyle = {};
     this.buffer = this.createEmptyBuffer();
   }
@@ -258,7 +261,8 @@ export class AnsiBuffer {
       }
 
       // Reset style at end of line
-      if (currentStyle.color || currentStyle.bold) {
+      if (currentStyle.color || currentStyle.bold || currentStyle.dim ||
+          currentStyle.underline || currentStyle.blink || currentStyle.bgColor) {
         line += ANSI_RESET;
       }
 
@@ -306,12 +310,15 @@ export class AnsiBuffer {
       a.bgColor !== b.bgColor ||
       a.bold !== b.bold ||
       a.dim !== b.dim ||
-      a.underline !== b.underline
+      a.underline !== b.underline ||
+      a.blink !== b.blink
     );
   }
 
   /**
    * Render style to ANSI escape codes.
+   * Supports 256-color codes (\u001b[38;5;Nm for fg, \u001b[48;5;Nm for bg)
+   * and standard ANSI colors.
    */
   private renderStyle(style: AnsiStyle): string {
     const codes: string[] = [];
@@ -325,13 +332,32 @@ export class AnsiBuffer {
     if (style.underline) {
       codes.push('\u001b[4m');
     }
-    if (style.color && ANSI_COLORS[style.color]) {
-      codes.push(ANSI_COLORS[style.color]);
+    if (style.blink) {
+      codes.push('\u001b[5m');
     }
+
+    // Handle foreground color
+    if (style.color) {
+      // Check if it's already an escape code (starts with \u001b[)
+      if (style.color.startsWith('\u001b[')) {
+        codes.push(style.color);
+      } else if (ANSI_COLORS[style.color]) {
+        // Standard named color
+        codes.push(ANSI_COLORS[style.color]);
+      }
+    }
+
+    // Handle background color
     if (style.bgColor) {
-      const bgColorCode = ANSI_COLORS[style.bgColor]?.replace('[3', '[4');
-      if (bgColorCode) {
-        codes.push(bgColorCode);
+      // Check if it's already an escape code (starts with \u001b[)
+      if (style.bgColor.startsWith('\u001b[')) {
+        codes.push(style.bgColor);
+      } else if (ANSI_COLORS[style.bgColor]) {
+        // Standard named color - convert fg to bg by replacing [3 with [4
+        const bgColorCode = ANSI_COLORS[style.bgColor]?.replace('[3', '[4');
+        if (bgColorCode) {
+          codes.push(bgColorCode);
+        }
       }
     }
 

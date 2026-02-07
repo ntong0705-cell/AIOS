@@ -190,7 +190,7 @@ export type TMLAgentAction = IRenderTMLAction | IExecSysAction;
 /**
  * TML Tag names
  */
-export type TMLTag = 'Box' | 'Stack' | 'Ref' | 'Text' | 'List' | 'Input';
+export type TMLTag = 'Box' | 'Stack' | 'Ref' | 'Text' | 'List' | 'Input' | 'Color' | 'Effect';
 
 /**
  * Box tag attributes
@@ -325,11 +325,29 @@ export interface ANSIFrame {
   metadata?: {
     pixelDensity?: number;
     visualHeat?: number;
+    activeRefs?: string[];      // NEW: List of active ref IDs
+    styleHeat?: number;         // NEW: Heat from bright colors/effects
   };
 }
 
 // ==========================================
-// 9. Legacy Compatibility
+// 9. Style Usage Types (for Heat Calculation)
+// ==========================================
+
+/**
+ * Style usage statistics for heat calculation
+ */
+export interface StyleUsage {
+  /** Number of cells using bright colors */
+  brightColors: number;
+  /** Number of cells using animation effects */
+  effects: number;
+  /** Total cells counted */
+  totalCells: number;
+}
+
+// ==========================================
+// 10. Legacy Compatibility
 // ==========================================
 
 /**

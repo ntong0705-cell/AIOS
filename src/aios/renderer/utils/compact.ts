@@ -23,7 +23,7 @@ export function getCompactSpacing(normalValue: number, compact?: boolean): numbe
 export function getCompactBorderStyle(
   requestedStyle: BorderStyle | undefined,
   compact?: boolean
-): BorderStyle | undefined {
+): BorderStyle | 'classic' | undefined {
   if (!compact) return requestedStyle;
   // In compact mode, default to classic for minimal overhead
   return requestedStyle || 'classic';

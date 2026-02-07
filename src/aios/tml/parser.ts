@@ -4,7 +4,15 @@
  */
 
 import { AnsiBuffer, AnsiStyle } from './ansi-buffer';
-import { TMLNode, TMLTag, renderNodeTree, getTagRenderer } from './tags';
+import { TMLNode, TMLTag, renderNodeTree, getTagRenderer, registerTagRenderer } from './tags';
+import { RefRegistry } from './ref-registry';
+import { StyleTracker, StyleUsage } from './style-tracker';
+import { ColorRenderer, EffectRenderer } from './style-renderers';
+
+// Register Color and Effect renderers at module load time
+// This avoids circular dependencies while ensuring renderers are available
+registerTagRenderer('Color', new ColorRenderer());
+registerTagRenderer('Effect', new EffectRenderer());
 
 /** Parser state for streaming */
 enum ParserState {
@@ -24,6 +32,8 @@ enum ParserState {
 /** Streaming TML Parser */
 export class StreamingTMLParser {
   private buffer: AnsiBuffer;
+  private refRegistry: RefRegistry = new RefRegistry();  // NEW
+  private styleTracker: StyleTracker = new StyleTracker(); // NEW
   private inputBuffer: string = '';
   private state: ParserState = ParserState.TEXT;
   private nodeStack: TMLTag[] = [];
@@ -492,9 +502,14 @@ export class StreamingTMLParser {
   private render(): void {
     // Clear buffer and re-render all nodes
     this.buffer.clear();
+    this.refRegistry.clear();     // NEW: Clear registry each frame
+    this.styleTracker.clear();    // NEW: Clear tracker each frame
 
     if (this.parsedNodes.length > 0) {
-      renderNodeTree(this.buffer, this.parsedNodes);
+      renderNodeTree(this.buffer, this.parsedNodes, {
+        registry: this.refRegistry,    // NEW: Pass registry to render context
+        tracker: this.styleTracker     // NEW: Pass tracker to render context
+      });
     }
 
     // Also render any nodes in the stack (incomplete tags)
@@ -506,6 +521,8 @@ export class StreamingTMLParser {
           y: 0,
           width: this.buffer.width,
           height: this.buffer.height,
+          registry: this.refRegistry,    // NEW: Pass registry
+          tracker: this.styleTracker     // NEW: Pass tracker
         });
       }
     }
@@ -516,6 +533,22 @@ export class StreamingTMLParser {
    */
   getBuffer(): AnsiBuffer {
     return this.buffer;
+  }
+
+  /**
+   * Get the RefRegistry for coordinate resolution.
+   * NEW: Exposes registry for external access
+   */
+  getRefRegistry(): RefRegistry {
+    return this.refRegistry;
+  }
+
+  /**
+   * Get the current style usage statistics.
+   * NEW: Exposes style tracking for heat calculation
+   */
+  getStyleUsage(): StyleUsage {
+    return this.styleTracker.getUsage();
   }
 
   /**
@@ -544,6 +577,8 @@ export class StreamingTMLParser {
    */
   reset(): void {
     this.buffer.clear();
+    this.refRegistry.clear();     // NEW: Clear registry on reset
+    this.styleTracker.clear();    // NEW: Clear tracker on reset
     this.inputBuffer = '';
     this.state = ParserState.TEXT;
     this.nodeStack = [];

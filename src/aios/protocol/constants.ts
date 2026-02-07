@@ -125,6 +125,33 @@ export const BORDER_STYLES = {
 export type BorderStyle = (typeof BORDER_STYLES)[keyof typeof BORDER_STYLES];
 
 /**
+ * Border characters for each border style.
+ * Centralized here to ensure consistency across all renderers.
+ */
+export const BORDER_CHARS = {
+  single: {
+    topLeft: '┌', topRight: '┐',
+    bottomLeft: '└', bottomRight: '┘',
+    horizontal: '─', vertical: '│',
+  },
+  double: {
+    topLeft: '╔', topRight: '╗',
+    bottomLeft: '╚', bottomRight: '╝',
+    horizontal: '═', vertical: '║',
+  },
+  round: {
+    topLeft: '╭', topRight: '╮',
+    bottomLeft: '╰', bottomRight: '╯',
+    horizontal: '─', vertical: '│',
+  },
+  none: {
+    topLeft: '', topRight: '',
+    bottomLeft: '', bottomRight: '',
+    horizontal: '', vertical: '',
+  },
+} as const;
+
+/**
  * ANSI color names supported in TML
  */
 export const ANSI_COLORS = {

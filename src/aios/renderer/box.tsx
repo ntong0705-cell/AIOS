@@ -23,6 +23,9 @@ import {
   type BorderStyle,
 } from './utils';
 
+// Extended border style including 'classic' for compact mode
+type ExtendedBorderStyle = BorderStyle | 'classic';
+
 export interface BoxComponentProps {
   node: IBox;
   availableWidth?: number;
@@ -83,7 +86,7 @@ export function BoxComponent({
   // Apply compact spacing adjustments
   const padding = getCompactSpacing(rawPadding, isCompact);
   const margin = isCompact ? 0 : rawMargin;
-  const borderStyle = isCompact && !rawBorderStyle ? 'classic' : rawBorderStyle;
+  const borderStyle: ExtendedBorderStyle | undefined = isCompact && !rawBorderStyle ? 'classic' : rawBorderStyle;
 
   const children = node.children || [];
 
@@ -190,7 +193,7 @@ export function BoxComponent({
  */
 interface BorderWrapperProps {
   children: React.ReactNode;
-  style?: BorderStyle;
+  style?: ExtendedBorderStyle;
   color?: string;
   title?: string;
   width?: number;
@@ -198,14 +201,15 @@ interface BorderWrapperProps {
 }
 
 function BorderWrapper({ children, style = 'single', color, title, width, compact }: BorderWrapperProps): React.ReactElement {
-  const chars = getBorderChars(style);
+  // Cast to any since getBorderChars supports 'classic' via ExtendedBorderStyle
+  const chars = getBorderChars(style as any);
   const borderColor: string | undefined = color;
 
   const hasTitle = title && width && width > 4;
   const topBorder = hasTitle
-    ? createTitleBar(width, style, title)
-    : createHorizontalBorder(width || 10, style, true);
-  const bottomBorder = createHorizontalBorder(width || 10, style, false);
+    ? createTitleBar(width, style as any, title)
+    : createHorizontalBorder(width || 10, style as any, true);
+  const bottomBorder = createHorizontalBorder(width || 10, style as any, false);
 
   return (
     <Box flexDirection="column">

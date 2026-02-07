@@ -11,6 +11,7 @@ import { AnsiBuffer } from '../tml/ansi-buffer';
 import type { ITMLState, ANSIFrame } from '../protocol/tml';
 import type { ISession } from '../protocol/core';
 import type { StreamEvent } from '../kernel/streaming/types';
+import type { StyleUsage } from '../tml/style-tracker';
 
 export interface TMLBridge {
   processTML(sessionId: string | undefined, message: string): Promise<TMLProcessResult>;
@@ -33,6 +34,16 @@ export class TMLBridgeImpl implements TMLBridge {
     this.agent = createTMLAgent();
     this.parser = new StreamingTMLParser();
     this.sessions = new Map();
+  }
+
+  /**
+   * Resolve a coordinate to a Ref ID.
+   * NEW: Allows mapping user clicks/interactions to Ref elements.
+   */
+  resolveCoordinateToRef(x: number, y: number): string | undefined {
+    const registry = this.parser.getRefRegistry();
+    const ref = registry.resolveAt(x, y);
+    return ref?.id;
   }
 
   async processTML(sessionId: string | undefined, message: string): Promise<TMLProcessResult> {
@@ -105,6 +116,11 @@ export class TMLBridgeImpl implements TMLBridge {
     if (finalSession) {
       this.sessions.set(finalSession.id, finalSession);
       const tmlState = (finalSession as unknown as { tml: ITMLState }).tml;
+
+      // NEW: Get active refs and style usage for metadata
+      const activeRefs = this.parser.getRefRegistry().getAll().map(r => r.id);
+      const styleUsage = this.parser.getStyleUsage();
+
       yield {
         type: 'final',
         ansi: tmlState.ansi,
@@ -112,6 +128,8 @@ export class TMLBridgeImpl implements TMLBridge {
         metadata: {
           pixelDensity: tmlState.metadata.pixelDensity,
           visualHeat: tmlState.metadata.visualHeat,
+          activeRefs,           // NEW: Include active refs
+          styleHeat: calculateStyleHeat(styleUsage)  // NEW: Include style heat
         },
       };
     }
@@ -141,4 +159,24 @@ export class TMLBridgeImpl implements TMLBridge {
 // Factory function
 export function createTMLBridge(): TMLBridge {
   return new TMLBridgeImpl();
+}
+
+/**
+ * Calculate style heat penalty based on style usage.
+ * Bright colors and animated effects add to the visual heat.
+ * NEW: Helper function for heat calculation
+ */
+function calculateStyleHeat(usage: StyleUsage): number {
+  if (usage.totalCells === 0) return 0;
+
+  // Bright colors contribute 50% more heat
+  const brightPenalty = (usage.brightColors / usage.totalCells) * 50;
+
+  // Animated effects (blink) contribute 100% more heat
+  const effectPenalty = (usage.effects / usage.totalCells) * 100;
+
+  // Base heat from total cells used
+  const baseHeat = (usage.totalCells / 600) * 100; // 600 = 30x20 cells
+
+  return Math.min(100, Math.round(baseHeat + brightPenalty + effectPenalty));
 }

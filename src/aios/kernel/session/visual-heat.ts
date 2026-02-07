@@ -7,6 +7,7 @@
 
 import type { ISession } from '../../protocol/core';
 import { updateMetabolism } from './metabolism';
+import type { StyleUsage } from '../../tml/style-tracker';
 
 // ==========================================
 // Configuration
@@ -22,6 +23,24 @@ const DEFAULT_CONFIG: HeatConfig = {
   tokenWeight: 0.1,
   pixelWeight: 0.05,
   densityThreshold: 0.8, // 80% density triggers penalty
+};
+
+// ==========================================
+// Style Heat Configuration
+// ==========================================
+
+/**
+ * Extended heat configuration including style penalties.
+ */
+export interface StyleHeatConfig extends HeatConfig {
+  colorPenalty: number;   // Heat added per bright color cell (default: 2)
+  effectPenalty: number;  // Heat added per animated cell per turn (default: 5)
+}
+
+const DEFAULT_STYLE_CONFIG: StyleHeatConfig = {
+  ...DEFAULT_CONFIG,
+  colorPenalty: 2,
+  effectPenalty: 5,
 };
 
 // Total pixels in 30x20 terminal
@@ -100,6 +119,64 @@ export function calculateVisualHeat(
 
   // Cap at 100
   return Math.min(100, totalHeat);
+}
+
+// ==========================================
+// Style Heat Calculation
+// ==========================================
+
+/**
+ * Calculates style-based heat penalty.
+ *
+ * Style heat only affects the heat metric, NOT energy consumption.
+ * - Each bright color cell adds `colorPenalty` heat
+ * - Each animated effect cell adds `effectPenalty` heat per turn
+ *
+ * @param styleUsage - Style usage statistics from StyleTracker
+ * @param config - Optional partial style heat configuration
+ * @returns Style heat penalty value
+ */
+export function calculateStyleHeat(
+  styleUsage: StyleUsage,
+  config?: Partial<StyleHeatConfig>
+): number {
+  const cfg = { ...DEFAULT_STYLE_CONFIG, ...config };
+
+  const colorHeat = styleUsage.brightColors * cfg.colorPenalty;
+  const effectHeat = styleUsage.effects * cfg.effectPenalty;
+
+  return colorHeat + effectHeat;
+}
+
+/**
+ * Calculates visual heat including style penalties.
+ *
+ * This is an enhanced version that combines:
+ * 1. Base heat from tokens and pixel density
+ * 2. Style heat from bright colors and animated effects
+ *
+ * The result is capped at 100.
+ *
+ * @param snapshot - 30x20 ASCII snapshot string
+ * @param tokenCount - Number of tokens consumed
+ * @param styleUsage - Style usage statistics from StyleTracker
+ * @param config - Optional partial style heat configuration
+ * @returns Total visual heat value between 0 and 100
+ */
+export function calculateVisualHeatWithStyle(
+  snapshot: string,
+  tokenCount: number,
+  styleUsage: StyleUsage,
+  config?: Partial<StyleHeatConfig>
+): number {
+  // 1. Calculate base heat (existing logic)
+  const baseHeat = calculateVisualHeat(snapshot, tokenCount, config);
+
+  // 2. Calculate style heat
+  const styleHeat = calculateStyleHeat(styleUsage, config);
+
+  // 3. Total heat (capped at 100)
+  return Math.min(100, baseHeat + styleHeat);
 }
 
 // ==========================================

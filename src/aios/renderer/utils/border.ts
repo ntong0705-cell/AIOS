@@ -1,63 +1,39 @@
 /**
  * AIOS Renderer Border Utilities
  * Border character definitions and border creation functions.
+ *
+ * Note: BORDER_CHARS and BorderStyle are now defined in protocol/constants.ts
+ * to ensure consistency across the entire system. This file re-exports them
+ * for backward compatibility and provides additional utility functions.
  */
 
 import { cropString, padToWidth } from './text';
 
-// Border character definitions for different styles
-export const BORDER_CHARS = {
-  single: {
-    topLeft: '┌',
-    topRight: '┐',
-    bottomLeft: '└',
-    bottomRight: '┘',
-    horizontal: '─',
-    vertical: '│',
-  },
-  double: {
-    topLeft: '╔',
-    topRight: '╗',
-    bottomLeft: '╚',
-    bottomRight: '╝',
-    horizontal: '═',
-    vertical: '║',
-  },
-  round: {
-    topLeft: '╭',
-    topRight: '╮',
-    bottomLeft: '╰',
-    bottomRight: '╯',
-    horizontal: '─',
-    vertical: '│',
-  },
-  classic: {
-    topLeft: '+',
-    topRight: '+',
-    bottomLeft: '+',
-    bottomRight: '+',
-    horizontal: '-',
-    vertical: '|',
-  },
-  none: {
-    topLeft: '',
-    topRight: '',
-    bottomLeft: '',
-    bottomRight: '',
-    horizontal: '',
-    vertical: '',
-  },
-} as const;
+// Re-export from protocol for single source of truth
+import { BORDER_CHARS, type BorderStyle } from '../../protocol';
+export { BORDER_CHARS, type BorderStyle };
 
-export type BorderStyle = keyof typeof BORDER_CHARS;
+// Additional classic style not in protocol (for renderer-specific use)
+const CLASSIC_CHARS = {
+  topLeft: '+',
+  topRight: '+',
+  bottomLeft: '+',
+  bottomRight: '+',
+  horizontal: '-',
+  vertical: '|',
+};
 
 /**
  * Get border characters for a specific style.
+ * Supports 'classic' style in addition to protocol-defined styles.
  */
-export function getBorderChars(style: BorderStyle = 'single') {
+export function getBorderChars(style: BorderStyle | 'classic' = 'single') {
+  if (style === 'classic') {
+    return CLASSIC_CHARS;
+  }
   const chars = BORDER_CHARS[style];
   if (!chars) {
-    throw new Error(`Invalid border style: ${style}. Valid styles are: ${Object.keys(BORDER_CHARS).join(', ')}`);
+    throw new Error(`Invalid border style: ${style}. Valid styles are: ${Object.keys(BORDER_CHARS).join(', ')}, classic`);
   }
   return chars;
 }
