@@ -921,6 +921,36 @@ export function createOpenAIAgent(
   });
 }
 
+// ==========================================
+// TML Agent Compatibility
+// ==========================================
+
+/**
+ * Re-export TML agent types and functions for convenience.
+ * This allows existing code to import TML support from the main agent module.
+ */
+export {
+  TMLAgent,
+  createTMLAgent,
+  createTMLSession,
+  isTMLSession,
+  getTMLStateFromSession,
+  extractTMLFromResponse,
+  extractExecSysFromResponse,
+  calculateVisualHeat,
+  type TMLOutput,
+  type TMLStreamEvent,
+} from './agent-tml';
+
+export {
+  injectSnapshot,
+  createPerceptionBlock,
+  extractSnapshotFromBlock,
+  convertTMLMessagesToLLMMessages,
+  attachSnapshotToMessage,
+  type LLMMessage,
+} from './snapshot-inject';
+
 /**
  * Create an agent with NVIDIA API configuration.
  */

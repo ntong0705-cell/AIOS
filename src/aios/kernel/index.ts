@@ -41,6 +41,32 @@ export {
 } from './agent';
 
 // ==========================================
+// TML Agent (Perception Loop)
+// ==========================================
+
+export {
+  TMLAgent,
+  createTMLAgent,
+  createTMLSession,
+  isTMLSession,
+  getTMLStateFromSession,
+  extractTMLFromResponse,
+  extractExecSysFromResponse,
+  calculateVisualHeat,
+  type TMLOutput,
+  type TMLStreamEvent,
+} from './agent-tml';
+
+export {
+  injectSnapshot,
+  createPerceptionBlock,
+  extractSnapshotFromBlock,
+  convertTMLMessagesToLLMMessages,
+  attachSnapshotToMessage,
+  type LLMMessage,
+} from './snapshot-inject';
+
+// ==========================================
 // Session Management
 // ==========================================
 

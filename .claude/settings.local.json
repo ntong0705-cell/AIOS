@@ -39,7 +39,8 @@
       "WebFetch(domain:zod.dev)",
       "Bash(git -C /d/sayhi/codes/aios status --porcelain)",
       "Bash(pkill:*)",
-      "Bash(npm i:*)"
+      "Bash(npm i:*)",
+      "Bash(cmd /c dir:*)"
     ]
   }
 }
