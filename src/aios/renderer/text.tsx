@@ -104,77 +104,55 @@ export function TextComponent({ node, maxWidth, compact }: TextComponentProps): 
     return () => clearInterval(intervalId);
   }, [content, animation, compact]);
 
-  // Add ref index prefix if present
-  const finalContent = _refIndex
-    ? `${_refIndex} ${displayContent}`
-    : displayContent;
+  // Calculate effective max width accounting for ref index prefix
+  const refPrefixWidth = _refIndex ? getStringWidth(_refIndex) + 1 : 0;
+  const effectiveMaxWidth = maxWidth && maxWidth > 0
+    ? Math.max(0, maxWidth - refPrefixWidth)
+    : undefined;
+
+  // Helper to add ref index prefix to content
+  const addPrefix = (content: string): string =>
+    _refIndex ? `${_refIndex} ${content}` : content;
+
+  // Helper to prefix first line and indent subsequent lines
+  const prefixLines = (lines: string[]): string => {
+    if (!_refIndex || lines.length === 0) return lines.join('\n');
+    const indent = ' '.repeat(refPrefixWidth);
+    return lines.map((line, i) => (i === 0 ? `${_refIndex} ${line}` : indent + line)).join('\n');
+  };
 
   // If no max width, render as-is
-  if (!maxWidth || maxWidth <= 0) {
+  if (!effectiveMaxWidth) {
     return (
       <Text color={textColor} bold={bold}>
-        {finalContent}
+        {addPrefix(displayContent)}
       </Text>
     );
   }
 
-  // Adjust max width for ref index prefix
-  const effectiveMaxWidth = _refIndex
-    ? Math.max(0, maxWidth - getStringWidth(_refIndex) - 1)
-    : maxWidth;
-
-  // Handle different wrap modes
-  if (wrap === 'truncate') {
-    const truncated = truncateText(displayContent, effectiveMaxWidth, '…');
-    const output = _refIndex ? `${_refIndex} ${truncated}` : truncated;
-    return (
+  // Handle different wrap modes using lookup
+  const wrapHandlers: Record<string, () => React.ReactElement> = {
+    truncate: () => (
       <Text color={textColor} bold={bold}>
-        {output}
+        {addPrefix(truncateText(displayContent, effectiveMaxWidth, '…'))}
       </Text>
-    );
-  }
-
-  if (wrap === 'truncate-end') {
-    const truncated = truncateText(displayContent, effectiveMaxWidth, '');
-    const output = _refIndex ? `${_refIndex} ${truncated}` : truncated;
-    return (
+    ),
+    'truncate-end': () => (
       <Text color={textColor} bold={bold}>
-        {output}
+        {addPrefix(truncateText(displayContent, effectiveMaxWidth, ''))}
       </Text>
-    );
-  }
+    ),
+    wrap: () => {
+      const lines = wrapText(displayContent, effectiveMaxWidth);
+      return (
+        <Text color={textColor} bold={bold}>
+          {lines.length === 1 ? addPrefix(lines[0]) : prefixLines(lines)}
+        </Text>
+      );
+    },
+  };
 
-  // Default: wrap mode
-  const lines = wrapText(displayContent, effectiveMaxWidth);
-
-  if (lines.length === 1) {
-    const output = _refIndex ? `${_refIndex} ${lines[0]}` : lines[0];
-    return (
-      <Text color={textColor} bold={bold}>
-        {output}
-      </Text>
-    );
-  }
-
-  // Multi-line with ref index: add prefix to first line, indent others
-  if (_refIndex) {
-    const prefixedLines = lines.map((line, index) =>
-      index === 0
-        ? `${_refIndex} ${line}`
-        : ' '.repeat(getStringWidth(_refIndex) + 1) + line
-    );
-    return (
-      <Text color={textColor} bold={bold}>
-        {prefixedLines.join('\n')}
-      </Text>
-    );
-  }
-
-  return (
-    <Text color={textColor} bold={bold}>
-      {lines.join('\n')}
-    </Text>
-  );
+  return (wrapHandlers[wrap] || wrapHandlers.wrap)();
 }
 
 /**

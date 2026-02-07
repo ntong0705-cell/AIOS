@@ -9,17 +9,23 @@ import {
   updateUITool,
   sysOpTool,
   executeTool,
+} from '../tools/registry';
+import {
   createUpdateUIAction,
   createSysOpAction,
   createNavigateAction,
+} from '../tools/action-builders';
+import {
   createTextBox,
   createRow,
   createColumn,
   createErrorComponent,
   createSuccessComponent,
+} from '../tools/vdom-helpers';
+import {
   UpdateUIParamsSchema,
   SysOpParamsSchema,
-} from '../tools';
+} from '../tools/schemas';
 import type { IBox, IText } from '../../protocol/core';
 
 describe('Tool Registry', () => {

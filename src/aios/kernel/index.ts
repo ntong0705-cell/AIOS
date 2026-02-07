@@ -44,38 +44,67 @@ export {
 // Session Management
 // ==========================================
 
+// Factory functions
 export {
-  // Factory
   createSession,
   generateSessionId,
+  isValidSessionId,
+  SESSION_ID_PATTERN,
   createDefaultUIState,
   createDefaultMetabolism,
   createDefaultSystemMode,
-  // Updates
+} from './session/factory';
+
+// Mutation functions
+export {
   updateSessionUI,
   addMessageToHistory,
   incrementTurn,
   updateSessionContext,
   updateSystemMode,
-  // Metabolism
+  createUserMessage,
+  createAssistantMessage,
+  createToolMessage,
+} from './session/mutations';
+
+// Metabolism functions
+export {
   updateMetabolism,
   consumeEnergy,
   increaseHeat,
   updateLoad,
   isEnergyDepleted,
   forceInterruptMode,
-  // Message factories
-  createUserMessage,
-  createAssistantMessage,
-  createToolMessage,
-  // Formatting
+} from './session/metabolism';
+
+// Formatters
+export {
   formatHistoryForPrompt,
   historyToLangChainMessages,
-  // Store
-  InMemorySessionStore,
-  DrizzleSessionStore,
-  SessionManager,
-} from './session';
+} from './session/formatters';
+
+// Session Manager
+export { SessionManager } from './session/manager';
+
+// ==========================================
+// Session Stores
+// ==========================================
+
+export type { ISessionStore } from './stores/base';
+export { InMemorySessionStore } from './stores/memory';
+export { DrizzleSessionStore } from './stores/drizzle';
+
+// ==========================================
+// Database Mappers
+// ==========================================
+
+export {
+  sessionToDB,
+  dbToSession,
+  messageToDB,
+  dbToMessage,
+  safeJsonParse,
+} from './mappers/db-mappers';
 
 // ==========================================
 // Tools
@@ -87,24 +116,36 @@ export {
   ALL_TOOLS,
   updateUITool,
   sysOpTool,
+  navigateTool,
   // Execution
   executeTool,
   toLangChainTools,
   getToolDescriptionsForPrompt,
-  // Schemas
-  UpdateUIParamsSchema,
-  SysOpParamsSchema,
+} from './tools/registry';
+
+export {
   // Action builders
   createUpdateUIAction,
   createSysOpAction,
   createNavigateAction,
+} from './tools/action-builders';
+
+export {
+  // Executors
+  executeUpdateUI,
+  executeSysOp,
+} from './tools/executors';
+
+export {
   // VDOM helpers
   createTextBox,
   createRow,
   createColumn,
   createErrorComponent,
   createSuccessComponent,
-} from './tools';
+  createList,
+  createInput,
+} from './tools/vdom-helpers';
 
 // ==========================================
 // Prompts
@@ -126,14 +167,6 @@ export {
 // ==========================================
 
 export type {
-  // Core types (re-exported from protocol)
-  ISession,
-  IUIState,
-  IAgentAction,
-  IVirtualNode,
-  UIComponentType,
-  AgentAction,
-  UIComponent,
   // Agent types
   AgentConfig,
   ReActState,
@@ -145,73 +178,13 @@ export type {
   ToolCall,
   // Session types
   SessionOptions,
-  ISessionStore,
   // Message types
   Message,
   UserMessage,
   AssistantMessage,
   ToolMessage,
-  SystemMessage,
-  BaseMessage,
-  // Event types
-  KernelEvents,
-  EventHandler,
 } from './types';
 
-// ==========================================
-// VFS
-// ==========================================
-
-export type {
-  VFSNode,
-  VFSNodeType,
-  VFSPermission,
-  VFSOperation,
-  VFSRequest,
-  VFSResponse,
-  VFSHandler,
-} from './vfs';
-
-export {
-  VFSDispatcher,
-  getVFSDispatcher,
-  resetVFSDispatcher,
-  parseVFSPath,
-  buildVFSPath,
-  getParentPath,
-  getBasename,
-} from './vfs';
-
-// ==========================================
-// Streaming Types
-// ==========================================
-
-export type {
-  StreamEventType,
-  BaseStreamEvent,
-  ThinkingEvent,
-  LLMTokenEvent,
-  ToolCallEvent,
-  ToolResultEvent,
-  UIUpdateEvent,
-  FinalEvent,
-  ErrorEvent,
-  StreamEvent,
-  StreamingInput,
-  StreamingOptions,
-  StreamFrameType,
-  StreamFrame,
-} from './streaming';
-
-export {
-  isThinkingEvent,
-  isLLMTokenEvent,
-  isToolCallEvent,
-  isToolResultEvent,
-  isUIUpdateEvent,
-  isFinalEvent,
-  isErrorEvent,
-} from './streaming';
 
 // ==========================================
 // Default Export

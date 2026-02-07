@@ -96,17 +96,13 @@ export function BoxComponent({
   const borderWidth = hasBorder ? 2 : 0; // Left + right borders
 
   // Calculate internal content dimensions
-  const internalWidth = parsedWidth !== undefined
-    ? Math.max(0, parsedWidth - borderWidth - padding * 2)
-    : availableWidth !== undefined
-      ? Math.max(0, availableWidth - borderWidth - padding * 2)
-      : undefined;
+  const calculateInternal = (parsed: number | undefined, available: number | undefined): number | undefined => {
+    const base = parsed ?? available;
+    return base !== undefined ? Math.max(0, base - borderWidth - padding * 2) : undefined;
+  };
 
-  const internalHeight = parsedHeight !== undefined
-    ? Math.max(0, parsedHeight - borderWidth - padding * 2)
-    : availableHeight !== undefined
-      ? Math.max(0, availableHeight - borderWidth - padding * 2)
-      : undefined;
+  const internalWidth = calculateInternal(parsedWidth, availableWidth);
+  const internalHeight = calculateInternal(parsedHeight, availableHeight);
 
   // Calculate flex layout for children if they have flexWeight
   const flexLayout = children.length > 0 && children.some(c => c.flexWeight)
@@ -134,21 +130,11 @@ export function BoxComponent({
   });
 
   // Build the box content
-  let content: React.ReactElement;
-
-  if (flexDirection === 'row') {
-    content = (
-      <Box flexDirection="row" gap={isCompact ? 0 : 0}>
-        {renderedChildren}
-      </Box>
-    );
-  } else {
-    content = (
-      <Box flexDirection="column" gap={isCompact ? 0 : 0}>
-        {renderedChildren}
-      </Box>
-    );
-  }
+  let content: React.ReactElement = (
+    <Box flexDirection={flexDirection} gap={0}>
+      {renderedChildren}
+    </Box>
+  );
 
   // Apply padding (skip in compact mode if padding is 0)
   if (padding > 0) {
@@ -213,32 +199,12 @@ interface BorderWrapperProps {
 
 function BorderWrapper({ children, style = 'single', color, title, width, compact }: BorderWrapperProps): React.ReactElement {
   const chars = getBorderChars(style);
-
-  // Map border color - Ink's Text component accepts string colors
   const borderColor: string | undefined = color;
 
-  // If we have a title and fixed width, render with title bar
-  if (title && width && width > 4) {
-    const topBorder = createTitleBar(width, style, title);
-    const bottomBorder = createHorizontalBorder(width, style, false);
-
-    return (
-      <Box flexDirection="column">
-        <Text color={borderColor}>{topBorder}</Text>
-        <Box flexDirection="row">
-          <Text color={borderColor}>{chars.vertical}</Text>
-          <Box flexGrow={1}>
-            {children}
-          </Box>
-          <Text color={borderColor}>{chars.vertical}</Text>
-        </Box>
-        <Text color={borderColor}>{bottomBorder}</Text>
-      </Box>
-    );
-  }
-
-  // Standard border rendering with top and bottom borders
-  const topBorder = createHorizontalBorder(width || 10, style, true);
+  const hasTitle = title && width && width > 4;
+  const topBorder = hasTitle
+    ? createTitleBar(width, style, title)
+    : createHorizontalBorder(width || 10, style, true);
   const bottomBorder = createHorizontalBorder(width || 10, style, false);
 
   return (

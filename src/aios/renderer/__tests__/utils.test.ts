@@ -15,14 +15,11 @@ import {
   createTitleBar,
   BORDER_CHARS,
   calculateFlexLayout,
-  RefIndexer,
-  Spinner,
-  ProgressBar,
-  GlitchOverlay,
-  Typewriter,
   getCompactSpacing,
   getCompactBorderStyle,
 } from '../utils';
+import { RefIndexer } from '../layout';
+import { Spinner, ProgressBar, GlitchOverlay, Typewriter } from '../components';
 import type { IVirtualNode, IBox, ISession } from '../../protocol/core';
 
 describe('getStringWidth', () => {

@@ -31,24 +31,26 @@ import type {
   UIUpdateEvent,
   FinalEvent,
   ErrorEvent,
-} from './streaming';
+} from './streaming/types';
 import { SYSTEM_PROMPT, getAllToolDescriptions } from './prompts';
 import {
   createSession,
+} from './session/factory';
+import {
   addMessageToHistory,
   createUserMessage,
   createAssistantMessage,
   createToolMessage,
   incrementTurn,
   updateSessionUI,
-} from './session';
+} from './session/mutations';
 import {
   TOOL_REGISTRY,
   executeTool,
-  UpdateUIParamsSchema,
-  SysOpParamsSchema,
+} from './tools/registry';
+import {
   createErrorComponent,
-} from './tools';
+} from './tools/vdom-helpers';
 
 // ==========================================
 // Agent Configuration Defaults

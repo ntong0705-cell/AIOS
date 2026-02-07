@@ -3,16 +3,16 @@
  * Tests for energy consumption, heat accumulation, and INTERRUPT mode.
  */
 
+import { createSession } from '../session/factory';
 import {
-  createSession,
   consumeEnergy,
   increaseHeat,
   updateLoad,
   isEnergyDepleted,
   forceInterruptMode,
   updateMetabolism,
-  updateSystemMode,
-} from '../session';
+} from '../session/metabolism';
+import { updateSystemMode } from '../session/mutations';
 import type { ISession } from '../../protocol/core';
 
 describe('Metabolism - Energy Consumption', () => {

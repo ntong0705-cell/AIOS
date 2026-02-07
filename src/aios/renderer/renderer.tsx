@@ -20,7 +20,9 @@ import { BoxComponent } from './box';
 import { TextComponent } from './text';
 import { ListComponent } from './list';
 import { InputComponent } from './input';
-import { cropToDimensions, RefIndexer, Spinner, ProgressBar, GlitchOverlay } from './utils';
+import { cropToDimensions } from './utils';
+import { RefIndexer } from './layout';
+import { Spinner, ProgressBar, GlitchOverlay } from './components';
 import { EventEmitter } from 'events';
 
 // ==========================================
@@ -408,10 +410,5 @@ export function createRenderer(width: number, height: number): AIOSRenderer {
 // Component Exports for Advanced Usage
 // ==========================================
 
-export { Spinner, ProgressBar, GlitchOverlay, RefIndexer };
-
-// ==========================================
-// Default Export
-// ==========================================
-
-export default AIOSRenderer;
+export { Spinner, ProgressBar, GlitchOverlay } from './components';
+export { RefIndexer } from './layout';

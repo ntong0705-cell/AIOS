@@ -16,68 +16,24 @@
  * ```
  */
 
-import type { ISession, IVirtualNode, IUIState } from '../protocol/core';
+import type { ISession, IUIState } from '../protocol/core';
 import type { ToolResult } from '../kernel/types';
 import {
   AIOSAgent,
   createAgent,
-  createSession,
-  updateSessionUI,
-  addMessageToHistory,
-  createUserMessage,
   InMemorySessionStore,
   SessionManager,
 } from '../kernel';
-import type { StreamEvent, StreamFrame } from '../kernel/streaming';
-import { isThinkingEvent, isToolCallEvent, isToolResultEvent, isFinalEvent, isErrorEvent } from '../kernel/streaming';
+import type { StreamFrame } from '../kernel/streaming/types';
+import { isThinkingEvent, isToolCallEvent, isToolResultEvent, isFinalEvent, isErrorEvent } from '../kernel/streaming/guards';
 import { ServerRenderer, createServerRenderer, createMiniServerRenderer } from './ServerRenderer';
-
-// ==========================================
-// Types
-// ==========================================
-
-export interface KernelBridgeConfig {
-  /** Agent configuration */
-  agent?: Parameters<typeof createAgent>[0];
-  /** Use mini renderer (30x20) instead of standard (80x24) */
-  useMiniRenderer?: boolean;
-  /** Custom session store (defaults to InMemorySessionStore) */
-  sessionStore?: InMemorySessionStore;
-  /** Session TTL in milliseconds (default: 1 hour) */
-  sessionTtlMs?: number;
-}
-
-export interface ProcessInputOptions {
-  /** Stream intermediate frames during processing */
-  streamFrames?: boolean;
-  /** Context to pass to the agent */
-  context?: Record<string, any>;
-}
-
-export interface ProcessInputResult {
-  /** Readable stream of ANSI chunks */
-  stream: ReadableStream<Uint8Array>;
-  /** Session information */
-  session: ISession;
-}
-
-export interface ProcessInputStreamResult {
-  /** Readable stream of ANSI chunks with real-time updates */
-  stream: ReadableStream<Uint8Array>;
-  /** Session information */
-  session: ISession;
-  /** Promise that resolves when streaming is complete */
-  completed: Promise<ISession>;
-}
-
-export interface Frame {
-  /** ANSI string representation of the frame */
-  ansi: string;
-  /** Timestamp when frame was generated */
-  timestamp: number;
-  /** Frame type */
-  type: 'thinking' | 'update' | 'final' | 'error';
-}
+import type { KernelBridgeConfig, ProcessInputOptions, ProcessInputResult, ProcessInputStreamResult } from './types';
+import {
+  buildThinkingFrame,
+  buildToolCallFrame,
+  buildToolResultFrame,
+  buildErrorFrame,
+} from './frames';
 
 // ==========================================
 // KernelBridge Implementation
@@ -115,6 +71,17 @@ export class KernelBridge {
   }
 
   /**
+   * Resolve a session from ID or create a new one.
+   */
+  private async resolveSession(sessionId: string | undefined): Promise<ISession> {
+    if (!sessionId) {
+      return this.sessionManager.createSession();
+    }
+    const existing = await this.sessionManager.getSession(sessionId);
+    return existing ?? this.sessionManager.createSession();
+  }
+
+  /**
    * Process user input and return a stream of ANSI frames.
    *
    * @param sessionId - Existing session ID (optional, creates new if not provided)
@@ -127,20 +94,7 @@ export class KernelBridge {
     message: string,
     options: ProcessInputOptions = {}
   ): Promise<ProcessInputResult> {
-    // Get or create session
-    let session: ISession;
-    if (sessionId) {
-      const existing = await this.sessionManager.getSession(sessionId);
-      if (existing) {
-        session = existing;
-      } else {
-        // Ignore client-provided ID, create with server-generated ID
-        session = await this.sessionManager.createSession();
-      }
-    } else {
-      // Create new session
-      session = await this.sessionManager.createSession();
-    }
+    const session = await this.resolveSession(sessionId);
 
     // Create the stream
     const stream = new ReadableStream<Uint8Array>({
@@ -148,8 +102,7 @@ export class KernelBridge {
         try {
           // Send initial "thinking" frame
           if (options.streamFrames !== false) {
-            const thinkingFrame = this.renderThinkingFrame(session);
-            controller.enqueue(this.encode(thinkingFrame));
+            controller.enqueue(this.encode(this.renderFrame(buildThinkingFrame(session))));
           }
 
           // Process through agent
@@ -165,8 +118,7 @@ export class KernelBridge {
 
           // Handle error case
           if (!result.success) {
-            const errorFrame = this.renderErrorFrame(result.error ?? 'Unknown error');
-            controller.enqueue(this.encode(errorFrame));
+            controller.enqueue(this.encode(this.renderFrame(buildErrorFrame(result.error ?? 'Unknown error'))));
             controller.close();
             return;
           }
@@ -175,15 +127,13 @@ export class KernelBridge {
           await this.sessionManager.getStore().save(result.session);
 
           // Render final frame
-          const finalFrame = this.renderFrame(result.session.ui);
-          controller.enqueue(this.encode(finalFrame));
+          controller.enqueue(this.encode(this.renderFrame(result.session.ui)));
 
           controller.close();
         } catch (error) {
           // Handle unexpected errors
           const errorMessage = error instanceof Error ? error.message : String(error);
-          const errorFrame = this.renderErrorFrame(errorMessage);
-          controller.enqueue(this.encode(errorFrame));
+          controller.enqueue(this.encode(this.renderFrame(buildErrorFrame(errorMessage))));
           controller.close();
         }
       },
@@ -281,20 +231,7 @@ export class KernelBridge {
     message: string,
     options: ProcessInputOptions = {}
   ): Promise<ProcessInputStreamResult> {
-    // Get or create session
-    let session: ISession;
-    if (sessionId) {
-      const existing = await this.sessionManager.getSession(sessionId);
-      if (existing) {
-        session = existing;
-      } else {
-        // Ignore client-provided ID, create with server-generated ID
-        session = await this.sessionManager.createSession();
-      }
-    } else {
-      // Create new session
-      session = await this.sessionManager.createSession();
-    }
+    const session = await this.resolveSession(sessionId);
 
     let finalSession = session;
     let resolveCompleted: (session: ISession) => void;
@@ -334,20 +271,20 @@ export class KernelBridge {
 
             if (isThinkingEvent(event)) {
               frame = {
-                ansi: this.renderThinkingFrame(session, event.thought),
+                ansi: this.renderFrame(buildThinkingFrame(session, event.thought)),
                 timestamp: event.timestamp,
                 type: 'thinking',
               };
             } else if (isToolCallEvent(event)) {
               frame = {
-                ansi: this.renderToolCallFrame(session, event.toolName, event.parameters),
+                ansi: this.renderFrame(buildToolCallFrame(session, event.toolName, event.parameters)),
                 timestamp: event.timestamp,
                 type: 'update',
                 metadata: { toolName: event.toolName },
               };
             } else if (isToolResultEvent(event)) {
               frame = {
-                ansi: this.renderToolResultFrame(session, event.toolName, event.result),
+                ansi: this.renderFrame(buildToolResultFrame(session, event.toolName, event.result as ToolResult)),
                 timestamp: event.timestamp,
                 type: 'update',
                 metadata: { toolName: event.toolName },
@@ -361,7 +298,7 @@ export class KernelBridge {
               };
             } else if (isErrorEvent(event)) {
               frame = {
-                ansi: this.renderErrorFrame(event.error),
+                ansi: this.renderFrame(buildErrorFrame(event.error)),
                 timestamp: event.timestamp,
                 type: 'error',
               };
@@ -379,8 +316,7 @@ export class KernelBridge {
         } catch (error) {
           // Handle unexpected errors
           const errorMessage = error instanceof Error ? error.message : String(error);
-          const errorFrame = this.renderErrorFrame(errorMessage);
-          controller.enqueue(this.encode(errorFrame));
+          controller.enqueue(this.encode(this.renderFrame(buildErrorFrame(errorMessage))));
           rejectCompleted(error instanceof Error ? error : new Error(errorMessage));
           controller.close();
         }
@@ -403,206 +339,8 @@ export class KernelBridge {
     } catch (error) {
       // Fallback to error rendering
       const errorMessage = error instanceof Error ? error.message : String(error);
-      return this.renderErrorFrame(errorMessage);
+      return this.renderer.render(buildErrorFrame(errorMessage));
     }
-  }
-
-  /**
-   * Render a "thinking" frame while processing.
-   */
-  private renderThinkingFrame(session: ISession, thought?: string): string {
-    const thinkingVDOM: IUIState = {
-      root: {
-        type: 'box',
-        id: 'thinking',
-        props: {
-          borderStyle: 'single',
-          borderColor: 'yellow',
-          title: ' AIOS ',
-          flexDirection: 'column',
-          padding: 1,
-        },
-        children: [
-          {
-            type: 'text',
-            id: 'thinking-text',
-            props: {
-              content: thought || 'Thinking...',
-              color: 'yellow',
-            },
-          },
-          {
-            type: 'text',
-            id: 'session-info',
-            props: {
-              content: `Session: ${session.id.slice(0, 16)}...`,
-              color: 'gray',
-            },
-          },
-        ],
-      },
-      focusedId: 'thinking',
-      theme: session.ui.theme,
-      lastUpdated: Date.now(),
-    };
-
-    return this.renderFrame(thinkingVDOM);
-  }
-
-  /**
-   * Render a tool call frame.
-   */
-  private renderToolCallFrame(
-    session: ISession,
-    toolName: string,
-    parameters: Record<string, any>
-  ): string {
-    const toolCallVDOM: IUIState = {
-      root: {
-        type: 'box',
-        id: 'tool-call',
-        props: {
-          borderStyle: 'single',
-          borderColor: 'cyan',
-          title: ` Calling: ${toolName} `,
-          flexDirection: 'column',
-          padding: 1,
-        },
-        children: [
-          {
-            type: 'text',
-            id: 'tool-name',
-            props: {
-              content: `Executing ${toolName}...`,
-              color: 'cyan',
-              bold: true,
-            },
-          },
-          {
-            type: 'text',
-            id: 'tool-params',
-            props: {
-              content: JSON.stringify(parameters, null, 2).slice(0, 200),
-              color: 'gray',
-            },
-          },
-          {
-            type: 'text',
-            id: 'session-info',
-            props: {
-              content: `Session: ${session.id.slice(0, 16)}...`,
-              color: 'gray',
-            },
-          },
-        ],
-      },
-      focusedId: 'tool-call',
-      theme: session.ui.theme,
-      lastUpdated: Date.now(),
-    };
-
-    return this.renderFrame(toolCallVDOM);
-  }
-
-  /**
-   * Render a tool result frame.
-   */
-  private renderToolResultFrame(
-    session: ISession,
-    toolName: string,
-    result: ToolResult
-  ): string {
-    const success = result.success;
-    const toolResultVDOM: IUIState = {
-      root: {
-        type: 'box',
-        id: 'tool-result',
-        props: {
-          borderStyle: 'single',
-          borderColor: success ? 'green' : 'red',
-          title: ` Result: ${toolName} `,
-          flexDirection: 'column',
-          padding: 1,
-        },
-        children: [
-          {
-            type: 'text',
-            id: 'tool-status',
-            props: {
-              content: success ? '✓ Success' : '✗ Failed',
-              color: success ? 'green' : 'red',
-              bold: true,
-            },
-          },
-          {
-            type: 'text',
-            id: 'tool-result-data',
-            props: {
-              content: success
-                ? JSON.stringify(result.data, null, 2).slice(0, 200)
-                : result.error || 'Unknown error',
-              color: success ? 'white' : 'red',
-            },
-          },
-          {
-            type: 'text',
-            id: 'session-info',
-            props: {
-              content: `Session: ${session.id.slice(0, 16)}...`,
-              color: 'gray',
-            },
-          },
-        ],
-      },
-      focusedId: 'tool-result',
-      theme: session.ui.theme,
-      lastUpdated: Date.now(),
-    };
-
-    return this.renderFrame(toolResultVDOM);
-  }
-
-  /**
-   * Render an error frame.
-   */
-  private renderErrorFrame(errorMessage: string): string {
-    const errorVDOM: IUIState = {
-      root: {
-        type: 'box',
-        id: 'error',
-        props: {
-          borderStyle: 'single',
-          borderColor: 'red',
-          title: ' Error ',
-          flexDirection: 'column',
-          padding: 1,
-        },
-        children: [
-          {
-            type: 'text',
-            id: 'error-title',
-            props: {
-              content: 'An error occurred:',
-              color: 'red',
-              bold: true,
-            },
-          },
-          {
-            type: 'text',
-            id: 'error-message',
-            props: {
-              content: errorMessage,
-              color: 'red',
-            },
-          },
-        ],
-      },
-      focusedId: 'error',
-      theme: 'dark',
-      lastUpdated: Date.now(),
-    };
-
-    return this.renderFrame(errorVDOM);
   }
 
   /** TextEncoder instance for encoding strings to Uint8Array */

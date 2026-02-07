@@ -27,7 +27,19 @@
       "WebFetch(domain:github.com)",
       "WebFetch(domain:api.js.langchain.com)",
       "Bash(npm run test:*)",
-      "Bash(npm install:*)"
+      "Bash(npm install:*)",
+      "Bash(tree:*)",
+      "Bash(wc -l:*)",
+      "Bash(rd:*)",
+      "Bash(del:*)",
+      "Bash(npm run knip:*)",
+      "Bash(Get-ChildItem:*)",
+      "Bash(Select-String -Pattern \"from\\\\s+[''\"\"]@/aios/kernel[''\"\"]\")",
+      "Bash(Select-Object:*)",
+      "WebFetch(domain:zod.dev)",
+      "Bash(git -C /d/sayhi/codes/aios status --porcelain)",
+      "Bash(pkill:*)",
+      "Bash(npm i:*)"
     ]
   }
 }

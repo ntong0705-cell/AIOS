@@ -28,7 +28,7 @@ export const ListPropsSchema = z.object({
   items: z.array(z.object({
     id: z.string(),
     label: z.string(),
-    metadata: z.record(z.any()).optional(),
+    metadata: z.record(z.string(), z.any()).optional(),
   })),
   selectedIndex: z.number().optional(),
   title: z.string().optional(),
@@ -121,7 +121,7 @@ export const SystemOpActionSchema = z.object({
 export const NavigateActionSchema = z.object({
   action: z.literal('NAVIGATE'),
   path: z.string(),
-  params: z.record(z.any()).optional(),
+  params: z.record(z.string(), z.any()).optional(),
 });
 
 export const AgentActionSchema = z.union([

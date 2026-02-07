@@ -9,17 +9,16 @@
 
 import { createOpenAI } from '@ai-sdk/openai';
 import { streamText, convertToModelMessages } from 'ai';
-import type { ISession } from '@/aios/protocol/core';
+import type { ISession, SystemMode } from '@/aios/protocol/core';
 import {
   consumeEnergy,
   increaseHeat,
   isEnergyDepleted,
   forceInterruptMode,
-  createSession,
-  InMemorySessionStore,
-  DrizzleSessionStore,
-  incrementTurn,
-} from '@/aios/kernel/session';
+} from '@/aios/kernel/session/metabolism';
+import { createSession, incrementTurn } from '@/aios/kernel/session/factory';
+import { InMemorySessionStore } from '@/aios/kernel/stores/memory';
+import { DrizzleSessionStore } from '@/aios/kernel/stores/drizzle';
 import { initializeDatabase, isDatabaseInitialized } from '@/db';
 
 const siliconflow = createOpenAI({
@@ -175,8 +174,8 @@ export async function POST(req: Request) {
         session = metabolismResult.session;
         metabolismState = metabolismResult.state;
 
-        // Increment turn count on first step
-        if (step.stepType === 'initial') {
+        // Increment turn count on first step (check if this is the first callback)
+        if (session.turnCount === 0) {
           session = incrementTurn(session);
         }
 
@@ -231,15 +230,16 @@ export async function POST(req: Request) {
     headers.set('X-AIOS-Mode', session.mode.type);
     headers.set('X-AIOS-Turn-Count', String(session.turnCount));
     headers.set('X-AIOS-Tokens-Consumed', String(totalTokens));
-    headers.set('X-AIOS-Is-Interrupted', String(metabolismState?.isInterrupted ?? false));
+    headers.set('X-AIOS-Is-Interrupted', String((metabolismState as MetabolismState | null)?.isInterrupted ?? false));
 
     // Add mode-specific headers
-    if (session.mode.type === 'INTERRUPT') {
-      headers.set('X-AIOS-Interrupt-Reason', (session.mode as any).message ?? 'Unknown');
-    } else if (session.mode.type === 'APP') {
-      headers.set('X-AIOS-App-Id', (session.mode as any).appId ?? '');
-    } else if (session.mode.type === 'ROOT') {
-      headers.set('X-AIOS-Root-View', (session.mode as any).view ?? '');
+    const modeType = session.mode.type as string;
+    if (modeType === 'INTERRUPT') {
+      headers.set('X-AIOS-Interrupt-Reason', (session.mode as { message?: string }).message ?? 'Unknown');
+    } else if (modeType === 'APP') {
+      headers.set('X-AIOS-App-Id', (session.mode as { appId?: string }).appId ?? '');
+    } else if (modeType === 'ROOT') {
+      headers.set('X-AIOS-Root-View', (session.mode as { view?: string }).view ?? '');
     }
 
     return new Response(response.body, {

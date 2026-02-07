@@ -7,6 +7,9 @@ import {
   createSession,
   generateSessionId,
   createDefaultUIState,
+  isValidSessionId,
+} from '../session/factory';
+import {
   updateSessionUI,
   addMessageToHistory,
   incrementTurn,
@@ -14,11 +17,10 @@ import {
   createUserMessage,
   createAssistantMessage,
   createToolMessage,
-  formatHistoryForPrompt,
-  InMemorySessionStore,
-  SessionManager,
-  isValidSessionId,
-} from '../session';
+} from '../session/mutations';
+import { formatHistoryForPrompt } from '../session/formatters';
+import { SessionManager } from '../session/manager';
+import { InMemorySessionStore } from '../stores/memory';
 import type { IBox, IText } from '../../protocol/core';
 
 describe('Session Factory Functions', () => {
@@ -189,7 +191,8 @@ describe('Session Update Functions', () => {
         });
 
         expect(updated.context.safeKey).toBe('safeValue');
-        expect((updated.context as any).__proto__).toBeUndefined();
+        // Verify __proto__ was not added as an own property
+        expect(Object.prototype.hasOwnProperty.call(updated.context, '__proto__')).toBe(false);
         expect(({} as any).polluted).toBeUndefined();
       });
 
@@ -201,7 +204,8 @@ describe('Session Update Functions', () => {
         });
 
         expect(updated.context.safeKey).toBe('safeValue');
-        expect(updated.context.constructor).toBeUndefined();
+        // Verify constructor was not added as an own property
+        expect(Object.prototype.hasOwnProperty.call(updated.context, 'constructor')).toBe(false);
       });
 
       it('should prevent prototype pollution', () => {

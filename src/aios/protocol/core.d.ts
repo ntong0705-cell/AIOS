@@ -54,6 +54,7 @@ export interface IList extends IVirtualNode {
         selectedIndex?: number;
         title?: string;
         columns?: 1 | 2; // Support for 2-column mode in small screens
+        _refIndex?: string; // Auto-generated ref index (e.g., "(1)" or "[A]")
     };
 }
 
@@ -65,6 +66,7 @@ export interface IInput extends IVirtualNode {
         label?: string;
         type?: 'text' | 'password' | 'number';
         focused?: boolean;
+        _refIndex?: string; // Auto-generated ref index (e.g., "(1)" or "[A]")
     };
 }
 

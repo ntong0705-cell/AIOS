@@ -8,13 +8,15 @@ import {
   VFSDispatcher,
   getVFSDispatcher,
   resetVFSDispatcher,
+} from '../vfs/dispatcher';
+import {
   parseVFSPath,
   buildVFSPath,
   getParentPath,
   getBasename,
-  type VFSRequest,
-} from '../vfs';
-import { createSession } from '../session';
+} from '../vfs/path-utils';
+import type { VFSRequest } from '../vfs/types';
+import { createSession } from '../session/factory';
 import type { ISession } from '../../protocol/core';
 
 describe('VFSDispatcher', () => {
@@ -189,7 +191,7 @@ describe('VFSDispatcher', () => {
     it('should reject invalid VDOM', async () => {
       const result = await dispatcher.write('/dev/ui/root', 'invalid', session);
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Invalid VDOM');
+      expect(result.error).toContain('VDOM root must be an object');
     });
 
     describe('Input Validation', () => {
@@ -263,7 +265,7 @@ describe('VFSDispatcher', () => {
     it('should reject invalid mode', async () => {
       const result = await dispatcher.write('/proc/mode', { invalid: true }, session);
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Invalid');
+      expect(result.error).toContain('System mode must have a "type" property');
     });
 
     it('should reject invalid mode type', async () => {

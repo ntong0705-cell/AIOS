@@ -40,7 +40,7 @@ export type {
   ProcessInputResult,
   ProcessInputStreamResult,
   Frame,
-} from './KernelBridge';
+} from './types';
 
 // ==========================================
 // Re-exports from Kernel (convenience)
@@ -50,17 +50,15 @@ export {
   // Agent
   AIOSAgent,
   createAgent,
-  createSession,
-  // Session updates
+} from '../kernel';
+
+export { createSession } from '../kernel/session/factory';
+export {
   updateSessionUI,
   addMessageToHistory,
   createUserMessage,
-  // Session management
-  InMemorySessionStore,
-  SessionManager,
-  // Tools
-  executeTool,
-} from '../kernel';
+} from '../kernel/session/mutations';
+export { executeTool } from '../kernel/tools/registry';
 
 // ==========================================
 // Server Renderer (for server/API contexts)

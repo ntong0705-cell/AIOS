@@ -157,21 +157,11 @@ export interface SessionOptions {
   };
 }
 
-/**
- * Storage interface for session persistence
- */
-export interface ISessionStore {
-  /** Get a session by ID */
-  get(id: string): Promise<ISession | undefined>;
-  /** Save a session */
-  save(session: ISession): Promise<void>;
-  /** Delete a session */
-  delete(id: string): Promise<void>;
-  /** List all session IDs */
-  list(): Promise<string[]>;
-  /** Clear all sessions */
-  clear(): Promise<void>;
-}
+// ==========================================
+// Session Store (re-export from stores/base)
+// ==========================================
+
+export type { ISessionStore } from './stores/base';
 
 // ==========================================
 // Message Types for History
