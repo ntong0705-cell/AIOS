@@ -82,11 +82,11 @@ export interface IUIState {
 // 2. Kernel Interfaces (The Brain Contract)
 // ==========================================
 
-export type SystemMode = 
-    | { type: 'BOOT' }
-    | { type: 'ROOT'; view: 'launcher' | 'dashboard' }
-    | { type: 'APP'; appId: string; appState: any }
-    | { type: 'INTERRUPT'; priority: number; message: string; origin: string };
+export type SystemMode =
+    | { type: 'BOOT'; debug?: boolean }
+    | { type: 'ROOT'; view: 'launcher' | 'dashboard'; debug?: boolean }
+    | { type: 'APP'; appId: string; appState: any; debug?: boolean }
+    | { type: 'INTERRUPT'; priority: number; message: string; origin: string; debug?: boolean };
 
 export interface ISession {
     id: string;
@@ -121,4 +121,112 @@ export interface IRenderer {
      * Returns the physical dimensions of the virtual screen.
      */
     getDimensions(): { width: number; height: number };
+}
+
+// ==========================================
+// 4. Diagnostic System Types
+// ==========================================
+
+export type SystemLogEventType =
+    | 'TML_CLIP'
+    | 'TML_PARSE_ERR'
+    | 'VFS_DENIED'
+    | 'METABOLIC_SPIKE'
+    | 'CONTEXT_CRITICAL'       // Window pressure > 80%
+    | 'HIGH_REASONING_DENSITY' // Density > 3.0
+    | 'HIGH_TAG_ENTROPY';      // Entropy > 0.5
+
+export interface SystemLogEvent {
+    id: string;
+    type: SystemLogEventType;
+    timestamp: number;
+    severity: 'INFO' | 'WARN' | 'ERROR';
+    message: string;
+    metadata?: {
+        x?: number;
+        y?: number;
+        char?: string;
+        tagName?: string;
+        path?: string;
+        operation?: string;
+        heatDelta?: number;
+        previousHeat?: number;
+        currentHeat?: number;
+        // Neural Trace ID fields (ANDT Protocol)
+        traceId?: string;           // e.g., "turn-42-step-2"
+        causality?: string;         // e.g., "ToolCall:UPDATE_UI -> TML_CLIP at (28,0)"
+        impact?: string;            // e.g., "Partial visibility of status-bar"
+        stepType?: 'analyze' | 'generate' | 'render' | 'vfs';
+        // Context audit fields
+        metric?: string;
+        value?: number;
+        threshold?: number;
+        turnId?: number;
+        // TML layout fields
+        component?: string;
+        dimension?: 'width' | 'height';
+        requested?: number;
+        available?: number;
+        overflow?: number;
+        id?: string;
+    };
+}
+
+export interface TelemetryMetrics {
+    executionEntropy: {
+        tagCount: number;
+        asciiCount: number;
+        ratio: number;
+    };
+    pixelDensityHistory: number[];
+    latencyTrace: {
+        tokenInTime: number;
+        ansiOutTime: number;
+        latencyMs: number;
+    } | null;
+}
+
+export interface SystemLogSnapshot {
+    events: SystemLogEvent[];
+    totalEvents: number;
+    eventCounts: Record<SystemLogEventType, number>;
+}
+
+// ==========================================
+// 5. ANDT Protocol Types
+// ==========================================
+
+/**
+ * Dry-run simulation report for TML validation.
+ * Returned by EXEC_SYS(debug, dry_run, tml_string).
+ */
+export interface DryRunReport {
+    /** Whether the TML would render without clipping */
+    valid: boolean;
+    /** Detected clip points during simulation */
+    clipPoints: Array<{
+        location: string;
+        type: string;
+        message: string;
+        severity: 'ERROR' | 'WARN';
+    }>;
+    /** Estimated metrics */
+    metrics: {
+        estimatedTokenCost: number;
+        visualHeat: number;
+        pixelDensity: number;
+        wouldBeWrites: number;
+    };
+    /** Human-readable summary */
+    summary: string;
+}
+
+/**
+ * Trace context for causality tracking.
+ */
+export interface ITraceContext {
+    traceId: string;
+    turnCount: number;
+    stepId: string;
+    child(substep: string): ITraceContext;
 }

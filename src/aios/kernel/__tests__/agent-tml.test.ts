@@ -13,15 +13,21 @@ import type { ISession } from '../../protocol/core';
 import type { ITMLState } from '../../protocol/tml';
 import { isTMLState } from '../../protocol/tml';
 import {
+  calculateVisualHeat,
+  calculatePixelDensity,
+  isHighDensity,
+} from '../../protocol/constants';
+import {
   TMLAgent,
   createTMLAgent,
   createTMLSession,
   isTMLSession,
   getTMLStateFromSession,
+} from '../agent-tml';
+import {
   extractTMLFromResponse,
   extractExecSysFromResponse,
-  calculateVisualHeat,
-} from '../agent-tml';
+} from '../../tml/pipeline';
 import {
   injectSnapshot,
   createPerceptionBlock,
@@ -311,46 +317,71 @@ describe('TML Response Extraction', () => {
 
 describe('Visual Heat Calculation', () => {
   describe('calculateVisualHeat', () => {
-    it('should calculate token cost', () => {
-      const content = '<Box>Test</Box>';
+    it('should calculate visual heat from token count and pixel density', () => {
+      const tokenCount = 10;
+      const pixelDensity = 0.5;
 
-      const result = calculateVisualHeat(content);
+      const result = calculateVisualHeat(tokenCount, pixelDensity);
 
-      expect(result.tokenCost).toBeGreaterThan(0);
+      // Expected: (10 * 0.1) + (0.5 * 100 * 0.05) = 1 + 2.5 = 3.5
+      expect(result).toBe(3.5);
     });
 
-    it('should calculate pixel density', () => {
-      const content = '<Box>' + 'A'.repeat(100) + '</Box>';
+    it('should return higher heat for more tokens', () => {
+      const result1 = calculateVisualHeat(10, 0.5);
+      const result2 = calculateVisualHeat(20, 0.5);
 
-      const result = calculateVisualHeat(content);
-
-      expect(result.pixelDensity).toBeGreaterThan(0);
-      expect(result.pixelDensity).toBeLessThanOrEqual(1);
+      expect(result2).toBeGreaterThan(result1);
     });
 
-    it('should detect high density', () => {
-      // Create content with >80% density (480+ non-space chars)
-      const content = '<Box>' + '█'.repeat(500) + '</Box>';
+    it('should return higher heat for higher pixel density', () => {
+      const result1 = calculateVisualHeat(10, 0.3);
+      const result2 = calculateVisualHeat(10, 0.8);
 
-      const result = calculateVisualHeat(content);
-
-      expect(result.isHighDensity).toBe(true);
+      expect(result2).toBeGreaterThan(result1);
     });
 
-    it('should not flag low density', () => {
-      const content = '<Box>Small</Box>';
+    it('should cap heat at MAX_HEAT (100)', () => {
+      const result = calculateVisualHeat(1000, 1.0);
 
-      const result = calculateVisualHeat(content);
+      expect(result).toBeLessThanOrEqual(100);
+    });
+  });
 
-      expect(result.isHighDensity).toBe(false);
+  describe('calculatePixelDensity', () => {
+    it('should calculate pixel density from non-space characters', () => {
+      // 100 non-space chars in 600 total cells = ~0.167
+      const result = calculatePixelDensity(100);
+
+      expect(result).toBeGreaterThan(0);
+      expect(result).toBeLessThanOrEqual(1);
     });
 
-    it('should calculate total cost', () => {
-      const content = '<Box>Test content here</Box>';
+    it('should return 1.0 for max density', () => {
+      // 600+ non-space chars should cap at 1.0
+      const result = calculatePixelDensity(700);
 
-      const result = calculateVisualHeat(content);
+      expect(result).toBe(1.0);
+    });
 
-      expect(result.totalCost).toBe(result.tokenCost + result.densityCost);
+    it('should return 0 for no content', () => {
+      const result = calculatePixelDensity(0);
+
+      expect(result).toBe(0);
+    });
+  });
+
+  describe('isHighDensity', () => {
+    it('should return true for density > 80%', () => {
+      expect(isHighDensity(0.81)).toBe(true);
+      expect(isHighDensity(0.9)).toBe(true);
+      expect(isHighDensity(1.0)).toBe(true);
+    });
+
+    it('should return false for density <= 80%', () => {
+      expect(isHighDensity(0.8)).toBe(false);
+      expect(isHighDensity(0.5)).toBe(false);
+      expect(isHighDensity(0.0)).toBe(false);
     });
   });
 });
@@ -555,10 +586,16 @@ describe('TML Perception Loop Flow', () => {
     expect(extractedTML).toContain('<Box');
     expect(extractedTML).toContain('Status');
 
-    // 7. Calculate visual heat
-    const heat = calculateVisualHeat(extractedTML);
-    expect(heat.pixelDensity).toBeGreaterThanOrEqual(0);
-    expect(heat.pixelDensity).toBeLessThanOrEqual(1);
+    // 7. Calculate visual heat using protocol functions
+    // Token estimate: ~4 chars per token
+    const tokenCount = Math.ceil(extractedTML.length / 4);
+    // Calculate pixel density from content
+    const textContent = extractedTML.replace(/<[^>]+>/g, '');
+    const nonSpaceChars = textContent.replace(/\s/g, '').length;
+    const pixelDensity = calculatePixelDensity(nonSpaceChars);
+    const visualHeat = calculateVisualHeat(tokenCount, pixelDensity);
+    expect(pixelDensity).toBeGreaterThanOrEqual(0);
+    expect(pixelDensity).toBeLessThanOrEqual(1);
 
     // 8. Verify TML state structure
     const tmlState: ITMLState = {
@@ -567,8 +604,8 @@ describe('TML Perception Loop Flow', () => {
       snapshot: initialSnapshot!,
       ansi: '\x1b[0mTest ANSI',
       metadata: {
-        pixelDensity: heat.pixelDensity,
-        visualHeat: heat.totalCost,
+        pixelDensity,
+        visualHeat,
         lastUpdated: Date.now(),
       },
     };

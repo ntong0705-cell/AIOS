@@ -3,7 +3,7 @@
  * Type definitions for the Kernel-Renderer bridge layer.
  */
 
-import type { ISession } from '../protocol/core';
+import type { ISession } from '../protocol';
 import type { InMemorySessionStore } from '../kernel';
 
 /**

@@ -5,6 +5,7 @@
 
 import { ANSI_COLORS, ANSI_RESET } from '../bridge/ansi';
 import { getStringWidth, cropString } from '../renderer/utils/text';
+import { getDiagnostics } from '../kernel/diagnostics';
 
 /** ANSI style attributes */
 export interface AnsiStyle {
@@ -26,13 +27,15 @@ interface BufferCell {
 export class AnsiBuffer {
   readonly width: number;
   readonly height: number;
+  private traceId?: string;
 
   private buffer: BufferCell[][];
   private defaultStyle: AnsiStyle;
 
-  constructor(width?: number, height?: number) {
+  constructor(width?: number, height?: number, traceId?: string) {
     this.width = width ?? 30;
     this.height = height ?? 20;
+    this.traceId = traceId;
     this.defaultStyle = {};
     this.buffer = this.createEmptyBuffer();
   }
@@ -56,6 +59,21 @@ export class AnsiBuffer {
   write(x: number, y: number, char: string, style?: AnsiStyle): number {
     // Hard clip: ignore anything outside bounds
     if (x < 0 || x >= this.width || y < 0 || y >= this.height) {
+      getDiagnostics().logEvent(
+        'TML_CLIP',
+        `Character '${char}' clipped at (${x},${y}) - outside buffer bounds`,
+        'WARN',
+        {
+          x,
+          y,
+          char,
+          traceId: this.traceId,
+          causality: this.traceId
+            ? `RenderStep:${this.traceId} -> TML_CLIP at (${x},${y})`
+            : undefined,
+          impact: 'Character not rendered',
+        }
+      );
       return 0;
     }
 
@@ -63,6 +81,21 @@ export class AnsiBuffer {
 
     // Wide character clip check
     if (charWidth === 2 && x + 1 >= this.width) {
+      getDiagnostics().logEvent(
+        'TML_CLIP',
+        `Wide character '${char}' clipped at boundary (${x},${y})`,
+        'WARN',
+        {
+          x,
+          y,
+          char,
+          traceId: this.traceId,
+          causality: this.traceId
+            ? `RenderStep:${this.traceId} -> TML_CLIP at (${x},${y})`
+            : undefined,
+          impact: 'Wide character truncated at terminal boundary',
+        }
+      );
       return 0;
     }
 
@@ -387,6 +420,30 @@ export class AnsiBuffer {
     }
 
     return region;
+  }
+
+  /**
+   * Calculate current pixel density (non-space characters / total cells).
+   */
+  calculatePixelDensity(): number {
+    let nonSpaceCount = 0;
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        const char = this.buffer[y][x].char;
+        if (char && char !== ' ' && char !== '') {
+          nonSpaceCount++;
+        }
+      }
+    }
+    return nonSpaceCount / (this.width * this.height);
+  }
+
+  /**
+   * Record pixel density to telemetry (call after render).
+   */
+  recordPixelDensity(): void {
+    const density = this.calculatePixelDensity();
+    getDiagnostics().recordPixelDensity(density);
   }
 }
 

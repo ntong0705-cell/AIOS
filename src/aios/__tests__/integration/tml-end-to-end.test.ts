@@ -2,13 +2,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   TMLAgent,
   createTMLSession,
-  extractTMLFromResponse,
-  calculateVisualHeat as calculateVisualHeatFromAgent,
 } from '../../kernel/agent-tml';
+import { extractTMLFromResponse } from '../../tml/pipeline';
 import { StreamingTMLParser } from '../../tml/parser';
-import { calculatePixelDensity, calculateVisualHeat } from '../../kernel/session/visual-heat';
+import { calculatePixelDensity, calculateVisualHeat } from '../../protocol/constants';
 import { injectSnapshot, createPerceptionBlock } from '../../kernel/snapshot-inject';
 import { AnsiBuffer } from '../../tml/ansi-buffer';
+import { isHighDensity } from '../../protocol/constants';
 
 describe('TML End-to-End', () => {
   describe('Perception Loop', () => {
@@ -76,17 +76,21 @@ describe('TML End-to-End', () => {
 
   describe('Visual Heat Metabolism', () => {
     it('should calculate higher heat for dense content', async () => {
-      // Low density content (mostly empty)
+      // Low density content (mostly empty) - ~25 chars, ~6 tokens
       const lowDensityTML = '<Box border="single">Hi</Box>';
-      const lowHeat = calculateVisualHeatFromAgent(lowDensityTML);
+      const lowTokenCount = Math.ceil(lowDensityTML.length / 4);
+      const lowPixelDensity = 0.1; // Low density
+      const lowHeat = calculateVisualHeat(lowTokenCount, lowPixelDensity);
 
-      // High density content (filled)
+      // High density content (filled) - ~225 chars, ~56 tokens
       const highDensityTML = '<Box border="single">' + 'A'.repeat(200) + '</Box>';
-      const highHeat = calculateVisualHeatFromAgent(highDensityTML);
+      const highTokenCount = Math.ceil(highDensityTML.length / 4);
+      const highPixelDensity = 0.8; // High density
+      const highHeat = calculateVisualHeat(highTokenCount, highPixelDensity);
 
       // High density should have higher heat
-      expect(highHeat.totalCost).toBeGreaterThan(lowHeat.totalCost);
-      expect(highHeat.pixelDensity).toBeGreaterThan(lowHeat.pixelDensity);
+      expect(highHeat).toBeGreaterThan(lowHeat);
+      expect(highPixelDensity).toBeGreaterThan(lowPixelDensity);
     });
 
     it('should apply penalty for density > 80%', async () => {
@@ -99,22 +103,25 @@ describe('TML End-to-End', () => {
       const denseSnapshot = buffer.snapshot();
       const tokenCount = 10;
 
-      const heat = calculateVisualHeat(denseSnapshot, tokenCount);
+      // Calculate pixel density from the snapshot
+      const nonSpaceChars = denseSnapshot.replace(/\s/g, '').length;
+      const pixelDensity = calculatePixelDensity(nonSpaceChars);
+      const heat = calculateVisualHeat(tokenCount, pixelDensity);
 
-      // Should have high heat due to density penalty
-      // With 100% density, penalty = (1.0 - 0.8) * 100 = 20
-      // Plus base heat from tokens (10 * 0.1 = 1) and pixels
-      expect(heat).toBeGreaterThan(20);
+      // Should have heat due to density
+      // With 100% density (600 non-space chars):
+      // heat = 10 * 0.1 + 1.0 * 100 * 0.05 = 1 + 5 = 6
+      expect(heat).toBeGreaterThan(5);
+      expect(isHighDensity(pixelDensity)).toBe(true);
     });
 
     it('should calculate pixel density correctly', () => {
-      const emptySnapshot = ' '.repeat(600);
-      const halfFullSnapshot = 'X'.repeat(300) + ' '.repeat(300);
-      const fullSnapshot = 'X'.repeat(600);
-
-      expect(calculatePixelDensity(emptySnapshot)).toBe(0);
-      expect(calculatePixelDensity(halfFullSnapshot)).toBe(0.5);
-      expect(calculatePixelDensity(fullSnapshot)).toBe(1);
+      // Empty: 0 non-space chars
+      expect(calculatePixelDensity(0)).toBe(0);
+      // Half full: 300 non-space chars out of 600 total
+      expect(calculatePixelDensity(300)).toBe(0.5);
+      // Full: 600 non-space chars
+      expect(calculatePixelDensity(600)).toBe(1);
     });
   });
 

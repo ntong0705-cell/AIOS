@@ -9,7 +9,7 @@
  * - error: Error state display
  */
 
-import type { ISession, IUIState, IVirtualNode } from '../protocol/core';
+import type { ISession, IUIState, IVirtualNode } from '../protocol';
 import type { ToolResult } from '../kernel/types';
 
 // ==========================================

@@ -9,7 +9,7 @@
 
 import { createOpenAI } from '@ai-sdk/openai';
 import { streamText, convertToModelMessages } from 'ai';
-import type { ISession, SystemMode } from '@/aios/protocol/core';
+import type { ISession, SystemMode } from '@/aios/protocol';
 import {
   consumeEnergy,
   increaseHeat,

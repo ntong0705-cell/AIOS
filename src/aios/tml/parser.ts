@@ -8,6 +8,7 @@ import { TMLNode, TMLTag, renderNodeTree, getTagRenderer, registerTagRenderer } 
 import { RefRegistry } from './ref-registry';
 import { StyleTracker, StyleUsage } from './style-tracker';
 import { ColorRenderer, EffectRenderer } from './style-renderers';
+import { getDiagnostics } from '../kernel/diagnostics';
 
 // Register Color and Effect renderers at module load time
 // This avoids circular dependencies while ensuring renderers are available
@@ -136,6 +137,8 @@ export class StreamingTMLParser {
     if (char === '<') {
       // Flush text buffer before starting tag
       if (this.textBuffer) {
+        // Track ASCII count for telemetry
+        getDiagnostics().addAsciiCount(this.textBuffer.length);
         this.addTextNode(this.textBuffer);
         this.textBuffer = '';
       }
@@ -176,6 +179,12 @@ export class StreamingTMLParser {
     }
 
     // Invalid character after '<', treat as literal
+    getDiagnostics().logEvent(
+      'TML_PARSE_ERR',
+      `Invalid character '${char}' after '<'`,
+      'WARN',
+      { char }
+    );
     this.textBuffer += '<' + char;
     this.state = ParserState.TEXT;
     return true;
@@ -203,6 +212,12 @@ export class StreamingTMLParser {
     }
 
     // Unexpected character
+    getDiagnostics().logEvent(
+      'TML_PARSE_ERR',
+      `Unexpected character '${char}' in tag name '${this.tagNameBuffer}'`,
+      'WARN',
+      { char, tagName: this.tagNameBuffer }
+    );
     this.textBuffer += '<' + this.tagNameBuffer + char;
     this.resetTagState();
     return true;
@@ -380,6 +395,12 @@ export class StreamingTMLParser {
     }
 
     // Unexpected character
+    getDiagnostics().logEvent(
+      'TML_PARSE_ERR',
+      `Unexpected character '${char}' in close tag start`,
+      'WARN',
+      { char }
+    );
     this.textBuffer += '</' + char;
     this.resetTagState();
     return true;
@@ -402,6 +423,12 @@ export class StreamingTMLParser {
     }
 
     // Unexpected character in close tag
+    getDiagnostics().logEvent(
+      'TML_PARSE_ERR',
+      `Unexpected character '${char}' in close tag name '${this.tagNameBuffer}'`,
+      'WARN',
+      { char, tagName: this.tagNameBuffer }
+    );
     this.textBuffer += '</' + this.tagNameBuffer + char;
     this.resetTagState();
     return true;
@@ -424,6 +451,9 @@ export class StreamingTMLParser {
       this.resetTagState();
       return;
     }
+
+    // Track tag count for telemetry
+    getDiagnostics().incrementTagCount();
 
     const tag: TMLTag = {
       name: this.currentTag.name as TMLTag['name'],

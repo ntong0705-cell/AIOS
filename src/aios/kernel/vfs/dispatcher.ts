@@ -6,6 +6,7 @@
 
 import type { ISession, IUIState, SystemMode, IVirtualNode } from '../../protocol/core';
 import type { VFSNode, VFSOperation, VFSRequest, VFSResponse, VFSHandler } from './types';
+import { getDiagnostics } from '../diagnostics';
 
 // Re-export VFSOperation for consumers of this module
 export type { VFSOperation } from './types';
@@ -77,6 +78,22 @@ const handleLoad: VFSHandler = (req) => {
   }
 
   return error('/sys/load is read-only');
+};
+
+const handleLog: VFSHandler = (req) => {
+  if (req.operation === 'read') {
+    return success(getDiagnostics().getFormattedLogs());
+  }
+
+  return error('/sys/log is read-only');
+};
+
+const handleTelemetry: VFSHandler = (req) => {
+  if (req.operation === 'read') {
+    return success(getDiagnostics().getFormattedTelemetry());
+  }
+
+  return error('/sys/telemetry is read-only');
 };
 
 const handleUIRoot: VFSHandler = (req) => {
@@ -170,6 +187,85 @@ const handleSession: VFSHandler = (req) => {
   return error('/proc/session is read-only');
 };
 
+// ==========================================
+// ANDT Debug Handlers
+// ==========================================
+
+const handleNeuralTrace: VFSHandler = (req) => {
+  if (req.operation === 'read') {
+    const { getDiagnostics } = require('../diagnostics');
+    const events = getDiagnostics()
+      .getRecentEvents(20)
+      .filter((e: { metadata?: { traceId?: string } }) => e.metadata?.traceId)
+      .map((e: { metadata: { traceId: string; causality?: string; impact?: string }; type: string; timestamp: number }) => ({
+        traceId: e.metadata!.traceId,
+        type: e.type,
+        causality: e.metadata!.causality,
+        impact: e.metadata!.impact,
+        timestamp: e.timestamp,
+      }));
+    return success({ traces: events, count: events.length });
+  }
+  return error('/sys/debug/neural_trace is read-only');
+};
+
+const handleContextAudit: VFSHandler = (req) => {
+  if (req.operation === 'read') {
+    const { getContextScanner } = require('../context-audit');
+    const scanner = getContextScanner();
+    return success(scanner.getAuditJSON());
+  }
+  return error('/sys/debug/context_audit is read-only');
+};
+
+const handleMetabolicROI: VFSHandler = (req) => {
+  if (req.operation === 'read') {
+    const { getDiagnostics } = require('../diagnostics');
+    const telemetry = getDiagnostics().getTelemetry();
+    const session = req.session;
+
+    // Calculate ROI: (successful ops + pixels) / energy
+    const energy = session.metabolism?.energy ?? 100;
+    const pixels = telemetry.pixelDensityHistory.length > 0
+      ? telemetry.pixelDensityHistory[telemetry.pixelDensityHistory.length - 1] * 600
+      : 0;
+    const roi = energy > 0 ? (pixels / energy) : 0;
+
+    return success({
+      roi,
+      energy,
+      renderedPixels: Math.floor(pixels),
+      telemetry,
+    });
+  }
+  return error('/sys/debug/metabolic_roi is read-only');
+};
+
+const handleDebug: VFSHandler = (req) => {
+  if (req.operation === 'exec') {
+    const execData = req.data as { cmd?: string; args?: unknown[] };
+    const { cmd, args } = execData;
+
+    if (cmd === 'dry_run' && args && args.length > 0) {
+      const { simulateTML } = require('../../tml/pipeline');
+      const report = simulateTML(args[0] as string);
+      return success(report);
+    }
+
+    return error(`Unknown debug command: ${cmd}. Available: dry_run`);
+  }
+
+  if (req.operation === 'read') {
+    return success({
+      available_commands: ['dry_run'],
+      usage: 'EXEC_SYS(debug, dry_run, tml_string)',
+      description: 'Zero-cost pre-flight check for TML validity',
+    });
+  }
+
+  return error('Operation not supported on /sys/debug');
+};
+
 const createDirectoryHandler = (entries: string[], path: string): VFSHandler => (req) => {
   if (req.operation === 'read') {
     return success(entries);
@@ -183,14 +279,29 @@ const createDirectoryHandler = (entries: string[], path: string): VFSHandler => 
 // ==========================================
 
 const NODE_DEFINITIONS: Array<{ path: string; handler: VFSHandler; node: Partial<VFSNode> }> = [
+  // System nodes
   { path: '/sys/energy', handler: handleEnergy, node: { type: 'file', permissions: 'rw', owner: 'system' } },
   { path: '/sys/heat', handler: handleHeat, node: { type: 'file', permissions: 'rw', owner: 'system' } },
   { path: '/sys/load', handler: handleLoad, node: { type: 'file', permissions: 'r', owner: 'system' } },
+  { path: '/sys/log', handler: handleLog, node: { type: 'file', permissions: 'r', owner: 'system' } },
+  { path: '/sys/telemetry', handler: handleTelemetry, node: { type: 'file', permissions: 'r', owner: 'system' } },
+
+  // ANDT Debug nodes
+  { path: '/sys/debug/neural_trace', handler: handleNeuralTrace, node: { type: 'file', permissions: 'r', owner: 'system' } },
+  { path: '/sys/debug/context_audit', handler: handleContextAudit, node: { type: 'file', permissions: 'r', owner: 'system' } },
+  { path: '/sys/debug/metabolic_roi', handler: handleMetabolicROI, node: { type: 'file', permissions: 'r', owner: 'system' } },
+  { path: '/sys/debug', handler: handleDebug, node: { type: 'file', permissions: 'rx', owner: 'system' } },
+
+  // Device nodes
   { path: '/dev/ui/root', handler: handleUIRoot, node: { type: 'file', permissions: 'rw', owner: 'agent' } },
   { path: '/dev/ui/focused', handler: handleUIFocused, node: { type: 'file', permissions: 'rw', owner: 'agent' } },
+
+  // Process nodes
   { path: '/proc/mode', handler: handleMode, node: { type: 'file', permissions: 'rwx', owner: 'system' } },
   { path: '/proc/session', handler: handleSession, node: { type: 'file', permissions: 'r', owner: 'system' } },
-  { path: '/sys', handler: createDirectoryHandler(['energy', 'heat', 'load'], '/sys'), node: { type: 'directory', permissions: 'r', owner: 'system' } },
+
+  // Directory listings
+  { path: '/sys', handler: createDirectoryHandler(['energy', 'heat', 'load', 'log', 'telemetry', 'debug'], '/sys'), node: { type: 'directory', permissions: 'r', owner: 'system' } },
   { path: '/dev/ui', handler: createDirectoryHandler(['root', 'focused'], '/dev/ui'), node: { type: 'directory', permissions: 'r', owner: 'system' } },
   { path: '/proc', handler: createDirectoryHandler(['mode', 'session'], '/proc'), node: { type: 'directory', permissions: 'r', owner: 'system' } },
 ];
@@ -250,6 +361,22 @@ export class VFSDispatcher {
 
     const node = this.nodeRegistry.get(path);
     if (node && !this.checkPermission(node.permissions, operation)) {
+      // Extract traceId from session context if available
+      const traceId = request.session.context?.traceId as string | undefined;
+      getDiagnostics().logEvent(
+        'VFS_DENIED',
+        `Permission denied for ${operation} on ${path}`,
+        'ERROR',
+        {
+          path,
+          operation,
+          traceId,
+          causality: traceId
+            ? `ToolCall:EXEC_SYS -> VFS_DENIED on ${path}`
+            : undefined,
+          impact: 'Agent action blocked by permission system',
+        }
+      );
       return this.createErrorResponse(path, operation, `EACCES: permission denied: ${path}`);
     }
 

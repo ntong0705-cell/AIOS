@@ -62,7 +62,7 @@ export type {
 } from './constants';
 
 // ==========================================
-// Legacy VDOM Types (core.d.ts)
+// Legacy VDOM Types (core.ts)
 // ==========================================
 
 export type {
@@ -88,15 +88,19 @@ export type {
   IAgentAction,
   /** Renderer contract */
   IRenderer,
+  /** Dry-run simulation report for TML validation */
+  DryRunReport,
 } from './core';
 
 // ==========================================
-// TML Types (tml.d.ts)
+// TML Types (tml.ts)
 // ==========================================
 
 export type {
   /** Calculated visual heat metrics */
   IVisualHeat,
+  /** Metabolic impact data with energy costs and heat metrics */
+  IMetabolicImpact,
   /** TML-based state container (replaces IUIState) */
   ITMLState,
   /** Message role types */

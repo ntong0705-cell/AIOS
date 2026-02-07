@@ -7,15 +7,16 @@
  */
 
 import type { AnsiBuffer, AnsiStyle } from './ansi-buffer';
-import type { TMLNode, RenderContext, TMLTag } from './tags';
+import type { TMLNode, RenderContext, TMLTag, RenderBuffer } from './tags';
 import { cropString } from '../renderer/utils/text';
+import { getDiagnostics } from '../kernel/diagnostics';
 
 /**
  * Tag renderer interface - implemented by all renderers
  */
 export interface TagRenderer {
   render(
-    buffer: AnsiBuffer,
+    buffer: RenderBuffer,
     attributes: Record<string, string>,
     children: TMLNode[],
     context: RenderContext
@@ -40,7 +41,7 @@ export abstract class BaseRenderer implements TagRenderer {
    * Main render entry point - must be implemented by subclasses
    */
   abstract render(
-    buffer: AnsiBuffer,
+    buffer: RenderBuffer,
     attributes: Record<string, string>,
     children: TMLNode[],
     context: RenderContext
@@ -56,7 +57,7 @@ export abstract class BaseRenderer implements TagRenderer {
    * @returns Final Y position and count of rendered items
    */
   protected renderChildren(
-    buffer: AnsiBuffer,
+    buffer: RenderBuffer,
     children: TMLNode[],
     context: RenderContext
   ): { finalY: number; renderedCount: number } {
@@ -180,5 +181,125 @@ export abstract class BaseRenderer implements TagRenderer {
    */
   protected calculateTagHeight(_tag: TMLTag, _availableHeight: number): number {
     return 1;
+  }
+
+  // ==========================================
+  // Layout Pre-flight and Diagnostics
+  // ==========================================
+
+  /**
+   * Log a TML_CLIP event when layout constraints are violated.
+   * This makes silent truncation visible to the diagnostic system.
+   *
+   * @param component - Component name (e.g., 'Box', 'Stack')
+   * @param dimension - Which dimension ('width' or 'height')
+   * @param requested - The requested size
+   * @param available - The available size
+   * @param context - Optional position context for debugging
+   */
+  protected logLayoutClip(
+    component: string,
+    dimension: 'width' | 'height',
+    requested: number,
+    available: number,
+    context?: { x?: number; y?: number; id?: string; traceId?: string }
+  ): void {
+    if (requested <= available) return; // No clipping needed
+
+    const id = context?.id ? `'${context.id}' ` : '';
+    const message = `${component} ${id}${dimension} overflow: ${requested}/${available}`;
+
+    getDiagnostics().logEvent(
+      'TML_CLIP',
+      message,
+      'WARN',
+      {
+        component,
+        dimension,
+        requested,
+        available,
+        overflow: requested - available,
+        x: context?.x,
+        y: context?.y,
+        id: context?.id,
+        traceId: context?.traceId,
+        causality: context?.traceId
+          ? `ToolCall:UPDATE_UI -> TML_CLIP at (${context?.y ?? 0},${context?.x ?? 0})`
+          : undefined,
+        impact: `Partial visibility of ${component.toLowerCase()}`,
+      }
+    );
+  }
+
+  /**
+   * Validate layout dimensions and log any clipping that will occur.
+   * Call this at the start of render() to make truncation visible.
+   *
+   * @param component - Component name
+   * @param requestedWidth - Explicitly requested width (undefined = auto)
+   * @param requestedHeight - Explicitly requested height (undefined = auto)
+   * @param availableWidth - Available width from context
+   * @param availableHeight - Available height from context
+   * @param context - Optional position context
+   * @returns The actual dimensions after clipping
+   */
+  protected validateLayout(
+    component: string,
+    requestedWidth: number | undefined,
+    requestedHeight: number | undefined,
+    availableWidth: number,
+    availableHeight: number,
+    context?: { x?: number; y?: number; id?: string; traceId?: string }
+  ): { width: number; height: number; clipped: boolean } {
+    let clipped = false;
+
+    // Check width overflow
+    if (requestedWidth !== undefined && requestedWidth > availableWidth) {
+      this.logLayoutClip(component, 'width', requestedWidth, availableWidth, context);
+      clipped = true;
+    }
+
+    // Check height overflow
+    if (requestedHeight !== undefined && requestedHeight > availableHeight) {
+      this.logLayoutClip(component, 'height', requestedHeight, availableHeight, context);
+      clipped = true;
+    }
+
+    // Calculate actual dimensions (clamped to available space)
+    const width = Math.min(requestedWidth ?? availableWidth, availableWidth);
+    const height = Math.min(requestedHeight ?? availableHeight, availableHeight);
+
+    return { width, height, clipped };
+  }
+
+  /**
+   * Check if content will overflow and log warnings.
+   * Use this for Stack row/column layout calculations.
+   *
+   * @param component - Component name
+   * @param totalContentSize - Total size of all children
+   * @param availableSize - Available space
+   * @param dimension - 'width' or 'height'
+   * @param context - Optional position context
+   * @returns Scale factor (1.0 if no overflow, <1.0 if scaled down)
+   */
+  protected checkContentOverflow(
+    component: string,
+    totalContentSize: number,
+    availableSize: number,
+    dimension: 'width' | 'height',
+    context?: { x?: number; y?: number; traceId?: string }
+  ): number {
+    if (totalContentSize > availableSize) {
+      this.logLayoutClip(
+        component,
+        dimension,
+        totalContentSize,
+        availableSize,
+        context
+      );
+      return availableSize / totalContentSize;
+    }
+    return 1.0;
   }
 }

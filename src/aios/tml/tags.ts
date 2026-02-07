@@ -4,11 +4,15 @@
  */
 
 import type { AnsiBuffer, AnsiStyle } from './ansi-buffer';
+import type { SimulationBuffer } from './simulation-buffer';
 import { BORDER_CHARS, type BorderStyle } from '../protocol';
 import { cropString, getStringWidth } from '../renderer/utils/text';
 import type { RefRegistry } from './ref-registry';
 import type { StyleTracker } from './style-tracker';
 import { BaseRenderer } from './base-renderer';
+
+/** Buffer type that accepts both AnsiBuffer and SimulationBuffer */
+export type RenderBuffer = AnsiBuffer | SimulationBuffer;
 
 /** TML Tag interface */
 export interface TMLTag {
@@ -35,12 +39,13 @@ export interface RenderContext {
   style?: AnsiStyle;
   registry?: RefRegistry;  // NEW: 用于Ref注册
   tracker?: StyleTracker;  // NEW: 用于样式追踪
+  traceId?: string;        // NEW: 用于因果追踪
 }
 
 /** Box tag renderer - draws bordered container */
 export class BoxRenderer extends BaseRenderer {
   render(
-    buffer: AnsiBuffer,
+    buffer: RenderBuffer,
     attributes: Record<string, string>,
     children: TMLNode[],
     context: RenderContext
@@ -49,14 +54,35 @@ export class BoxRenderer extends BaseRenderer {
     const title = attributes.title || '';
     const explicitWidth = attributes.width ? parseInt(attributes.width, 10) : undefined;
     const explicitHeight = attributes.height ? parseInt(attributes.height, 10) : undefined;
+    const id = attributes.id || attributes.name;
 
-    // Calculate dimensions
-    const width = Math.min(explicitWidth || context.width, context.width);
-    const height = Math.min(explicitHeight || context.height, context.height);
+    // Layout pre-flight: validate dimensions and log any clipping
+    const layout = this.validateLayout(
+      'Box',
+      explicitWidth,
+      explicitHeight,
+      context.width,
+      context.height,
+      { x: context.x, y: context.y, id, traceId: context.traceId }
+    );
 
-    // Hard clip check
+    const { width, height, clipped } = layout;
+
+    // Hard clip check (silent return after logging)
     if (width <= 0 || height <= 0) return;
-    if (context.x >= buffer.width || context.y >= buffer.height) return;
+    if (context.x >= buffer.width || context.y >= buffer.height) {
+      // Log buffer overflow as well
+      if (!clipped) {
+        this.logLayoutClip(
+          'Box',
+          context.x >= buffer.width ? 'width' : 'height',
+          context.x >= buffer.width ? context.x : context.y,
+          context.x >= buffer.width ? buffer.width : buffer.height,
+          { x: context.x, y: context.y, id, traceId: context.traceId }
+        );
+      }
+      return;
+    }
 
     const chars = BORDER_CHARS[borderStyle] || BORDER_CHARS.single;
     const hasBorder = borderStyle !== 'none';
@@ -127,7 +153,7 @@ export class BoxRenderer extends BaseRenderer {
 /** Stack tag renderer - row/column layout */
 export class StackRenderer extends BaseRenderer {
   render(
-    buffer: AnsiBuffer,
+    buffer: RenderBuffer,
     attributes: Record<string, string>,
     children: TMLNode[],
     context: RenderContext
@@ -144,12 +170,24 @@ export class StackRenderer extends BaseRenderer {
   }
 
   private renderRow(
-    buffer: AnsiBuffer,
+    buffer: RenderBuffer,
     children: TMLNode[],
     context: RenderContext
   ): void {
     const childWidth = Math.floor(context.width / children.length);
     let currentX = context.x;
+
+    // Check if total children would exceed available width
+    // Each child gets at least 1 column, so if children.length > context.width, overflow occurs
+    if (children.length > context.width) {
+      this.logLayoutClip(
+        'Stack',
+        'width',
+        children.length,
+        context.width,
+        { x: context.x, y: context.y, traceId: context.traceId }
+      );
+    }
 
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
@@ -182,7 +220,7 @@ export class StackRenderer extends BaseRenderer {
   }
 
   private renderColumn(
-    buffer: AnsiBuffer,
+    buffer: RenderBuffer,
     children: TMLNode[],
     context: RenderContext
   ): void {
@@ -207,8 +245,14 @@ export class StackRenderer extends BaseRenderer {
       totalHeight += height;
     }
 
-    // If total height exceeds available, scale down proportionally
-    const scaleFactor = totalHeight > remainingHeight ? remainingHeight / totalHeight : 1;
+    // Check for height overflow and log if content exceeds available space
+    const scaleFactor = this.checkContentOverflow(
+      'Stack',
+      totalHeight,
+      remainingHeight,
+      'height',
+      { x: context.x, y: context.y, traceId: context.traceId }
+    );
 
     // Second pass: render each child
     for (let i = 0; i < children.length; i++) {
@@ -261,7 +305,7 @@ export class StackRenderer extends BaseRenderer {
 /** Ref tag renderer - reference marker (minimal rendering) */
 export class RefRenderer extends BaseRenderer {
   render(
-    buffer: AnsiBuffer,
+    buffer: RenderBuffer,
     attributes: Record<string, string>,
     children: TMLNode[],
     context: RenderContext
@@ -411,7 +455,7 @@ export function calculateTagHeight(tag: TMLTag, availableHeight: number): number
 
 /** Render a TML node tree to the buffer */
 export function renderNodeTree(
-  buffer: AnsiBuffer,
+  buffer: RenderBuffer,
   nodes: TMLNode[],
   context?: Partial<RenderContext>
 ): void {

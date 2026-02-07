@@ -8,8 +8,7 @@
 import { StreamingTMLParser } from '../tml/parser';
 import { TMLAgent, createTMLAgent, createTMLSession } from '../kernel/agent-tml';
 import { AnsiBuffer } from '../tml/ansi-buffer';
-import type { ITMLState, ANSIFrame } from '../protocol/tml';
-import type { ISession } from '../protocol/core';
+import type { ITMLState, ANSIFrame, ISession } from '../protocol';
 import type { StreamEvent } from '../kernel/streaming/types';
 import type { StyleUsage } from '../tml/style-tracker';
 

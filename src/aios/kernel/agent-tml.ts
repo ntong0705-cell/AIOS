@@ -17,8 +17,7 @@ import type {
   ITMLState,
   TMLMessage,
   TMLAgentAction,
-  IRenderTMLAction,
-  IExecSysAction,
+  IMetabolicImpact,
 } from '../protocol/tml';
 import { isTMLState, TML_PROMPT_MINIMAL } from '../protocol/tml';
 import { StreamingTMLParser } from '../tml/parser';
@@ -42,6 +41,11 @@ import {
   type LLMMessage,
 } from './snapshot-inject';
 import {
+  extractTMLFromResponse,
+  extractExecSysFromResponse,
+  renderTML,
+} from '../tml/pipeline';
+import {
   createSession,
   incrementTurn,
 } from './session/factory';
@@ -51,13 +55,35 @@ import {
   createAssistantMessage,
   updateSessionUI,
 } from './session/mutations';
+import { getContextScanner } from './context-audit';
+import {
+  calculateVisualHeat,
+  calculatePixelDensity,
+  TERMINAL,
+} from '../protocol/constants';
+
+// ==========================================
+// Utility Functions
+// ==========================================
+
+/**
+ * Escape special XML characters to prevent injection attacks
+ */
+function escapeXml(unsafe: string): string {
+  return unsafe
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
 
 // ==========================================
 // Configuration Defaults
 // ==========================================
 
 const DEFAULT_CONFIG: AgentConfig = {
-  model: 'gpt-4o-mini',
+  model: process.env.SILICONFLOW_MODEL || 'Pro/MiniMaxAI/MiniMax-M2.1',
   temperature: 0.7,
   maxTokens: 4096,
   verbose: false,
@@ -65,8 +91,8 @@ const DEFAULT_CONFIG: AgentConfig = {
 };
 
 // Terminal constraints from protocol
-const TERMINAL_WIDTH = 30;
-const TERMINAL_HEIGHT = 20;
+const TERMINAL_WIDTH = TERMINAL.WIDTH;
+const TERMINAL_HEIGHT = TERMINAL.HEIGHT;
 
 // ==========================================
 // TML Agent Types
@@ -102,134 +128,20 @@ export interface TMLStreamEvent {
 // ==========================================
 
 function createOpenAIClient(config: AgentConfig): OpenAI {
-  const apiKey = config.apiKey ?? process.env.OPENAI_API_KEY ?? process.env.NVIDIA_API_KEY;
-  const baseURL = process.env.OPENAI_BASE_URL ?? 'https://integrate.api.nvidia.com/v1';
+  const apiKey = config.apiKey
+    ?? process.env.SILICONFLOW_API_KEY  // 优先使用 SiliconFlow
+    ?? process.env.OPENAI_API_KEY
+    ?? process.env.NVIDIA_API_KEY;
+
+  const baseURL = process.env.SILICONFLOW_BASE_URL
+    ?? process.env.OPENAI_BASE_URL
+    ?? 'https://api.siliconflow.cn/v1';  // 默认改为 SiliconFlow
 
   if (!apiKey) {
-    throw new Error(
-      'API key is required. Set OPENAI_API_KEY or NVIDIA_API_KEY environment variable, or pass it in the config.'
-    );
+    throw new Error('API key is required. Set SILICONFLOW_API_KEY or other supported environment variable.');
   }
 
-  return new OpenAI({
-    apiKey,
-    baseURL,
-  });
-}
-
-// ==========================================
-// TML Response Extraction
-// ==========================================
-
-/**
- * Extracts TML markup from an LLM response.
- * Handles various formats:
- * - Explicit <Box>...</Box> tags
- * - JSON action format: { type: "RENDER_TML", payload: { tml: "..." } }
- * - Plain text (wrapped in Box)
- *
- * @param response - Raw LLM response string
- * @returns Extracted TML markup
- */
-export function extractTMLFromResponse(response: string): string {
-  // Try to extract JSON action format first
-  const jsonMatch = response.match(/\{[\s\S]*"type"\s*:\s*"RENDER_TML"[\s\S]*\}/);
-  if (jsonMatch) {
-    try {
-      const action = JSON.parse(jsonMatch[0]) as IRenderTMLAction;
-      if (action.payload?.tml) {
-        return action.payload.tml;
-      }
-    } catch {
-      // JSON parse failed, continue to other formats
-    }
-  }
-
-  // Try to extract <Box>...</Box> or other TML tags
-  const tmlMatch = response.match(/<(Box|Stack|Text|List|Input|Ref)[\s\S]*?<\/\1>/);
-  if (tmlMatch) {
-    return tmlMatch[0];
-  }
-
-  // Try to extract self-closing tags
-  const selfClosingMatch = response.match(/<(Box|Stack|Text|List|Input|Ref)[^>]*\/>/);
-  if (selfClosingMatch) {
-    return selfClosingMatch[0];
-  }
-
-  // Default: wrap plain text in a Box
-  const escaped = response
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .trim();
-
-  if (!escaped) {
-    return '<Box border="single"><Text>No response</Text></Box>';
-  }
-
-  return `<Box border="single">${escaped}</Box>`;
-}
-
-/**
- * Extracts EXEC_SYS action from LLM response if present.
- *
- * @param response - Raw LLM response string
- * @returns EXEC_SYS action or undefined
- */
-export function extractExecSysFromResponse(response: string): IExecSysAction | undefined {
-  const jsonMatch = response.match(/\{[\s\S]*"type"\s*:\s*"EXEC_SYS"[\s\S]*\}/);
-  if (jsonMatch) {
-    try {
-      const action = JSON.parse(jsonMatch[0]) as IExecSysAction;
-      if (action.type === 'EXEC_SYS' && action.payload?.command) {
-        return action;
-      }
-    } catch {
-      // JSON parse failed
-    }
-  }
-  return undefined;
-}
-
-// ==========================================
-// Visual Heat Calculation
-// ==========================================
-
-/**
- * Calculates visual heat from TML content.
- *
- * @param content - TML markup string
- * @returns Visual heat metrics
- */
-export function calculateVisualHeat(content: string): {
-  tokenCost: number;
-  densityCost: number;
-  totalCost: number;
-  pixelDensity: number;
-  isHighDensity: boolean;
-} {
-  // Token estimate: ~4 chars per token
-  const tokenCount = Math.ceil(content.length / 4);
-  const tokenCost = tokenCount * 0.1;
-
-  // Calculate pixel density from rendered content
-  // Remove TML tags to get approximate text content
-  const textContent = content.replace(/<[^>]+>/g, '');
-  const nonSpaceChars = textContent.replace(/\s/g, '').length;
-  const totalCells = TERMINAL_WIDTH * TERMINAL_HEIGHT;
-  const pixelDensity = Math.min(1, nonSpaceChars / totalCells);
-  const densityCost = pixelDensity * 0.05 * 100;
-
-  const totalCost = tokenCost + densityCost;
-  const isHighDensity = pixelDensity > 0.8;
-
-  return {
-    tokenCost,
-    densityCost,
-    totalCost,
-    pixelDensity,
-    isHighDensity,
-  };
+  return new OpenAI({ apiKey, baseURL });
 }
 
 // ==========================================
@@ -274,15 +186,26 @@ export class TMLAgent {
       // 3. Build messages with snapshot injection
       const messages = this.buildMessages(updatedSession, message, snapshot, context);
 
-      // 4. Call LLM
+      // === CONTEXT AUDIT: START CYCLE ===
+      const scanner = getContextScanner();
+      const contextTokens = this.estimateMessageTokens(messages);
+      scanner.startCycle(session.id, session.turnCount, contextTokens);
+      // ===================================
+
+      // 4. Call LLM (step-1: generate)
       const response = await this.callLLM(messages);
 
       // 5. Extract TML from response
       const tmlContent = extractTMLFromResponse(response);
       const execSysAction = extractExecSysFromResponse(response);
 
-      // 6. Render TML to get snapshot and ANSI
-      const tmlState = this.renderTML(tmlContent);
+      // === CONTEXT AUDIT: RECORD OUTPUT ===
+      scanner.recordOutputTokens(tmlContent);
+      // =====================================
+
+      // 6. Render TML to get snapshot and ANSI (step-2: render)
+      const renderTraceId = `turn-${session.turnCount}-step-2-render`;
+      const tmlState = this.renderTML(tmlContent, renderTraceId);
 
       // 7. Build actions
       const actions: TMLAgentAction[] = [
@@ -294,6 +217,20 @@ export class TMLAgent {
 
       // 8. Update session with TML state
       updatedSession = this.updateSessionWithTML(updatedSession, tmlState);
+
+      // === CONTEXT AUDIT: COMPLETE CYCLE ===
+      const auditMetrics = scanner.completeCycle();
+      // Include audit in session context for debug mode
+      if (session.mode && typeof session.mode === 'object' && 'debug' in session.mode && session.mode.debug) {
+        updatedSession = {
+          ...updatedSession,
+          context: {
+            ...updatedSession.context,
+            lastContextAudit: auditMetrics,
+          },
+        };
+      }
+      // ======================================
 
       // 9. Add assistant message to history
       updatedSession = addMessageToHistory(
@@ -516,8 +453,28 @@ export class TMLAgent {
       messages.push({ role: 'user', content: currentInput });
     }
 
+    // Extract metabolic impact from session's TML state if available
+    let metabolicImpact: IMetabolicImpact | undefined;
+    const tmlState = (session as unknown as Record<string, unknown>).tml as ITMLState | undefined;
+    if (tmlState?.metadata) {
+      const { visualHeat, pixelDensity } = tmlState.metadata;
+      const isHighDensity = pixelDensity > 0.8;
+      const densityHeatPenalty = isHighDensity ? (pixelDensity - 0.8) * 50 : 0;
+      // Estimate token count from content length (~4 chars per token)
+      const tokenCount = Math.ceil(tmlState.content.length / 4);
+
+      metabolicImpact = {
+        visualHeat,
+        energyCost: visualHeat, // visualHeat is already the total cost
+        tokenCount,
+        pixelDensity,
+        isHighDensity,
+        densityHeatPenalty,
+      };
+    }
+
     // Inject snapshot for perception loop
-    return injectSnapshot(messages, snapshot);
+    return injectSnapshot(messages, snapshot, undefined, session, metabolicImpact);
   }
 
   /**
@@ -582,26 +539,30 @@ export class TMLAgent {
   /**
    * Render TML content to get state.
    */
-  private renderTML(content: string): ITMLState {
-    const parser = new StreamingTMLParser();
-    parser.feed(content);
-    parser.flush();
-
-    const snapshot = parser.getSnapshot();
-    const ansi = parser.getFrame();
-    const heat = calculateVisualHeat(content);
+  private renderTML(content: string, traceId?: string): ITMLState {
+    // Use pipeline's renderTML with traceId support
+    const result = renderTML(content, { traceId });
 
     return {
       type: 'tml',
       content,
-      snapshot,
-      ansi,
+      snapshot: result.snapshot,
+      ansi: result.ansi,
       metadata: {
-        pixelDensity: heat.pixelDensity,
-        visualHeat: heat.totalCost,
+        pixelDensity: result.pixelDensity,
+        visualHeat: result.visualHeat,
         lastUpdated: Date.now(),
+        traceId,
       },
     };
+  }
+
+  /**
+   * Estimate token count from messages.
+   */
+  private estimateMessageTokens(messages: LLMMessage[]): number {
+    const text = messages.map(m => m.content).join('');
+    return Math.ceil(text.length / 4); // ~4 chars per token
   }
 
   /**
@@ -651,9 +612,10 @@ export class TMLAgent {
    * Create an error output.
    */
   private createErrorOutput(session: ISession, error: string): TMLOutput {
+    const safeError = escapeXml(error);
     const errorTML = `<Box border="single" color="red">
   <Text color="red" bold="true">Error</Text>
-  <Text>${error}</Text>
+  <Text>${safeError}</Text>
 </Box>`;
 
     const tmlState = this.renderTML(errorTML);
@@ -713,7 +675,14 @@ function createDefaultTMLState(): ITMLState {
   parser.feed(content);
   parser.flush();
 
-  const heat = calculateVisualHeat(content);
+  // Calculate metrics using protocol functions
+  // Token estimate: ~4 chars per token
+  const tokenCount = Math.ceil(content.length / 4);
+  // Calculate pixel density from rendered content
+  const textContent = content.replace(/<[^>]+>/g, '');
+  const nonSpaceChars = textContent.replace(/\s/g, '').length;
+  const pixelDensity = calculatePixelDensity(nonSpaceChars);
+  const visualHeat = calculateVisualHeat(tokenCount, pixelDensity);
 
   return {
     type: 'tml',
@@ -721,8 +690,8 @@ function createDefaultTMLState(): ITMLState {
     snapshot: parser.getSnapshot(),
     ansi: parser.getFrame(),
     metadata: {
-      pixelDensity: heat.pixelDensity,
-      visualHeat: heat.totalCost,
+      pixelDensity,
+      visualHeat,
       lastUpdated: Date.now(),
     },
   };

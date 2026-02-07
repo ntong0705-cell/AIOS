@@ -57,7 +57,7 @@ import {
 // ==========================================
 
 const DEFAULT_CONFIG: AgentConfig = {
-  model: 'gpt-4o-mini',
+  model: process.env.SILICONFLOW_MODEL || 'Pro/MiniMaxAI/MiniMax-M2.1',
   temperature: 0.7,
   maxTokens: 4096,
   verbose: false,
@@ -71,14 +71,21 @@ const DEFAULT_CONFIG: AgentConfig = {
 
 /**
  * Creates an OpenAI client configured for the agent.
+ * Prioritizes SiliconFlow API, then OpenAI, then NVIDIA.
  */
 function createOpenAIClient(config: AgentConfig): OpenAI {
-  const apiKey = config.apiKey ?? process.env.OPENAI_API_KEY ?? process.env.NVIDIA_API_KEY;
-  const baseURL = process.env.OPENAI_BASE_URL ?? 'https://integrate.api.nvidia.com/v1';
+  const apiKey = config.apiKey
+    ?? process.env.SILICONFLOW_API_KEY
+    ?? process.env.OPENAI_API_KEY
+    ?? process.env.NVIDIA_API_KEY;
+
+  const baseURL = process.env.SILICONFLOW_BASE_URL
+    ?? process.env.OPENAI_BASE_URL
+    ?? 'https://api.siliconflow.cn/v1';
 
   if (!apiKey) {
     throw new Error(
-      'API key is required. Set OPENAI_API_KEY or NVIDIA_API_KEY environment variable, or pass it in the config.'
+      'API key is required. Set SILICONFLOW_API_KEY, OPENAI_API_KEY, or NVIDIA_API_KEY environment variable, or pass it in the config.'
     );
   }
 

@@ -6,7 +6,9 @@
  * exactly what the user sees.
  */
 
-import type { TMLMessage } from '../protocol/tml';
+import type { TMLMessage, IMetabolicImpact } from '../protocol/tml';
+import type { ISession } from '../protocol/core';
+import { getDiagnostics } from './diagnostics';
 
 // ==========================================
 // Types
@@ -34,19 +36,23 @@ import type { RefRegistry } from '../tml/ref-registry';
  * @param messages - Original message array
  * @param snapshot - The 30x20 ASCII snapshot to inject
  * @param registry - Optional RefRegistry for including active refs
+ * @param session - Optional ISession to check debug mode
+ * @param metabolicImpact - Optional metabolic impact data for debug output
  * @returns Modified message array with snapshot injected
  */
 export function injectSnapshot(
   messages: LLMMessage[],
   snapshot: string | undefined,
-  registry?: RefRegistry  // NEW: Optional parameter for ref registry
+  registry?: RefRegistry,
+  session?: ISession,
+  metabolicImpact?: IMetabolicImpact
 ): LLMMessage[] {
   if (!snapshot) return messages;
 
   // Build snapshot content with optional ACTIVE_REFS block
   let snapshotContent = `[SNAPSHOT]\n${formatSnapshot(snapshot)}\n`;
 
-  // NEW: Add ACTIVE_REFS block if registry provided
+  // Add ACTIVE_REFS block if registry provided
   if (registry) {
     const refs = registry.getAll();
     if (refs.length > 0) {
@@ -59,6 +65,66 @@ export function injectSnapshot(
   }
 
   snapshotContent += '[/SNAPSHOT]';
+
+  // Add debug blocks if debug mode is enabled
+  if (session?.mode && typeof session.mode === 'object' && 'debug' in session.mode && session.mode.debug === true) {
+    // SYSTEM_CONSOLE - recent log events
+    const logSnapshot = getDiagnostics().getLogSnapshot(5);
+    if (logSnapshot.events.length > 0) {
+      snapshotContent += '\n[SYSTEM_CONSOLE]\n';
+      for (const event of logSnapshot.events) {
+        const meta = event.metadata ? ` at (${event.metadata.x ?? event.metadata.path ?? ''})` : '';
+        snapshotContent += `${event.severity}: ${event.message}${meta}\n`;
+      }
+      snapshotContent += '[/SYSTEM_CONSOLE]';
+    }
+
+    // CONTEXT_AUDIT - token economy metrics
+    const { getContextScanner } = require('./context-audit');
+    const scanner = getContextScanner();
+    const metrics = scanner.getCurrentMetrics();
+
+    if (metrics) {
+      snapshotContent += '\n[CONTEXT_AUDIT]\n';
+      snapshotContent += `Pressure: ${(metrics.windowPressure * 100).toFixed(0)}% `;
+      snapshotContent += `| Density: ${metrics.reasoningDensity.toFixed(1)} `;
+      snapshotContent += `| Entropy: ${metrics.tagEntropy.toFixed(2)}\n`;
+
+      if (metrics.alerts.length > 0) {
+        snapshotContent += `Alerts: ${metrics.alerts.map((a: { type: string }) => a.type).join(', ')}\n`;
+      }
+      snapshotContent += '[/CONTEXT_AUDIT]';
+    }
+
+    // NEURAL_TRACE - recent traces with causality
+    const traces = getDiagnostics()
+      .getRecentEvents(5)
+      .filter(e => e.metadata?.traceId);
+
+    if (traces.length > 0) {
+      snapshotContent += '\n[NEURAL_TRACE]\n';
+      for (const trace of traces) {
+        snapshotContent += `${trace.metadata!.traceId}: ${trace.type}`;
+        if (trace.metadata!.impact) {
+          snapshotContent += ` (${trace.metadata!.impact})`;
+        }
+        snapshotContent += '\n';
+      }
+      snapshotContent += '[/NEURAL_TRACE]';
+    }
+
+    // METABOLISM - metabolic impact data
+    if (metabolicImpact) {
+      snapshotContent += '\n[METABOLISM]\n';
+      snapshotContent += `energyCost: ${metabolicImpact.energyCost.toFixed(2)}\n`;
+      snapshotContent += `visualHeat: ${metabolicImpact.visualHeat.toFixed(2)}\n`;
+      snapshotContent += `pixelDensity: ${metabolicImpact.pixelDensity.toFixed(2)}\n`;
+      snapshotContent += `isHighDensity: ${metabolicImpact.isHighDensity}\n`;
+      snapshotContent += `densityHeatPenalty: ${metabolicImpact.densityHeatPenalty.toFixed(2)}\n`;
+      snapshotContent += `tokenCount: ${metabolicImpact.tokenCount}\n`;
+      snapshotContent += '[/METABOLISM]';
+    }
+  }
 
   const snapshotMessage: LLMMessage = {
     role: 'system',

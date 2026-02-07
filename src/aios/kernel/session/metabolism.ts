@@ -5,6 +5,7 @@
  */
 
 import type { ISession } from '../../protocol/core';
+import { getDiagnostics } from '../diagnostics';
 
 // ==========================================
 // Metabolism Management
@@ -17,6 +18,20 @@ export function updateMetabolism(
   session: ISession,
   updates: Partial<ISession['metabolism']>
 ): ISession {
+  const previousHeat = session.metabolism.heat;
+  const newHeat = updates.heat ?? previousHeat;
+  const heatDelta = newHeat - previousHeat;
+
+  // Detect metabolic spike (>15 heat increase in one tick)
+  if (heatDelta > 15) {
+    getDiagnostics().logEvent(
+      'METABOLIC_SPIKE',
+      `Heat increased by ${heatDelta.toFixed(1)} in one tick`,
+      'WARN',
+      { heatDelta, previousHeat, currentHeat: newHeat }
+    );
+  }
+
   return {
     ...session,
     metabolism: {

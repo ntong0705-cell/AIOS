@@ -16,7 +16,7 @@
  * ```
  */
 
-import type { ISession, IUIState } from '../protocol/core';
+import type { ISession, IUIState } from '../protocol';
 import type { ToolResult } from '../kernel/types';
 import {
   AIOSAgent,

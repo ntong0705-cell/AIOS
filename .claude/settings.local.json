@@ -40,7 +40,8 @@
       "Bash(git -C /d/sayhi/codes/aios status --porcelain)",
       "Bash(pkill:*)",
       "Bash(npm i:*)",
-      "Bash(cmd /c dir:*)"
+      "Bash(cmd /c dir:*)",
+      "Bash(git rm:*)"
     ]
   }
 }
