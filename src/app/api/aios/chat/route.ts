@@ -20,9 +20,12 @@
  */
 
 import { KernelBridge } from '@/aios/bridge';
+import { FileSessionStore } from '@/aios/kernel';
 
-// Global bridge instance (singleton for the server)
-const bridge = new KernelBridge();
+// Global bridge instance using FileSessionStore for persistence and shared memory
+const bridge = new KernelBridge({
+  sessionStore: new FileSessionStore()
+});
 
 // Constants for input validation
 const MAX_MESSAGE_LENGTH = 4000;
@@ -119,16 +122,64 @@ export async function OPTIONS(): Promise<Response> {
 }
 
 /**
- * GET handler for health check.
+ * GET handler for health check and history retrieval.
  */
-export async function GET(): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
+  const { searchParams } = new URL(request.url);
+  const sessionId = searchParams.get('sessionId');
+
+  if (sessionId) {
+    try {
+      const session = await bridge.getSession(sessionId);
+      if (!session) {
+        return new Response(JSON.stringify({ error: 'Session not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ 
+        history: session.history,
+        ui: session.ui,
+        lastSnapshot: (session as ISession & { lastSnapshot?: string }).lastSnapshot
+      }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } catch (error) {
+      return new Response(JSON.stringify({ error: 'Failed to fetch history' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+  }
+
   const sessionCount = await bridge.getSessionCount();
+  
+  // Get all available sessions with metadata
+  let availableSessions: Array<{ id: string, mtime: number }> = [];
+  try {
+    const ids = await bridge.getSessionManager().listSessionIds();
+    const fs = require('fs');
+    const path = require('path');
+    
+    availableSessions = ids.map(id => {
+      try {
+        return {
+          id,
+          mtime: fs.statSync(path.join('aios_bus/sessions', `${id}.json`)).mtimeMs
+        };
+      } catch (e) {
+        return { id, mtime: 0 };
+      }
+    }).sort((a, b) => b.mtime - a.mtime);
+  } catch (e) {}
 
   return new Response(
     JSON.stringify({
       status: 'ok',
       service: 'aios-chat',
       activeSessions: sessionCount,
+      lastActiveSessionId: availableSessions[0]?.id,
+      sessions: availableSessions
     }),
     {
       status: 200,

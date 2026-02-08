@@ -96,6 +96,174 @@ export interface ContextAuditHistoryEntry {
 }
 
 // ==========================================
+// Alert Configuration
+// ==========================================
+
+type AlertConfig = {
+  type: ContextAlert['type'];
+  severity: ContextAlert['severity'];
+  threshold: number;
+  message: (value: number) => string;
+};
+
+const ALERT_CONFIGS: AlertConfig[] = [
+  {
+    type: 'CONTEXT_CRITICAL',
+    severity: 'ERROR',
+    threshold: WINDOW_PRESSURE_THRESHOLD,
+    message: (v) => `Context window pressure at ${(v * 100).toFixed(1)}%`,
+  },
+  {
+    type: 'HIGH_REASONING_DENSITY',
+    severity: 'WARN',
+    threshold: REASONING_DENSITY_TARGET,
+    message: (v) => `Reasoning density ${v.toFixed(2)} exceeds target ${REASONING_DENSITY_TARGET}`,
+  },
+  {
+    type: 'HIGH_TAG_ENTROPY',
+    severity: 'WARN',
+    threshold: TAG_ENTROPY_THRESHOLD,
+    message: (v) => `Tag entropy ${v.toFixed(2)} indicates markup-heavy output`,
+  },
+];
+
+// ==========================================
+// Metrics Calculator
+// ==========================================
+
+class MetricsCalculator {
+  constructor(private maxContextTokens: number) {}
+
+  getMaxTokens(): number {
+    return this.maxContextTokens;
+  }
+
+  calculate(counts: TokenCounts): Omit<ContextAuditMetrics, 'timestamp' | 'alerts'> {
+    return {
+      windowPressure: counts.contextTokens / this.maxContextTokens,
+      reasoningDensity: safeDivide(counts.reasoningTokens, counts.outputTokens),
+      tagEntropy: safeDivide(counts.tagTokens, counts.visibleAsciiChars / 4),
+      counts: { ...counts },
+    };
+  }
+}
+
+// ==========================================
+// Alert Generator
+// ==========================================
+
+class AlertGenerator {
+  generate(
+    metrics: Pick<ContextAuditMetrics, 'windowPressure' | 'reasoningDensity' | 'tagEntropy'>
+  ): ContextAlert[] {
+    const metricValues: Record<ContextAlert['type'], number> = {
+      CONTEXT_CRITICAL: metrics.windowPressure,
+      HIGH_REASONING_DENSITY: metrics.reasoningDensity,
+      HIGH_TAG_ENTROPY: metrics.tagEntropy,
+    };
+
+    return ALERT_CONFIGS
+      .filter((config) => metricValues[config.type] > config.threshold)
+      .map((config) => ({
+        type: config.type,
+        severity: config.severity,
+        message: config.message(metricValues[config.type]),
+        metric: config.type.toLowerCase().replace(/_(critical|density|entropy)/, '$1'),
+        value: metricValues[config.type],
+        threshold: config.threshold,
+      }));
+  }
+}
+
+// ==========================================
+// Alert Throttler
+// ==========================================
+
+class AlertThrottler {
+  private lastAlertTimestamps = new Map<string, number>();
+
+  shouldThrottle(alertType: string): boolean {
+    const lastTime = this.lastAlertTimestamps.get(alertType) ?? 0;
+    return Date.now() - lastTime <= ALERT_THROTTLE_MS;
+  }
+
+  record(alertType: string): void {
+    this.lastAlertTimestamps.set(alertType, Date.now());
+  }
+}
+
+// ==========================================
+// History Buffer
+// ==========================================
+
+class HistoryBuffer {
+  private entries: ContextAuditHistoryEntry[] = [];
+
+  constructor(private maxSize: number) {}
+
+  add(entry: ContextAuditHistoryEntry): void {
+    this.entries.push(entry);
+    if (this.entries.length > this.maxSize) {
+      this.entries.shift();
+    }
+  }
+
+  getAll(): ContextAuditHistoryEntry[] {
+    return [...this.entries];
+  }
+
+  getRecent(limit: number): ContextAuditHistoryEntry[] {
+    return this.entries.slice(-limit);
+  }
+
+  getLatest(): ContextAuditHistoryEntry | null {
+    return this.entries[this.entries.length - 1] ?? null;
+  }
+}
+
+// ==========================================
+// TML Analyzer
+// ==========================================
+
+class TMLAnalyzer {
+  analyze(content: string): { tagTokens: number; visibleAscii: number; outputTokens: number } {
+    const tagMatches = content.match(/<\/?[^>]+>/g) ?? [];
+    const tagTokens = this.estimateTokens(tagMatches.join(''));
+
+    const visibleContent = content.replace(/<[^>]*>/g, '');
+    const visibleAscii = visibleContent.replace(/\s/g, '').length;
+
+    return {
+      tagTokens,
+      visibleAscii,
+      outputTokens: this.estimateTokens(content),
+    };
+  }
+
+  private estimateTokens(text: string): number {
+    return Math.ceil(text.length / 4);
+  }
+}
+
+// ==========================================
+// Utilities
+// ==========================================
+
+function safeDivide(numerator: number, denominator: number): number {
+  return denominator > 0 ? numerator / denominator : 0;
+}
+
+function createEmptyCounts(): TokenCounts {
+  return {
+    contextTokens: 0,
+    reasoningTokens: 0,
+    outputTokens: 0,
+    tagTokens: 0,
+    visibleAsciiChars: 0,
+  };
+}
+
+// ==========================================
 // ContextScanner Class
 // ==========================================
 
@@ -120,46 +288,35 @@ export interface ContextAuditHistoryEntry {
 export class ContextScanner {
   private static instance: ContextScanner | null = null;
 
-  private maxContextTokens: number;
+  private readonly calculator: MetricsCalculator;
+  private readonly alertGenerator: AlertGenerator;
+  private readonly alertThrottler: AlertThrottler;
+  private readonly history: HistoryBuffer;
+  private readonly tmlAnalyzer: TMLAnalyzer;
 
-  // Current cycle tracking
   private currentCounts: TokenCounts;
-  private currentTurnId: number = 0;
-  private currentSessionId: string = '';
+  private currentTurnId = 0;
+  private currentSessionId = '';
 
-  // Historical data (circular buffer)
-  private history: ContextAuditHistoryEntry[];
-  private readonly maxHistorySize: number;
+  private constructor(options: { maxContextTokens?: number; maxHistorySize?: number } = {}) {
+    const maxTokens = options.maxContextTokens ?? DEFAULT_MAX_CONTEXT_TOKENS;
 
-  // Alert tracking to prevent duplicate logs
-  private lastAlertTimestamps: Map<string, number> = new Map();
+    this.calculator = new MetricsCalculator(maxTokens);
+    this.alertGenerator = new AlertGenerator();
+    this.alertThrottler = new AlertThrottler();
+    this.history = new HistoryBuffer(options.maxHistorySize ?? 50);
+    this.tmlAnalyzer = new TMLAnalyzer();
 
-  private constructor(options: {
-    maxContextTokens?: number;
-    maxHistorySize?: number;
-  } = {}) {
-    this.maxContextTokens = options.maxContextTokens ?? DEFAULT_MAX_CONTEXT_TOKENS;
-    this.maxHistorySize = options.maxHistorySize ?? 50;
-    this.currentCounts = this.createEmptyCounts();
-    this.history = [];
+    this.currentCounts = createEmptyCounts();
   }
 
-  /**
-   * Get the singleton instance.
-   */
-  static getInstance(options?: {
-    maxContextTokens?: number;
-    maxHistorySize?: number;
-  }): ContextScanner {
+  static getInstance(options?: { maxContextTokens?: number; maxHistorySize?: number }): ContextScanner {
     if (!ContextScanner.instance) {
       ContextScanner.instance = new ContextScanner(options);
     }
     return ContextScanner.instance;
   }
 
-  /**
-   * Reset the singleton (useful for testing).
-   */
   static reset(): void {
     ContextScanner.instance = null;
   }
@@ -168,255 +325,58 @@ export class ContextScanner {
   // Token Counting Methods
   // ==========================================
 
-  /**
-   * Start a new audit cycle for a session turn.
-   * Call this at the beginning of agent processing.
-   *
-   * @param sessionId - Unique session identifier
-   * @param turnId - Current turn number
-   * @param contextTokens - Estimated tokens in the context window
-   */
   startCycle(sessionId: string, turnId: number, contextTokens: number): void {
     this.currentSessionId = sessionId;
     this.currentTurnId = turnId;
-    this.currentCounts = this.createEmptyCounts();
+    this.currentCounts = createEmptyCounts();
     this.currentCounts.contextTokens = contextTokens;
   }
 
-  /**
-   * Record tokens used for reasoning/chain-of-thought.
-   * Call this when receiving reasoning tokens from LLM.
-   *
-   * @param tokens - Number of reasoning tokens to record
-   */
   recordReasoningTokens(tokens: number): void {
     this.currentCounts.reasoningTokens += tokens;
   }
 
-  /**
-   * Record final output tokens (TML content).
-   * Call this when TML output is complete.
-   *
-   * @param tmlContent - The final TML markup string
-   */
   recordOutputTokens(tmlContent: string): void {
-    const tokens = this.estimateTokens(tmlContent);
-    this.currentCounts.outputTokens = tokens;
+    const analysis = this.tmlAnalyzer.analyze(tmlContent);
 
-    // Calculate tag tokens and visible ASCII
-    const { tagTokens, visibleAscii } = this.analyzeTMLContent(tmlContent);
-    this.currentCounts.tagTokens = tagTokens;
-    this.currentCounts.visibleAsciiChars = visibleAscii;
+    this.currentCounts.outputTokens = analysis.outputTokens;
+    this.currentCounts.tagTokens = analysis.tagTokens;
+    this.currentCounts.visibleAsciiChars = analysis.visibleAscii;
   }
 
-  /**
-   * Complete the audit cycle and calculate metrics.
-   * Returns the computed metrics and triggers alerts if needed.
-   *
-   * @returns Complete context audit metrics
-   */
   completeCycle(): ContextAuditMetrics {
-    const metrics = this.calculateMetrics();
+    const partialMetrics = this.calculator.calculate(this.currentCounts);
+    const alerts = this.alertGenerator.generate(partialMetrics);
 
-    // Store in history
-    this.history.push({
+    const metrics: ContextAuditMetrics = {
+      ...partialMetrics,
+      timestamp: Date.now(),
+      alerts,
+    };
+
+    this.history.add({
       metrics,
       turnId: this.currentTurnId,
       sessionId: this.currentSessionId,
     });
 
-    // Trim history if needed
-    if (this.history.length > this.maxHistorySize) {
-      this.history.shift();
-    }
-
-    // Check thresholds and emit alerts
-    this.checkAlerts(metrics);
+    this.processAlerts(alerts);
 
     return metrics;
-  }
-
-  // ==========================================
-  // Metrics Calculation
-  // ==========================================
-
-  /**
-   * Calculate all context audit metrics.
-   */
-  private calculateMetrics(): ContextAuditMetrics {
-    const counts = { ...this.currentCounts };
-
-    // Window Pressure: Current / Max
-    const windowPressure = counts.contextTokens / this.maxContextTokens;
-
-    // Reasoning Density: Reasoning / Output (avoid div by zero)
-    const reasoningDensity = counts.outputTokens > 0
-      ? counts.reasoningTokens / counts.outputTokens
-      : 0;
-
-    // Tag Entropy: Tag tokens / Visible ASCII (avoid div by zero)
-    // Normalize: tokens are ~4 chars, so divide visible by 4 for token equivalence
-    const visibleTokenEquivalent = counts.visibleAsciiChars / 4;
-    const tagEntropy = visibleTokenEquivalent > 0
-      ? counts.tagTokens / visibleTokenEquivalent
-      : 0;
-
-    const alerts = this.generateAlerts(windowPressure, reasoningDensity, tagEntropy);
-
-    return {
-      windowPressure,
-      reasoningDensity,
-      tagEntropy,
-      counts,
-      timestamp: Date.now(),
-      alerts,
-    };
-  }
-
-  /**
-   * Generate alerts based on threshold violations.
-   */
-  private generateAlerts(
-    windowPressure: number,
-    reasoningDensity: number,
-    tagEntropy: number
-  ): ContextAlert[] {
-    const alerts: ContextAlert[] = [];
-
-    if (windowPressure > WINDOW_PRESSURE_THRESHOLD) {
-      alerts.push({
-        type: 'CONTEXT_CRITICAL',
-        severity: 'ERROR',
-        message: `Context window pressure at ${(windowPressure * 100).toFixed(1)}%`,
-        metric: 'windowPressure',
-        value: windowPressure,
-        threshold: WINDOW_PRESSURE_THRESHOLD,
-      });
-    }
-
-    if (reasoningDensity > REASONING_DENSITY_TARGET) {
-      alerts.push({
-        type: 'HIGH_REASONING_DENSITY',
-        severity: 'WARN',
-        message: `Reasoning density ${reasoningDensity.toFixed(2)} exceeds target ${REASONING_DENSITY_TARGET}`,
-        metric: 'reasoningDensity',
-        value: reasoningDensity,
-        threshold: REASONING_DENSITY_TARGET,
-      });
-    }
-
-    if (tagEntropy > TAG_ENTROPY_THRESHOLD) {
-      alerts.push({
-        type: 'HIGH_TAG_ENTROPY',
-        severity: 'WARN',
-        message: `Tag entropy ${tagEntropy.toFixed(2)} indicates markup-heavy output`,
-        metric: 'tagEntropy',
-        value: tagEntropy,
-        threshold: TAG_ENTROPY_THRESHOLD,
-      });
-    }
-
-    return alerts;
-  }
-
-  // ==========================================
-  // Alert Handling
-  // ==========================================
-
-  /**
-   * Check metrics against thresholds and log alerts to diagnostics.
-   */
-  private checkAlerts(metrics: ContextAuditMetrics): void {
-    for (const alert of metrics.alerts) {
-      const lastAlertTime = this.lastAlertTimestamps.get(alert.type) ?? 0;
-      const timeSinceLastAlert = Date.now() - lastAlertTime;
-
-      // Throttle alerts: max once per interval per type
-      if (timeSinceLastAlert > ALERT_THROTTLE_MS) {
-        this.lastAlertTimestamps.set(alert.type, Date.now());
-
-        // Log to diagnostics system
-        logSystemEvent(
-          alert.type as SystemLogEventType,
-          alert.message,
-          alert.severity,
-          {
-            metric: alert.metric,
-            value: alert.value,
-            threshold: alert.threshold,
-            turnId: this.currentTurnId,
-          }
-        );
-      }
-    }
-  }
-
-  // ==========================================
-  // Token Estimation
-  // ==========================================
-
-  /**
-   * Estimate token count from text.
-   * Uses ~4 characters per token as a rough estimate.
-   *
-   * @param text - Text to estimate
-   * @returns Estimated token count
-   */
-  private estimateTokens(text: string): number {
-    return Math.ceil(text.length / 4);
-  }
-
-  /**
-   * Analyze TML content to extract tag tokens and visible ASCII.
-   *
-   * @param content - TML markup string
-   * @returns Tag tokens and visible ASCII counts
-   */
-  private analyzeTMLContent(content: string): { tagTokens: number; visibleAscii: number } {
-    // Match all XML-style tags
-    const tagMatches = content.match(/<\/?[^>]+>/g) ?? [];
-    const tagText = tagMatches.join('');
-    const tagTokens = this.estimateTokens(tagText);
-
-    // Remove tags to get visible content
-    const visibleContent = content.replace(/<[^>]*>/g, '');
-    const visibleAscii = visibleContent.replace(/\s/g, '').length;
-
-    return { tagTokens, visibleAscii };
   }
 
   // ==========================================
   // Getters
   // ==========================================
 
-  /**
-   * Get the current (most recent) metrics.
-   *
-   * @returns Current metrics or null if no cycle completed
-   */
   getCurrentMetrics(): ContextAuditMetrics | null {
-    if (this.history.length === 0) return null;
-    return this.history[this.history.length - 1].metrics;
+    return this.history.getLatest()?.metrics ?? null;
   }
 
-  /**
-   * Get historical metrics for trend analysis.
-   *
-   * @param limit - Maximum number of entries to return
-   * @returns Array of history entries
-   */
   getHistory(limit?: number): ContextAuditHistoryEntry[] {
-    if (limit) {
-      return this.history.slice(-limit);
-    }
-    return [...this.history];
+    return limit ? this.history.getRecent(limit) : this.history.getAll();
   }
 
-  /**
-   * Get formatted audit report for VFS endpoint.
-   *
-   * @returns Formatted string for display
-   */
   getFormattedAudit(): string {
     const metrics = this.getCurrentMetrics();
 
@@ -426,7 +386,7 @@ export class ContextScanner {
 
     const lines = [
       '[CONTEXT_AUDIT]',
-      `Window Pressure: ${(metrics.windowPressure * 100).toFixed(1)}% (${metrics.counts.contextTokens}/${this.maxContextTokens} tokens)`,
+      `Window Pressure: ${(metrics.windowPressure * 100).toFixed(1)}% (${metrics.counts.contextTokens}/${this.calculator.getMaxTokens()} tokens)`,
       `Reasoning Density: ${metrics.reasoningDensity.toFixed(2)} (target < ${REASONING_DENSITY_TARGET})`,
       `Tag Entropy: ${metrics.tagEntropy.toFixed(2)}`,
       '',
@@ -450,44 +410,42 @@ export class ContextScanner {
     return lines.join('\n');
   }
 
-  /**
-   * Get JSON format for programmatic access.
-   *
-   * @returns Object with max tokens, current metrics, and history
-   */
   getAuditJSON(): object {
-    const metrics = this.getCurrentMetrics();
     return {
-      maxContextTokens: this.maxContextTokens,
-      current: metrics,
+      maxContextTokens: this.calculator.getMaxTokens(),
+      current: this.getCurrentMetrics(),
       history: this.getHistory(10),
     };
   }
 
   // ==========================================
-  // Helpers
+  // Private Methods
   // ==========================================
 
-  private createEmptyCounts(): TokenCounts {
-    return {
-      contextTokens: 0,
-      reasoningTokens: 0,
-      outputTokens: 0,
-      tagTokens: 0,
-      visibleAsciiChars: 0,
-    };
+  private processAlerts(alerts: ContextAlert[]): void {
+    for (const alert of alerts) {
+      if (this.alertThrottler.shouldThrottle(alert.type)) continue;
+
+      this.alertThrottler.record(alert.type);
+      logSystemEvent(
+        alert.type as SystemLogEventType,
+        alert.message,
+        alert.severity,
+        {
+          metric: alert.metric,
+          value: alert.value,
+          threshold: alert.threshold,
+          turnId: this.currentTurnId,
+        }
+      );
+    }
   }
 }
 
 // ==========================================
-// Convenience Exports
+// Convenience Export
 // ==========================================
 
-/**
- * Get the global ContextScanner instance.
- *
- * @returns Singleton ContextScanner instance
- */
 export function getContextScanner(): ContextScanner {
   return ContextScanner.getInstance();
 }

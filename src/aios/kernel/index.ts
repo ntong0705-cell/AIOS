@@ -125,6 +125,7 @@ export { SessionManager } from './session/manager';
 export type { ISessionStore } from './stores/base';
 export { InMemorySessionStore } from './stores/memory';
 export { DrizzleSessionStore } from './stores/drizzle';
+export { FileSessionStore } from './stores/file';
 
 // ==========================================
 // Database Mappers

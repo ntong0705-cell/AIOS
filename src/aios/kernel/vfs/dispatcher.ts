@@ -2,9 +2,10 @@
  * AIOS VFS Dispatcher
  *
  * Implements a Unix-like VFS layer for AIOS system operations.
+ * Refactored to use registry pattern for handler management.
  */
 
-import type { ISession, IUIState, SystemMode, IVirtualNode } from '../../protocol/core';
+import type { ISession, SystemMode } from '../../protocol/core';
 import type { VFSNode, VFSOperation, VFSRequest, VFSResponse, VFSHandler } from './types';
 import { getDiagnostics } from '../diagnostics';
 
@@ -29,281 +30,321 @@ const success = <T>(data: T): { success: true; data: T } => ({ success: true, da
 const error = (message: string): { success: false; error: string } => ({ success: false, error: message });
 
 // ==========================================
-// Path Handlers
+// Session Data Access Layer
 // ==========================================
 
-const handleEnergy: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    return success(req.session.metabolism?.energy ?? 100);
-  }
+/** Extracts metabolism metrics from session with safe defaults */
+const getMetabolism = (session: ISession) => ({
+  energy: session.metabolism?.energy ?? 100,
+  heat: session.metabolism?.heat ?? 0,
+  load: session.metabolism?.load ?? 0,
+});
 
-  if (req.operation === 'write') {
-    const validation = validateNumericValue(req.data, 0, MAX_ENERGY_VALUE, true);
+/** Extracts UI state from session with safe defaults */
+const getUIState = (session: ISession) => ({
+  root: session.ui?.root,
+  focusedId: session.ui?.focusedId ?? null,
+});
 
-    if (!validation.valid) {
-      return error(`Invalid energy value: ${validation.error}`);
+/** Extracts session metadata */
+const getSessionInfo = (session: ISession) => ({
+  id: session.id,
+  turnCount: session.turnCount,
+  context: session.context,
+});
+
+// ==========================================
+// Validation Middleware
+// ==========================================
+
+type ValidationResult<T> = { valid: true; value: T } | { valid: false; error: string };
+
+/** Creates a validated write handler with early return pattern */
+const withValidation = <T>(
+  validate: (data: unknown) => { valid: boolean; value?: T; error?: string },
+  handler: (value: T) => ReturnType<VFSHandler>
+): VFSHandler => {
+  return (req) => {
+    if (req.operation !== 'write') {
+      return error('Operation not supported');
     }
-
-    if (validation.value! > MAX_ENERGY_VALUE) {
-      return error(`Energy value must be between 0 and ${MAX_ENERGY_VALUE}`);
+    const result = validate(req.data);
+    if (!result.valid) {
+      return error(result.error!);
     }
-
-    return success(validation.value);
-  }
-
-  return error('Operation not supported on /sys/energy');
+    return handler(result.value!);
+  };
 };
 
-const handleHeat: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    return success(req.session.metabolism?.heat ?? 0);
-  }
-
-  if (req.operation === 'write') {
-    const validation = validateNumericValue(req.data, 0, MAX_HEAT_VALUE, true);
-
-    if (!validation.valid) {
-      return error(`Invalid heat value: ${validation.error}`);
+/** Creates a read-only handler that extracts data from session */
+const createReadHandler = <T>(getter: (session: ISession) => T): VFSHandler => {
+  return (req) => {
+    if (req.operation !== 'read') {
+      return error('Read-only');
     }
-
-    return success(Math.min(validation.value!, 100));
-  }
-
-  return error('Operation not supported on /sys/heat');
+    return success(getter(req.session));
+  };
 };
 
-const handleLoad: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    return success(req.session.metabolism?.load ?? 0);
-  }
-
-  return error('/sys/load is read-only');
-};
-
-const handleLog: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    return success(getDiagnostics().getFormattedLogs());
-  }
-
-  return error('/sys/log is read-only');
-};
-
-const handleTelemetry: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    return success(getDiagnostics().getFormattedTelemetry());
-  }
-
-  return error('/sys/telemetry is read-only');
-};
-
-const handleUIRoot: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    return success(req.session.ui?.root);
-  }
-
-  if (req.operation === 'write') {
-    const validation = validateVDOMNode(req.data);
-
-    if (!validation.valid) {
-      return error(validation.error!);
+/** Creates a handler with read and validated write support */
+const createReadWriteHandler = <T>(
+  getter: (session: ISession) => T,
+  validate: (data: unknown) => { valid: boolean; value?: T; error?: string },
+  errorPrefix?: string
+): VFSHandler => {
+  return (req) => {
+    if (req.operation === 'read') {
+      return success(getter(req.session));
     }
-
-    return success(validation.value);
-  }
-
-  return error('Operation not supported on /dev/ui/root');
-};
-
-const handleUIFocused: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    return success(req.session.ui?.focusedId ?? null);
-  }
-
-  if (req.operation === 'write') {
-    const validation = validateStringValue(req.data, MAX_FOCUSED_ID_LENGTH);
-
-    if (!validation.valid) {
-      return error(validation.error!);
+    if (req.operation === 'write') {
+      const result = validate(req.data);
+      if (!result.valid) {
+        const message = errorPrefix ? `${errorPrefix}: ${result.error}` : result.error!;
+        return error(message);
+      }
+      return success(result.value!);
     }
-
-    return success(validation.value);
-  }
-
-  return error('Operation not supported on /dev/ui/focused');
+    return error('Operation not supported');
+  };
 };
+
+// ==========================================
+// Command Registry for Exec Handlers
+// ==========================================
+
+type ExecCommand = (args: unknown[], session: ISession) => ReturnType<VFSHandler>;
 
 const VALID_MODES = ['BOOT', 'ROOT', 'APP', 'INTERRUPT'] as const;
 
-const handleMode: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    return success(req.session.mode ?? { type: 'BOOT' });
-  }
-
-  if (req.operation === 'write') {
-    const validation = validateSystemMode(req.data);
-
-    if (!validation.valid) {
-      return error(validation.error!);
-    }
-
-    return success(validation.value);
-  }
-
-  if (req.operation === 'exec') {
-    const execData = req.data as { cmd?: string; args?: unknown[] };
-    const { cmd, args } = execData;
-
-    if (cmd !== 'switch') {
-      return error(`Unknown command: ${cmd}`);
-    }
-
+/** Command registry for /proc/mode exec operations */
+const MODE_COMMANDS: Record<string, ExecCommand> = {
+  switch: (args) => {
     const newMode = args?.[0];
-
     if (!newMode || typeof newMode !== 'string') {
       return error('Mode switch requires a valid mode argument');
     }
-
     const upperMode = newMode.toUpperCase();
-
     if (!VALID_MODES.includes(upperMode as typeof VALID_MODES[number])) {
       return error(`Invalid mode: ${newMode}. Must be one of: ${VALID_MODES.join(', ')}`);
     }
-
     return success({ type: upperMode });
-  }
-
-  return error('Operation not supported on /proc/mode');
+  },
 };
 
-const handleSession: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    return success({
-      id: req.session.id,
-      turnCount: req.session.turnCount,
-      context: req.session.context,
-    });
-  }
-
-  return error('/proc/session is read-only');
+/** Command registry for /sys/debug exec operations */
+const DEBUG_COMMANDS: Record<string, ExecCommand> = {
+  dry_run: (args) => {
+    if (!args?.length) {
+      return error('dry_run requires a TML string argument');
+    }
+    const { simulateTML } = require('../../tml/pipeline');
+    return success(simulateTML(args[0] as string));
+  },
 };
 
-// ==========================================
-// ANDT Debug Handlers
-// ==========================================
-
-const handleNeuralTrace: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    const { getDiagnostics } = require('../diagnostics');
-    const events = getDiagnostics()
-      .getRecentEvents(20)
-      .filter((e: { metadata?: { traceId?: string } }) => e.metadata?.traceId)
-      .map((e: { metadata: { traceId: string; causality?: string; impact?: string }; type: string; timestamp: number }) => ({
-        traceId: e.metadata!.traceId,
-        type: e.type,
-        causality: e.metadata!.causality,
-        impact: e.metadata!.impact,
-        timestamp: e.timestamp,
-      }));
-    return success({ traces: events, count: events.length });
-  }
-  return error('/sys/debug/neural_trace is read-only');
-};
-
-const handleContextAudit: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    const { getContextScanner } = require('../context-audit');
-    const scanner = getContextScanner();
-    return success(scanner.getAuditJSON());
-  }
-  return error('/sys/debug/context_audit is read-only');
-};
-
-const handleMetabolicROI: VFSHandler = (req) => {
-  if (req.operation === 'read') {
-    const { getDiagnostics } = require('../diagnostics');
-    const telemetry = getDiagnostics().getTelemetry();
-    const session = req.session;
-
-    // Calculate ROI: (successful ops + pixels) / energy
-    const energy = session.metabolism?.energy ?? 100;
-    const pixels = telemetry.pixelDensityHistory.length > 0
-      ? telemetry.pixelDensityHistory[telemetry.pixelDensityHistory.length - 1] * 600
-      : 0;
-    const roi = energy > 0 ? (pixels / energy) : 0;
-
-    return success({
-      roi,
-      energy,
-      renderedPixels: Math.floor(pixels),
-      telemetry,
-    });
-  }
-  return error('/sys/debug/metabolic_roi is read-only');
-};
-
-const handleDebug: VFSHandler = (req) => {
-  if (req.operation === 'exec') {
-    const execData = req.data as { cmd?: string; args?: unknown[] };
-    const { cmd, args } = execData;
-
-    if (cmd === 'dry_run' && args && args.length > 0) {
-      const { simulateTML } = require('../../tml/pipeline');
-      const report = simulateTML(args[0] as string);
-      return success(report);
+/** Creates an exec-capable handler with command registry */
+const createExecHandler = (
+  readGetter: (session: ISession) => unknown,
+  commands: Record<string, ExecCommand>,
+  writeValidator?: (data: unknown) => { valid: boolean; value?: unknown; error?: string }
+): VFSHandler => {
+  return (req) => {
+    if (req.operation === 'read') {
+      return success(readGetter(req.session));
     }
 
-    return error(`Unknown debug command: ${cmd}. Available: dry_run`);
-  }
+    if (req.operation === 'write' && writeValidator) {
+      const result = writeValidator(req.data);
+      if (!result.valid) {
+        return error(result.error!);
+      }
+      return success(result.value);
+    }
 
-  if (req.operation === 'read') {
-    return success({
-      available_commands: ['dry_run'],
-      usage: 'EXEC_SYS(debug, dry_run, tml_string)',
-      description: 'Zero-cost pre-flight check for TML validity',
-    });
-  }
+    if (req.operation === 'exec') {
+      const { cmd, args } = req.data as { cmd?: string; args?: unknown[] };
+      const command = commands[cmd ?? ''];
+      if (!command) {
+        const available = Object.keys(commands).join(', ');
+        return error(`Unknown command: ${cmd}. Available: ${available || 'none'}`);
+      }
+      return command(args ?? [], req.session);
+    }
 
-  return error('Operation not supported on /sys/debug');
-};
-
-const createDirectoryHandler = (entries: string[], path: string): VFSHandler => (req) => {
-  if (req.operation === 'read') {
-    return success(entries);
-  }
-
-  return error(`${path} is a directory`);
+    return error('Operation not supported');
+  };
 };
 
 // ==========================================
-// Node Definitions
+// ANDT Debug Data Access
 // ==========================================
 
-const NODE_DEFINITIONS: Array<{ path: string; handler: VFSHandler; node: Partial<VFSNode> }> = [
-  // System nodes
-  { path: '/sys/energy', handler: handleEnergy, node: { type: 'file', permissions: 'rw', owner: 'system' } },
-  { path: '/sys/heat', handler: handleHeat, node: { type: 'file', permissions: 'rw', owner: 'system' } },
-  { path: '/sys/load', handler: handleLoad, node: { type: 'file', permissions: 'r', owner: 'system' } },
-  { path: '/sys/log', handler: handleLog, node: { type: 'file', permissions: 'r', owner: 'system' } },
-  { path: '/sys/telemetry', handler: handleTelemetry, node: { type: 'file', permissions: 'r', owner: 'system' } },
+const getNeuralTraceData = () => {
+  const { getDiagnostics } = require('../diagnostics');
+  const events = getDiagnostics()
+    .getRecentEvents(20)
+    .filter((e: { metadata?: { traceId?: string } }) => e.metadata?.traceId)
+    .map((e: { metadata: { traceId: string; causality?: string; impact?: string }; type: string; timestamp: number }) => ({
+      traceId: e.metadata!.traceId,
+      type: e.type,
+      causality: e.metadata!.causality,
+      impact: e.metadata!.impact,
+      timestamp: e.timestamp,
+    }));
+  return { traces: events, count: events.length };
+};
+
+const getContextAuditData = () => {
+  const { getContextScanner } = require('../context-audit');
+  return getContextScanner().getAuditJSON();
+};
+
+const getMetabolicROIData = (session: ISession) => {
+  const { getDiagnostics } = require('../diagnostics');
+  const telemetry = getDiagnostics().getTelemetry();
+  const energy = session.metabolism?.energy ?? 100;
+  const pixels = telemetry.pixelDensityHistory.length > 0
+    ? telemetry.pixelDensityHistory[telemetry.pixelDensityHistory.length - 1] * 600
+    : 0;
+  const roi = energy > 0 ? (pixels / energy) : 0;
+
+  return {
+    roi,
+    energy,
+    renderedPixels: Math.floor(pixels),
+    telemetry,
+  };
+};
+
+// ==========================================
+// Handler Registry
+// ==========================================
+
+interface HandlerDefinition {
+  path: string;
+  handler: VFSHandler;
+  node: Partial<VFSNode>;
+}
+
+/** Registry of all VFS handlers using factory functions */
+const HANDLER_REGISTRY: HandlerDefinition[] = [
+  // System nodes - using factory functions for consistency
+  {
+    path: '/sys/energy',
+    handler: createReadWriteHandler(
+      (s) => getMetabolism(s).energy,
+      (d) => validateNumericValue(d, 0, MAX_ENERGY_VALUE, true),
+      'Invalid energy value'
+    ),
+    node: { type: 'file', permissions: 'rw', owner: 'system' },
+  },
+  {
+    path: '/sys/heat',
+    handler: createReadWriteHandler(
+      (s) => getMetabolism(s).heat,
+      (d) => {
+        const result = validateNumericValue(d, 0, MAX_HEAT_VALUE, true);
+        return result.valid ? { ...result, value: Math.min(result.value!, 100) } : result;
+      },
+      'Invalid heat value'
+    ),
+    node: { type: 'file', permissions: 'rw', owner: 'system' },
+  },
+  {
+    path: '/sys/load',
+    handler: createReadHandler((s) => getMetabolism(s).load),
+    node: { type: 'file', permissions: 'r', owner: 'system' },
+  },
+  {
+    path: '/sys/log',
+    handler: createReadHandler(() => getDiagnostics().getFormattedLogs()),
+    node: { type: 'file', permissions: 'r', owner: 'system' },
+  },
+  {
+    path: '/sys/telemetry',
+    handler: createReadHandler(() => getDiagnostics().getFormattedTelemetry()),
+    node: { type: 'file', permissions: 'r', owner: 'system' },
+  },
 
   // ANDT Debug nodes
-  { path: '/sys/debug/neural_trace', handler: handleNeuralTrace, node: { type: 'file', permissions: 'r', owner: 'system' } },
-  { path: '/sys/debug/context_audit', handler: handleContextAudit, node: { type: 'file', permissions: 'r', owner: 'system' } },
-  { path: '/sys/debug/metabolic_roi', handler: handleMetabolicROI, node: { type: 'file', permissions: 'r', owner: 'system' } },
-  { path: '/sys/debug', handler: handleDebug, node: { type: 'file', permissions: 'rx', owner: 'system' } },
+  {
+    path: '/sys/debug/neural_trace',
+    handler: createReadHandler(getNeuralTraceData),
+    node: { type: 'file', permissions: 'r', owner: 'system' },
+  },
+  {
+    path: '/sys/debug/context_audit',
+    handler: createReadHandler(getContextAuditData),
+    node: { type: 'file', permissions: 'r', owner: 'system' },
+  },
+  {
+    path: '/sys/debug/metabolic_roi',
+    handler: createReadHandler(getMetabolicROIData),
+    node: { type: 'file', permissions: 'r', owner: 'system' },
+  },
+  {
+    path: '/sys/debug',
+    handler: createExecHandler(
+      () => ({
+        available_commands: ['dry_run'],
+        usage: 'EXEC_SYS(debug, dry_run, tml_string)',
+        description: 'Zero-cost pre-flight check for TML validity',
+      }),
+      DEBUG_COMMANDS
+    ),
+    node: { type: 'file', permissions: 'rx', owner: 'system' },
+  },
 
   // Device nodes
-  { path: '/dev/ui/root', handler: handleUIRoot, node: { type: 'file', permissions: 'rw', owner: 'agent' } },
-  { path: '/dev/ui/focused', handler: handleUIFocused, node: { type: 'file', permissions: 'rw', owner: 'agent' } },
+  {
+    path: '/dev/ui/root',
+    handler: createReadWriteHandler(
+      (s) => getUIState(s).root,
+      validateVDOMNode
+    ),
+    node: { type: 'file', permissions: 'rw', owner: 'agent' },
+  },
+  {
+    path: '/dev/ui/focused',
+    handler: createReadWriteHandler(
+      (s) => getUIState(s).focusedId,
+      (d) => validateStringValue(d, MAX_FOCUSED_ID_LENGTH)
+    ),
+    node: { type: 'file', permissions: 'rw', owner: 'agent' },
+  },
 
   // Process nodes
-  { path: '/proc/mode', handler: handleMode, node: { type: 'file', permissions: 'rwx', owner: 'system' } },
-  { path: '/proc/session', handler: handleSession, node: { type: 'file', permissions: 'r', owner: 'system' } },
+  {
+    path: '/proc/mode',
+    handler: createExecHandler(
+      (s) => s.mode ?? { type: 'BOOT' },
+      MODE_COMMANDS,
+      validateSystemMode
+    ),
+    node: { type: 'file', permissions: 'rwx', owner: 'system' },
+  },
+  {
+    path: '/proc/session',
+    handler: createReadHandler(getSessionInfo),
+    node: { type: 'file', permissions: 'r', owner: 'system' },
+  },
 
   // Directory listings
-  { path: '/sys', handler: createDirectoryHandler(['energy', 'heat', 'load', 'log', 'telemetry', 'debug'], '/sys'), node: { type: 'directory', permissions: 'r', owner: 'system' } },
-  { path: '/dev/ui', handler: createDirectoryHandler(['root', 'focused'], '/dev/ui'), node: { type: 'directory', permissions: 'r', owner: 'system' } },
-  { path: '/proc', handler: createDirectoryHandler(['mode', 'session'], '/proc'), node: { type: 'directory', permissions: 'r', owner: 'system' } },
+  {
+    path: '/sys',
+    handler: createReadHandler(() => ['energy', 'heat', 'load', 'log', 'telemetry', 'debug']),
+    node: { type: 'directory', permissions: 'r', owner: 'system' },
+  },
+  {
+    path: '/dev/ui',
+    handler: createReadHandler(() => ['root', 'focused']),
+    node: { type: 'directory', permissions: 'r', owner: 'system' },
+  },
+  {
+    path: '/proc',
+    handler: createReadHandler(() => ['mode', 'session']),
+    node: { type: 'directory', permissions: 'r', owner: 'system' },
+  },
 ];
 
 // ==========================================
@@ -512,7 +553,7 @@ export class VFSDispatcher {
    * Register default VFS handlers.
    */
   private registerDefaultHandlers(): void {
-    for (const { path, handler, node } of NODE_DEFINITIONS) {
+    for (const { path, handler, node } of HANDLER_REGISTRY) {
       this.register(path, handler, node);
     }
   }

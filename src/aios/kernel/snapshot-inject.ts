@@ -30,14 +30,15 @@ import type { RefRegistry } from '../tml/ref-registry';
 
 /**
  * Injects a terminal snapshot into the message list for the perception loop.
- * The snapshot is inserted after the system prompt (first message) and before
- * the conversation history.
+ * To support Prefix Caching, the snapshot should ideally be placed at the
+ * end of the message list or attached to the final message.
  *
  * @param messages - Original message array
  * @param snapshot - The 30x20 ASCII snapshot to inject
  * @param registry - Optional RefRegistry for including active refs
  * @param session - Optional ISession to check debug mode
  * @param metabolicImpact - Optional metabolic impact data for debug output
+ * @param position - Injection position ('start' after system, or 'end'). Defaults to 'end' for caching.
  * @returns Modified message array with snapshot injected
  */
 export function injectSnapshot(
@@ -45,18 +46,20 @@ export function injectSnapshot(
   snapshot: string | undefined,
   registry?: RefRegistry,
   session?: ISession,
-  metabolicImpact?: IMetabolicImpact
+  metabolicImpact?: IMetabolicImpact,
+  position: 'start' | 'end' = 'end'
 ): LLMMessage[] {
   if (!snapshot) return messages;
 
-  // Build snapshot content with optional ACTIVE_REFS block
-  let snapshotContent = `[SNAPSHOT]\n${formatSnapshot(snapshot)}\n`;
+  // Build snapshot content
+  let snapshotContent = `\n\n[PERCEPTION_LOOP_CONTEXT]\n`;
+  snapshotContent += `[SNAPSHOT]\n${formatSnapshot(snapshot)}\n[/SNAPSHOT]`;
 
   // Add ACTIVE_REFS block if registry provided
   if (registry) {
     const refs = registry.getAll();
     if (refs.length > 0) {
-      snapshotContent += '[ACTIVE_REFS]\n';
+      snapshotContent += '\n[ACTIVE_REFS]\n';
       for (const ref of refs) {
         snapshotContent += `${ref.id}: (${ref.x},${ref.y},${ref.width},${ref.height})\n`;
       }
@@ -64,20 +67,16 @@ export function injectSnapshot(
     }
   }
 
-  snapshotContent += '[/SNAPSHOT]';
-
-  // SYSTEM_CONSOLE - always include TML_CLIP events (mandatory per spec)
+  // SYSTEM_CONSOLE - always include TML_CLIP events
   const logSnapshot = getDiagnostics().getLogSnapshot(5);
   const clipEvents = logSnapshot.events.filter(e => e.type === 'TML_CLIP');
   if (clipEvents.length > 0) {
     snapshotContent += '\n[SYSTEM_CONSOLE]\n';
     for (const event of clipEvents) {
-      // Format: "CLIP: Box overflow 35/30 at (5,2)"
       const meta = event.metadata;
       if (meta && meta.component && meta.dimension) {
         snapshotContent += `CLIP: ${meta.component} ${meta.dimension} ${meta.requested}/${meta.available} at (${meta.x ?? 0},${meta.y ?? 0})\n`;
       } else {
-        // Fallback for non-standard clip events
         const pos = event.metadata ? ` at (${event.metadata.x ?? 0},${event.metadata.y ?? 0})` : '';
         snapshotContent += `CLIP: ${event.message}${pos}\n`;
       }
@@ -87,80 +86,47 @@ export function injectSnapshot(
 
   // Add debug blocks if debug mode is enabled
   if (session?.mode && typeof session.mode === 'object' && 'debug' in session.mode && session.mode.debug === true) {
-    // Debug: Include all log events (not just TML_CLIP)
     const nonClipEvents = logSnapshot.events.filter(e => e.type !== 'TML_CLIP');
     if (nonClipEvents.length > 0) {
       snapshotContent += '\n[DEBUG_CONSOLE]\n';
       for (const event of nonClipEvents) {
-        const meta = event.metadata ? ` at (${event.metadata.x ?? event.metadata.path ?? ''})` : '';
-        snapshotContent += `${event.severity}: ${event.message}${meta}\n`;
+        snapshotContent += `${event.severity}: ${event.message}\n`;
       }
       snapshotContent += '[/DEBUG_CONSOLE]';
     }
 
-    // CONTEXT_AUDIT - token economy metrics
     const { getContextScanner } = require('./context-audit');
     const scanner = getContextScanner();
     const metrics = scanner.getCurrentMetrics();
-
     if (metrics) {
-      snapshotContent += '\n[CONTEXT_AUDIT]\n';
-      snapshotContent += `Pressure: ${(metrics.windowPressure * 100).toFixed(0)}% `;
-      snapshotContent += `| Density: ${metrics.reasoningDensity.toFixed(1)} `;
-      snapshotContent += `| Entropy: ${metrics.tagEntropy.toFixed(2)}\n`;
-
-      if (metrics.alerts.length > 0) {
-        snapshotContent += `Alerts: ${metrics.alerts.map((a: { type: string }) => a.type).join(', ')}\n`;
-      }
-      snapshotContent += '[/CONTEXT_AUDIT]';
+      snapshotContent += `\n[CONTEXT_AUDIT] Pressure: ${(metrics.windowPressure * 100).toFixed(0)}% | Density: ${metrics.reasoningDensity.toFixed(1)}\n`;
     }
 
-    // NEURAL_TRACE - recent traces with causality
-    const traces = getDiagnostics()
-      .getRecentEvents(5)
-      .filter(e => e.metadata?.traceId);
-
-    if (traces.length > 0) {
-      snapshotContent += '\n[NEURAL_TRACE]\n';
-      for (const trace of traces) {
-        snapshotContent += `${trace.metadata!.traceId}: ${trace.type}`;
-        if (trace.metadata!.impact) {
-          snapshotContent += ` (${trace.metadata!.impact})`;
-        }
-        snapshotContent += '\n';
-      }
-      snapshotContent += '[/NEURAL_TRACE]';
-    }
-
-    // METABOLISM - metabolic impact data
     if (metabolicImpact) {
       snapshotContent += '\n[METABOLISM]\n';
-      snapshotContent += `energyCost: ${metabolicImpact.energyCost.toFixed(2)}\n`;
-      snapshotContent += `visualHeat: ${metabolicImpact.visualHeat.toFixed(2)}\n`;
-      snapshotContent += `pixelDensity: ${metabolicImpact.pixelDensity.toFixed(2)}\n`;
-      snapshotContent += `isHighDensity: ${metabolicImpact.isHighDensity}\n`;
-      snapshotContent += `densityHeatPenalty: ${metabolicImpact.densityHeatPenalty.toFixed(2)}\n`;
-      snapshotContent += `tokenCount: ${metabolicImpact.tokenCount}\n`;
+      snapshotContent += `visualHeat: ${metabolicImpact.visualHeat.toFixed(2)} | energyCost: ${metabolicImpact.energyCost.toFixed(2)}\n`;
       snapshotContent += '[/METABOLISM]';
     }
   }
+
+  snapshotContent += `\n[/PERCEPTION_LOOP_CONTEXT]`;
 
   const snapshotMessage: LLMMessage = {
     role: 'system',
     content: snapshotContent,
   };
 
-  // Insert after system prompt (index 0) if it exists, otherwise at start
-  if (messages.length > 0 && messages[0].role === 'system') {
-    return [
-      messages[0], // system prompt
-      snapshotMessage, // snapshot
-      ...messages.slice(1), // rest
-    ];
+  if (position === 'start') {
+    // Legacy behavior: Insert after system prompt (index 0)
+    if (messages.length > 0 && messages[0].role === 'system') {
+      return [messages[0], snapshotMessage, ...messages.slice(1)];
+    }
+    return [snapshotMessage, ...messages];
+  } else {
+    // Optimized for Caching: Append to the very end of the message list
+    // This allows System + History to stay identical across turns
+    return [...messages, snapshotMessage];
   }
-
-  // No system prompt, insert at beginning
-  return [snapshotMessage, ...messages];
 }
 
 /**

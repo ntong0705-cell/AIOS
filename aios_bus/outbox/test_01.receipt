@@ -1,8 +1,0 @@
-{
-  "mailId": "mail_001",
-  "success": true,
-  "snapshot": "┌          Status            ┐\n│                            │\n└────────────────────────────┘\n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              ",
-  "content": "<Box border=\"single\" title=\"Status\" color=\"red\">\n  <Text color=\"red\" bold=\"true\">System: OK</Text>\n</Box>",
-  "heat": 3.4333333333333336,
-  "timestamp": 1770534001516
-}

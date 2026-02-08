@@ -346,11 +346,110 @@ export class RefRenderer extends BaseRenderer {
   }
 }
 
+/** Text tag renderer - renders colored/styled text */
+export class TextRenderer extends BaseRenderer {
+  render(
+    buffer: RenderBuffer,
+    attributes: Record<string, string>,
+    children: TMLNode[],
+    context: RenderContext
+  ): void {
+    const color = attributes.color;
+    const bold = attributes.bold === 'true';
+    const wrap = (attributes.wrap as 'wrap' | 'truncate' | 'truncate-end') || 'wrap';
+
+    // Merge attributes into style
+    const style: AnsiStyle = {
+      ...context.style,
+      color: color || context.style?.color,
+      bold: bold || context.style?.bold,
+    };
+
+    // Text tags usually contain a single text node or nested style tags
+    // We use the base class renderChildren with the updated style
+    this.renderChildren(buffer, children, { ...context, style, wrap } as any);
+  }
+}
+
+/** List tag renderer - renders a simple vertical list */
+export class ListRenderer extends BaseRenderer {
+  render(
+    buffer: RenderBuffer,
+    attributes: Record<string, string>,
+    children: TMLNode[],
+    context: RenderContext
+  ): void {
+    const selectedIndex = attributes.selected ? parseInt(attributes.selected, 10) : -1;
+    
+    let currentY = context.y;
+    let index = 0;
+
+    for (const child of children) {
+      if (currentY >= context.y + context.height) break;
+
+      const isSelected = index === selectedIndex;
+      const prefix = isSelected ? '> ' : '  ';
+      const style = isSelected ? { ...context.style, bold: true, color: 'cyan' } : context.style;
+
+      if (child.type === 'text') {
+        const lines = this.processTextNode(prefix + child.content, context.width);
+        for (const line of lines) {
+          if (currentY >= context.y + context.height) break;
+          buffer.writeLine(currentY, line, context.x, style);
+          currentY++;
+        }
+      } else {
+        // Tag in list? Render it with indentation
+        const childContext = this.createChildContext(context, {
+          x: context.x + 2,
+          y: currentY,
+          height: 1,
+          style
+        });
+        this.renderChildren(buffer, [child], childContext);
+        currentY++;
+      }
+      index++;
+    }
+  }
+}
+
+/** Input tag renderer - renders a styled input field */
+export class InputRenderer extends BaseRenderer {
+  render(
+    buffer: RenderBuffer,
+    attributes: Record<string, string>,
+    children: TMLNode[],
+    context: RenderContext
+  ): void {
+    const placeholder = attributes.placeholder || '';
+    const value = attributes.value || '';
+    const focused = attributes.focused === 'true';
+    const label = attributes.label ? attributes.label + ': ' : '';
+
+    const displayText = value || placeholder;
+    const inputStyle = focused ? { ...context.style, color: 'green', bold: true } : { ...context.style, color: 'gray' };
+    
+    const fullText = `${label}[ ${displayText} ]`;
+    const cropped = cropString(fullText, context.width);
+    
+    buffer.writeLine(context.y, cropped, context.x, inputStyle);
+    
+    // If focused, draw a tiny cursor if space allows
+    if (focused && getStringWidth(cropped) < context.width) {
+      // Logic for cursor placement could go here
+    }
+  }
+}
+
 /** Registry of tag renderers */
 const tagRenderers: Record<string, TagRenderer> = {
   Box: new BoxRenderer(),
   Stack: new StackRenderer(),
   Ref: new RefRenderer(),
+  Text: new TextRenderer(),
+  List: new ListRenderer(),
+  Input: new InputRenderer(),
 };
 
 /** Get a tag renderer by name */
@@ -389,7 +488,7 @@ export function calculateTagHeight(tag: TMLTag, availableHeight: number): number
         contentLines += Math.max(0, nonEmptyLines.length);
       } else if (child.type === 'tag') {
         // Recursively calculate height for nested tags
-        contentLines += calculateTagHeight(child.tag, availableHeight);
+        contentLines += calculateTagHeight(child.tag, availableHeight - contentLines);
       }
     }
     // Add border space (top and bottom)
@@ -408,8 +507,8 @@ export function calculateTagHeight(tag: TMLTag, availableHeight: number): number
         if (child.type === 'tag') {
           totalHeight += calculateTagHeight(child.tag, availableHeight - totalHeight);
         } else if (child.type === 'text') {
-          const nonEmptyLines = child.content.split('\n').filter(line => line.trim());
-          totalHeight += Math.max(0, nonEmptyLines.length);
+          const lines = child.content.split('\n').filter(line => line.trim());
+          totalHeight += lines.length;
         }
       }
       return Math.min(Math.max(totalHeight, 1), availableHeight);
@@ -417,12 +516,39 @@ export function calculateTagHeight(tag: TMLTag, availableHeight: number): number
       // Row direction - height is max of children
       let maxHeight = 0;
       for (const child of tag.children) {
+        let childHeight = 0;
         if (child.type === 'tag') {
-          maxHeight = Math.max(maxHeight, calculateTagHeight(child.tag, availableHeight));
+          childHeight = calculateTagHeight(child.tag, availableHeight);
+        } else if (child.type === 'text') {
+          childHeight = child.content.split('\n').filter(line => line.trim()).length;
         }
+        maxHeight = Math.max(maxHeight, childHeight);
       }
       return Math.min(Math.max(maxHeight, 1), availableHeight);
     }
+  }
+
+  // Text tags take as many lines as their children
+  if (tag.name === 'Text') {
+    let height = 0;
+    for (const child of tag.children) {
+      if (child.type === 'text') {
+        height += child.content.split('\n').filter(line => line.trim()).length;
+      } else if (child.type === 'tag') {
+        height += calculateTagHeight(child.tag, availableHeight - height);
+      }
+    }
+    return Math.min(Math.max(height, 1), availableHeight);
+  }
+
+  // List tags take 1 line per child
+  if (tag.name === 'List') {
+    return Math.min(Math.max(tag.children.length, 1), availableHeight);
+  }
+
+  // Input tags are always 1 line
+  if (tag.name === 'Input') {
+    return 1;
   }
 
   // Ref tags just pass through to children

@@ -130,6 +130,7 @@ export interface IRenderer {
 export type SystemLogEventType =
     | 'TML_CLIP'
     | 'TML_PARSE_ERR'
+    | 'TML_FLUSH'
     | 'VFS_DENIED'
     | 'METABOLIC_SPIKE'
     | 'CONTEXT_CRITICAL'       // Window pressure > 80%

@@ -1,7 +1,5 @@
 @import url('https://fontsapi.zeoseven.com/442/main/result.css');
 @import 'tailwindcss';
-@import 'tw-animate-css';
-@import 'shadcn/tailwind.css';
 
 @custom-variant dark (&:is(.dark *));
 

@@ -152,8 +152,8 @@ export class KernelBridge {
   /**
    * Create a new session.
    */
-  async createSession(context?: Record<string, any>): Promise<ISession> {
-    return await this.sessionManager.createSession({ context });
+  async createSession(context?: Record<string, unknown>): Promise<ISession> {
+    return await this.sessionManager.createSession({ context: context as Record<string, any> });
   }
 
   /**
@@ -258,7 +258,7 @@ export class KernelBridge {
               },
             },
             {
-              emitTokens: false, // Don't emit tokens, just events
+              emitTokens: true, // Now we want tokens!
               emitThinking: true,
               emitToolCalls: true,
               emitUIUpdates: true,
@@ -268,6 +268,16 @@ export class KernelBridge {
           // Process events and emit frames
           for await (const event of eventStream) {
             let frame: StreamFrame | null = null;
+
+            if (event.type === 'llm_token') {
+              // Only stream thoughts to the 'T:' (Chat) channel
+              // Actions (TML/JSON) are filtered out to avoid JSON clutter in chat history
+              const tokenEvent = event as LLMTokenEvent;
+              if (tokenEvent.isThought !== false) {
+                controller.enqueue(this.encode(`T:${tokenEvent.token}`));
+              }
+              continue;
+            }
 
             if (isThinkingEvent(event)) {
               frame = {
@@ -305,7 +315,8 @@ export class KernelBridge {
             }
 
             if (frame) {
-              controller.enqueue(this.encode(frame.ansi));
+              // Stream ANSI frames with 'A:' prefix
+              controller.enqueue(this.encode(`A:${frame.ansi}`));
             }
           }
 
