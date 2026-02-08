@@ -8,7 +8,7 @@
  * - Classic border style support
  */
 
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import { Box, Text } from 'ink';
 import type { IBox, IVirtualNode, IText, IList, IInput } from '../protocol/core';
 import { TextComponent } from './text';
@@ -26,36 +26,168 @@ import {
 // Extended border style including 'classic' for compact mode
 type ExtendedBorderStyle = BorderStyle | 'classic';
 
-export interface BoxComponentProps {
-  node: IBox;
+// Layout context to eliminate prop drilling
+interface LayoutContextValue {
   availableWidth?: number;
   availableHeight?: number;
-  compact?: boolean;
+  compact: boolean;
+}
+
+const LayoutContext = createContext<LayoutContextValue>({
+  availableWidth: 30,
+  availableHeight: 20,
+  compact: false,
+});
+
+// Dimension type for parsing
+type DimensionValue = number | string | undefined;
+
+// Strategy pattern for dimension parsing
+const dimensionStrategies: {
+  [key: string]: (value: string, available: number | undefined) => number | undefined;
+} = {
+  percent: (value, available) => {
+    if (available === undefined) return undefined;
+    const percent = parseFloat(value.slice(0, -1));
+    return isNaN(percent) ? undefined : Math.floor((percent / 100) * available);
+  },
+  number: (value) => {
+    const parsed = parseInt(value, 10);
+    return isNaN(parsed) ? undefined : parsed;
+  },
+};
+
+function getDimensionType(value: string): 'percent' | 'number' {
+  return value.endsWith('%') ? 'percent' : 'number';
 }
 
 /**
  * Parse dimension value (number or percentage string) to actual pixels.
  */
-function parseDimension(
-  value: number | string | undefined,
-  available: number | undefined
-): number | undefined {
+function parseDimension(value: DimensionValue, available: number | undefined): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value === 'number') return value;
 
-  // Handle percentage strings like "50%" or "100%"
-  if (typeof value === 'string' && value.endsWith('%')) {
-    const percent = parseFloat(value.slice(0, -1));
-    if (!isNaN(percent) && available !== undefined) {
-      return Math.floor((percent / 100) * available);
-    }
+  const type = getDimensionType(value);
+  return dimensionStrategies[type](value, available);
+}
+
+// Layout calculation utilities
+interface SpacingConfig {
+  padding: number;
+  margin: number;
+  borderWidth: number;
+}
+
+function getSpacing(node: IBox, inheritedCompact: boolean): SpacingConfig {
+  const { padding: rawPadding = 0, margin: rawMargin = 0, borderStyle } = node.props;
+  const isCompact = node.props.compact ?? inheritedCompact;
+
+  return {
+    padding: getCompactSpacing(rawPadding, isCompact),
+    margin: isCompact ? 0 : rawMargin,
+    borderWidth: borderStyle ? 2 : 0,
+  };
+}
+
+function getBorderStyle(node: IBox, inheritedCompact: boolean): ExtendedBorderStyle | undefined {
+  const { borderStyle: rawBorderStyle, compact: nodeCompact } = node.props;
+  const isCompact = nodeCompact ?? inheritedCompact;
+  return isCompact && !rawBorderStyle ? 'classic' : rawBorderStyle;
+}
+
+/**
+ * Calculate internal content dimensions accounting for borders and padding.
+ */
+function calculateInternalDimension(
+  parsed: number | undefined,
+  available: number | undefined,
+  spacing: SpacingConfig
+): number | undefined {
+  const base = parsed ?? available;
+  if (base === undefined) return undefined;
+
+  const totalSpacing = spacing.borderWidth + spacing.padding * 2;
+  return Math.max(0, base - totalSpacing);
+}
+
+interface InternalDimensions {
+  width: number | undefined;
+  height: number | undefined;
+}
+
+function calculateInternalDimensions(
+  node: IBox,
+  availableWidth: number | undefined,
+  availableHeight: number | undefined,
+  spacing: SpacingConfig
+): InternalDimensions {
+  const parsedWidth = parseDimension(node.props.width, availableWidth);
+  const parsedHeight = parseDimension(node.props.height, availableHeight);
+
+  return {
+    width: calculateInternalDimension(parsedWidth, availableWidth, spacing),
+    height: calculateInternalDimension(parsedHeight, availableHeight, spacing),
+  };
+}
+
+// Layout builder for composing box layers
+interface BoxLayout {
+  content: React.ReactElement;
+  parsedWidth?: number;
+  parsedHeight?: number;
+}
+
+function buildBoxLayout(
+  children: React.ReactNode,
+  flexDirection: 'row' | 'column',
+  spacing: SpacingConfig,
+  borderStyle: ExtendedBorderStyle | undefined,
+  borderColor: string | undefined,
+  title: string | undefined,
+  parsedWidth: number | undefined,
+  availableWidth: number | undefined,
+  margin: number
+): BoxLayout {
+  // Base content with flex direction
+  let content: React.ReactElement = (
+    <Box flexDirection={flexDirection} gap={0}>
+      {children}
+    </Box>
+  );
+
+  // Apply padding
+  if (spacing.padding > 0) {
+    content = <Box padding={spacing.padding}>{content}</Box>;
   }
 
-  // Try parsing as a plain number string
-  const parsed = parseInt(value, 10);
-  if (!isNaN(parsed)) return parsed;
+  // Apply border - use availableWidth as fallback for title rendering
+  if (borderStyle) {
+    content = (
+      <BorderWrapper
+        style={borderStyle}
+        color={borderColor}
+        title={title}
+        width={parsedWidth ?? availableWidth}
+      >
+        {content}
+      </BorderWrapper>
+    );
+  }
 
-  return undefined;
+  // Apply margin (skip if compact)
+  if (margin > 0) {
+    content = <Box margin={margin}>{content}</Box>;
+  }
+
+  return { content, parsedWidth, parsedHeight: undefined };
+}
+
+export interface BoxComponentProps {
+  node: IBox;
+  availableWidth?: number;
+  availableHeight?: number;
+  compact?: boolean;
 }
 
 /**
@@ -68,124 +200,80 @@ export function BoxComponent({
   availableHeight,
   compact = false,
 }: BoxComponentProps): React.ReactElement {
-  const {
-    flexDirection = 'column',
-    padding: rawPadding = 0,
-    margin: rawMargin = 0,
-    borderStyle: rawBorderStyle,
-    borderColor,
-    title,
-    width,
-    height,
-    compact: nodeCompact,
-  } = node.props;
-
-  // Determine if compact mode is enabled (from props or inherited)
-  const isCompact = nodeCompact ?? compact;
-
-  // Apply compact spacing adjustments
-  const padding = getCompactSpacing(rawPadding, isCompact);
-  const margin = isCompact ? 0 : rawMargin;
-  const borderStyle: ExtendedBorderStyle | undefined = isCompact && !rawBorderStyle ? 'classic' : rawBorderStyle;
-
+  const { flexDirection = 'column', borderColor, title } = node.props;
   const children = node.children || [];
 
-  // Calculate actual dimensions
-  const parsedWidth = parseDimension(width, availableWidth);
-  const parsedHeight = parseDimension(height, availableHeight);
+  // Get layout configuration
+  const spacing = getSpacing(node, compact);
+  const borderStyle = getBorderStyle(node, compact);
+  const parsedWidth = parseDimension(node.props.width, availableWidth);
 
-  // Account for borders in internal width calculation
-  const hasBorder = !!borderStyle;
-  const borderWidth = hasBorder ? 2 : 0; // Left + right borders
+  // Calculate internal dimensions for children
+  const internal = calculateInternalDimensions(node, availableWidth, availableHeight, spacing);
 
-  // Calculate internal content dimensions
-  const calculateInternal = (parsed: number | undefined, available: number | undefined): number | undefined => {
-    const base = parsed ?? available;
-    return base !== undefined ? Math.max(0, base - borderWidth - padding * 2) : undefined;
-  };
-
-  const internalWidth = calculateInternal(parsedWidth, availableWidth);
-  const internalHeight = calculateInternal(parsedHeight, availableHeight);
-
-  // Calculate flex layout for children if they have flexWeight
-  const flexLayout = children.length > 0 && children.some(c => c.flexWeight)
+  // Calculate flex layout for children
+  const hasFlexChildren = children.some((c) => c.flexWeight);
+  const flexLayout = hasFlexChildren
     ? calculateFlexLayout(
         children,
-        internalWidth ?? availableWidth ?? 30,
-        internalHeight ?? availableHeight ?? 20,
+        internal.width ?? availableWidth ?? 30,
+        internal.height ?? availableHeight ?? 20,
         flexDirection
       )
     : null;
 
-  // Render children with flex layout dimensions
+  // Render children with calculated dimensions
   const renderedChildren = children.map((child, index) => {
     const flexDimensions = flexLayout?.dimensions[index];
-
     return (
       <VirtualNodeComponent
         key={child.id || `child-${index}`}
         node={child}
-        availableWidth={flexDimensions?.width ?? internalWidth}
-        availableHeight={flexDimensions?.height ?? internalHeight}
-        compact={isCompact}
+        availableWidth={flexDimensions?.width ?? internal.width}
+        availableHeight={flexDimensions?.height ?? internal.height}
+        compact={compact}
       />
     );
   });
 
-  // Build the box content
-  let content: React.ReactElement = (
-    <Box flexDirection={flexDirection} gap={0}>
-      {renderedChildren}
-    </Box>
+  // Build the box layout
+  // Ensure non-empty children by adding a space if renderedChildren is empty
+  const finalChildren = renderedChildren.length === 0
+    ? [<Text key="empty"> </Text>]
+    : renderedChildren;
+  const { content } = buildBoxLayout(
+    finalChildren,
+    flexDirection,
+    spacing,
+    borderStyle,
+    borderColor,
+    title,
+    parsedWidth,
+    availableWidth,
+    spacing.margin
   );
 
-  // Apply padding (skip in compact mode if padding is 0)
-  if (padding > 0) {
-    content = (
-      <Box padding={padding}>
-        {content}
+  // Ensure boxes always render something visible by adding a space if content would be empty
+  const safeContent = children.length === 0 && !borderStyle
+    ? <><Text> </Text>{content}</>
+    : content;
+
+  // Apply fixed dimensions wrapper if needed
+  if (parsedWidth !== undefined) {
+    return (
+      <Box width={parsedWidth} flexDirection="column">
+        {safeContent}
       </Box>
     );
   }
 
-  // Apply border
-  if (hasBorder) {
-    content = (
-      <BorderWrapper
-        style={borderStyle}
-        color={borderColor}
-        title={title}
-        width={parsedWidth ?? availableWidth}
-        compact={isCompact}
-      >
-        {content}
-      </BorderWrapper>
-    );
-  }
-
-  // Apply margin (skip in compact mode)
-  if (margin > 0 && !isCompact) {
-    content = (
-      <Box margin={margin}>
-        {content}
-      </Box>
-    );
-  }
-
-  // Apply fixed dimensions
-  if (parsedWidth !== undefined || parsedHeight !== undefined) {
-    content = (
-      <Box
-        width={parsedWidth}
-        height={parsedHeight}
-        flexDirection="column"
-      >
-        {content}
-      </Box>
-    );
-  }
-
-  return content;
+  // Use availableWidth, parsedWidth, or default 30 as fallback
+  const finalWidth = parsedWidth ?? availableWidth ?? 30;
+  return (
+    <Box width={finalWidth} flexDirection="column">
+      {safeContent}
+    </Box>
+  );
 }
 
 /**
@@ -197,31 +285,27 @@ interface BorderWrapperProps {
   color?: string;
   title?: string;
   width?: number;
-  compact?: boolean;
 }
 
-function BorderWrapper({ children, style = 'single', color, title, width, compact }: BorderWrapperProps): React.ReactElement {
-  // Cast to any since getBorderChars supports 'classic' via ExtendedBorderStyle
-  const chars = getBorderChars(style as any);
-  const borderColor: string | undefined = color;
-
+function BorderWrapper({ children, style = 'single', color, title, width }: BorderWrapperProps): React.ReactElement {
+  const chars = getBorderChars(style as BorderStyle);
   const hasTitle = title && width && width > 4;
+
   const topBorder = hasTitle
-    ? createTitleBar(width, style as any, title)
-    : createHorizontalBorder(width || 10, style as any, true);
-  const bottomBorder = createHorizontalBorder(width || 10, style as any, false);
+    ? createTitleBar(width, style as BorderStyle, title)
+    : createHorizontalBorder(width || 10, style as BorderStyle, true);
+
+  const bottomBorder = createHorizontalBorder(width || 10, style as BorderStyle, false);
 
   return (
     <Box flexDirection="column">
-      <Text color={borderColor}>{topBorder}</Text>
+      <Text color={color}>{topBorder}</Text>
       <Box flexDirection="row">
-        <Text color={borderColor}>{chars.vertical}</Text>
-        <Box flexGrow={1}>
-          {children}
-        </Box>
-        <Text color={borderColor}>{chars.vertical}</Text>
+        <Text color={color}>{chars.vertical}</Text>
+        <Box flexGrow={1}>{children}</Box>
+        <Text color={color}>{chars.vertical}</Text>
       </Box>
-      <Text color={borderColor}>{bottomBorder}</Text>
+      <Text color={color}>{bottomBorder}</Text>
     </Box>
   );
 }
@@ -248,33 +332,35 @@ function VirtualNodeComponent({ node, availableWidth, availableHeight, compact }
         />
       );
     case 'text':
-      return (
-        <TextComponent
-          node={node as IText}
-          maxWidth={availableWidth}
-          compact={compact}
-        />
-      );
+      return <TextComponent node={node as IText} maxWidth={availableWidth} compact={compact} />;
     case 'list':
-      return (
-        <ListComponent
-          node={node as IList}
-          maxWidth={availableWidth}
-          compact={compact}
-        />
-      );
+      return <ListComponent node={node as IList} maxWidth={availableWidth} compact={compact} />;
     case 'input':
-      return (
-        <InputComponent
-          node={node as IInput}
-          maxWidth={availableWidth}
-          compact={compact}
-        />
-      );
+      return <InputComponent node={node as IInput} maxWidth={availableWidth} compact={compact} />;
     default:
-      // Fallback for unknown types
       return <Text>{`[Unknown: ${node.type}]`}</Text>;
   }
+}
+
+// Internal dimension calculation for external use
+interface InternalDimensionParams {
+  dimension: DimensionValue;
+  available?: number;
+  padding: number;
+  hasBorder: boolean;
+}
+
+function calculateInternalDimensionExternal(params: InternalDimensionParams): number | undefined {
+  const { dimension, available, padding, hasBorder } = params;
+  const parsed = parseDimension(dimension, available);
+  const borderWidth = hasBorder ? 2 : 0;
+  const totalSpacing = borderWidth + padding * 2;
+
+  if (parsed === undefined) {
+    return available !== undefined ? Math.max(0, available - totalSpacing) : undefined;
+  }
+
+  return Math.max(0, parsed - totalSpacing);
 }
 
 /**
@@ -282,11 +368,6 @@ function VirtualNodeComponent({ node, availableWidth, availableHeight, compact }
  *
  * The internal width is the available space inside the box for content,
  * accounting for borders (2 chars) and padding (padding * 2 chars).
- *
- * @param node - The box node to calculate internal width for
- * @param availableWidth - The available width constraint from parent
- * @param compact - Whether compact mode is enabled
- * @returns The internal content width, or undefined if not constrained
  *
  * @example
  * ```typescript
@@ -300,36 +381,27 @@ function VirtualNodeComponent({ node, availableWidth, availableHeight, compact }
  */
 export function getBoxInternalWidth(node: IBox, availableWidth?: number, compact?: boolean): number | undefined {
   const { width, padding: rawPadding = 0, borderStyle } = node.props;
-  const parsedWidth = parseDimension(width, availableWidth);
   const padding = getCompactSpacing(rawPadding, compact);
 
-  if (parsedWidth === undefined) {
-    return availableWidth !== undefined
-      ? Math.max(0, availableWidth - (borderStyle ? 2 : 0) - padding * 2)
-      : undefined;
-  }
-
-  return Math.max(0, parsedWidth - (borderStyle ? 2 : 0) - padding * 2);
+  return calculateInternalDimensionExternal({
+    dimension: width,
+    available: availableWidth,
+    padding,
+    hasBorder: !!borderStyle,
+  });
 }
 
 /**
  * Calculate the internal content height of a box.
- *
- * @param node - The box node to calculate internal height for
- * @param availableHeight - The available height constraint from parent
- * @param compact - Whether compact mode is enabled
- * @returns The internal content height, or undefined if not constrained
  */
 export function getBoxInternalHeight(node: IBox, availableHeight?: number, compact?: boolean): number | undefined {
   const { height, padding: rawPadding = 0, borderStyle } = node.props;
-  const parsedHeight = parseDimension(height, availableHeight);
   const padding = getCompactSpacing(rawPadding, compact);
 
-  if (parsedHeight === undefined) {
-    return availableHeight !== undefined
-      ? Math.max(0, availableHeight - (borderStyle ? 2 : 0) - padding * 2)
-      : undefined;
-  }
-
-  return Math.max(0, parsedHeight - (borderStyle ? 2 : 0) - padding * 2);
+  return calculateInternalDimensionExternal({
+    dimension: height,
+    available: availableHeight,
+    padding,
+    hasBorder: !!borderStyle,
+  });
 }

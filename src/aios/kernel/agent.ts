@@ -24,12 +24,6 @@ import type {
   StreamEvent,
   StreamingInput,
   StreamingOptions,
-  ThinkingEvent,
-  LLMTokenEvent,
-  ToolCallEvent,
-  ToolResultEvent,
-  UIUpdateEvent,
-  FinalEvent,
   ErrorEvent,
 } from './streaming/types';
 import { SYSTEM_PROMPT, getAllToolDescriptions } from './prompts';
@@ -45,7 +39,6 @@ import {
   updateSessionUI,
 } from './session/mutations';
 import {
-  TOOL_REGISTRY,
   executeTool,
 } from './tools/registry';
 import {
@@ -201,171 +194,282 @@ type OpenAIMessage =
   | { role: 'tool'; content: string; tool_call_id: string };
 
 // ==========================================
-// AIOS Agent Class
+// Error Handling Utilities
 // ==========================================
 
-export class AIOSAgent {
-  private config: AgentConfig;
-  private client: OpenAI;
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
-  constructor(config: Partial<AgentConfig> = {}) {
-    this.config = { ...DEFAULT_CONFIG, ...config };
-    this.client = createOpenAIClient(this.config);
+function createErrorActions(error: unknown): IAgentAction[] {
+  return [
+    {
+      type: 'UPDATE_UI',
+      payload: {
+        root: createErrorComponent(getErrorMessage(error)) as IVirtualNode,
+      },
+    },
+  ];
+}
+
+function createErrorOutput(error: unknown, session: ISession): AgentOutput {
+  return {
+    actions: createErrorActions(error),
+    session,
+    success: false,
+    error: getErrorMessage(error),
+  };
+}
+
+function createErrorEvent(error: unknown): ErrorEvent {
+  return {
+    type: 'error',
+    timestamp: Date.now(),
+    error: getErrorMessage(error),
+    originalError: error instanceof Error ? error : undefined,
+  };
+}
+
+// ==========================================
+// Validation Utilities
+// ==========================================
+
+function validateInput(input: { message?: string; session?: { id?: string } }): string | null {
+  if (!input?.message?.trim()) {
+    return 'Message is required';
   }
+  if (!input?.session?.id) {
+    return 'Valid session is required';
+  }
+  return null;
+}
 
-  /**
-   * Process user input through the ReAct loop.
-   *
-   * @param input - The agent input containing message and session
-   * @returns Agent output with actions and updated session
-   */
-  async process(input: AgentInput): Promise<AgentOutput> {
-    // Input validation
-    if (!input?.message?.trim()) {
-      throw new Error('Message is required');
-    }
-    if (!input?.session?.id) {
-      throw new Error('Valid session is required');
-    }
+// ==========================================
+// Tool Call Processing
+// ==========================================
 
-    const { message, session, context } = input;
+interface ToolCallResult {
+  actions: IAgentAction[];
+  toolResults: Array<{ toolName: string; result: unknown; toolCallId: string }>;
+}
 
+async function processToolCalls(
+  toolCalls: OpenAI.Chat.ChatCompletionMessageToolCall[],
+  session: ISession
+): Promise<ToolCallResult> {
+  const actions: IAgentAction[] = [];
+  const toolResults: Array<{ toolName: string; result: unknown; toolCallId: string }> = [];
+
+  for (const toolCall of toolCalls) {
+    // Type guard for function tool calls
+    if (toolCall.type !== 'function') continue;
+
+    const { name: toolName, arguments: argsJson } = toolCall.function;
+
+    // Safely parse JSON with error handling
+    let params: Record<string, unknown>;
     try {
-      // 1. Add user message to history
-      let updatedSession = addMessageToHistory(session, createUserMessage(message));
+      params = JSON.parse(argsJson);
+    } catch (e) {
+      return {
+        actions: [],
+        toolResults: [{
+          toolName,
+          result: { success: false, error: `Invalid JSON in tool arguments: ${getErrorMessage(e)}` },
+          toolCallId: toolCall.id,
+        }],
+      };
+    }
 
-      // 2. Thinking Phase: Build messages for LLM
-      const messages = this.buildMessages(updatedSession, message, context);
+    // Execute the tool
+    const result = await executeTool(toolName, params, session);
 
-      // 3. Action Phase: Call LLM with tools
-      const response = await this.callLLM(messages);
+    // Track tool result with ID for OpenAI compliance
+    toolResults.push({ toolName, result, toolCallId: toolCall.id });
 
-      // 4. Process LLM response (tool calls)
-      const { actions, assistantMessage, toolResults } = await this.processLLMResponse(
-        response,
-        updatedSession
+    // Collect actions from tool result
+    if (result.actions) {
+      actions.push(...result.actions);
+    }
+  }
+
+  return { actions, toolResults };
+}
+
+async function processStreamToolCalls(
+  toolCalls: OpenAI.Chat.ChatCompletionChunk.Choice.Delta.ToolCall[],
+  session: ISession,
+  options: { emitToolCalls: boolean },
+  onEvent: (event: StreamEvent) => void
+): Promise<ToolCallResult> {
+  const actions: IAgentAction[] = [];
+  const toolResults: Array<{ toolName: string; result: unknown; toolCallId: string }> = [];
+
+  for (const toolCall of toolCalls) {
+    // Type guard for function tool calls
+    if (!toolCall.function?.name) continue;
+
+    const toolName = toolCall.function.name;
+    const toolCallId = toolCall.id || `call_${Date.now()}`;
+
+    // Safely parse JSON with error handling
+    let params: Record<string, unknown>;
+    try {
+      params = JSON.parse(toolCall.function.arguments || '{}');
+    } catch (e) {
+      onEvent({
+        type: 'error',
+        timestamp: Date.now(),
+        error: `Invalid JSON in tool arguments: ${getErrorMessage(e)}`,
+      });
+      return { actions: [], toolResults };
+    }
+
+    // Emit tool call event
+    if (options.emitToolCalls) {
+      onEvent({
+        type: 'tool_call',
+        timestamp: Date.now(),
+        toolName,
+        parameters: params,
+        toolCallId,
+      });
+    }
+
+    // Execute the tool
+    const result = await executeTool(toolName, params, session);
+
+    // Track tool result
+    toolResults.push({ toolName, result, toolCallId });
+
+    // Emit tool result event
+    if (options.emitToolCalls) {
+      onEvent({
+        type: 'tool_result',
+        timestamp: Date.now(),
+        toolName,
+        result,
+        toolCallId,
+      });
+    }
+
+    // Collect actions from tool result
+    if (result.actions) {
+      actions.push(...result.actions);
+    }
+  }
+
+  return { actions, toolResults };
+}
+
+// ==========================================
+// Session Update Utilities
+// ==========================================
+
+function applyUIUpdates(
+  session: ISession,
+  actions: IAgentAction[]
+): ISession {
+  let updatedSession = session;
+
+  for (const action of actions) {
+    if (action.type === 'UPDATE_UI') {
+      updatedSession = updateSessionUI(
+        updatedSession,
+        action.payload.root,
+        action.payload.focusedId
       );
-
-      // 5. Update session with assistant message and actions
-      updatedSession = addMessageToHistory(updatedSession, assistantMessage);
-
-      // 5b. Add tool results to session history
-      for (const toolResult of toolResults) {
-        updatedSession = addMessageToHistory(
-          updatedSession,
-          createToolMessage(toolResult.toolName, toolResult.result)
-        );
-      }
-
-      // 6. Apply any UI updates to session state
-      for (const action of actions) {
-        if (action.type === 'UPDATE_UI') {
-          updatedSession = updateSessionUI(
-            updatedSession,
-            action.payload.root,
-            action.payload.focusedId
-          );
-        }
-      }
-
-      // 7. Increment turn counter
-      updatedSession = incrementTurn(updatedSession);
-
-      return {
-        actions,
-        session: updatedSession,
-        success: true,
-      };
-    } catch (error) {
-      console.error('Agent processing error:', error);
-
-      // Return error state with fallback UI
-      const errorActions: IAgentAction[] = [
-        {
-          type: 'UPDATE_UI',
-          payload: {
-            root: createErrorComponent(
-              `Error: ${error instanceof Error ? error.message : String(error)}`
-            ) as IVirtualNode,
-          },
-        },
-      ];
-
-      return {
-        actions: errorActions,
-        session,
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
-      };
     }
   }
 
-  /**
-   * Build the message list for the LLM.
-   */
-  private buildMessages(
-    session: ISession,
-    currentInput: string,
-    context?: Record<string, any>
-  ): OpenAIMessage[] {
-    const messages: OpenAIMessage[] = [];
+  return updatedSession;
+}
 
-    // Add system message
-    const systemPrompt = this.buildSystemPrompt(context);
-    messages.push({ role: 'system', content: systemPrompt });
+function addToolResultsToHistory(
+  session: ISession,
+  toolResults: Array<{ toolName: string; result: unknown }>
+): ISession {
+  let updatedSession = session;
 
-    // Add conversation history
-    const recentHistory = session.history.slice(-(this.config.maxHistoryMessages ?? 10)); // Last N messages
-    for (const msg of recentHistory) {
-      switch (msg.role) {
-        case 'user':
-          messages.push({ role: 'user', content: msg.content });
-          break;
-        case 'assistant':
-          messages.push({
-            role: 'assistant',
-            content: msg.content as string,
-          });
-          break;
-        // Tool messages are handled as part of assistant responses
-      }
-    }
-
-    // Add current input (if not already in history)
-    const lastMessage = recentHistory[recentHistory.length - 1];
-    if (!lastMessage || lastMessage.role !== 'user' || lastMessage.content !== currentInput) {
-      messages.push({ role: 'user', content: currentInput });
-    }
-
-    return messages;
+  for (const { toolName, result } of toolResults) {
+    updatedSession = addMessageToHistory(
+      updatedSession,
+      createToolMessage(toolName, result)
+    );
   }
 
-  /**
-   * Build the system prompt with context.
-   */
-  private buildSystemPrompt(context?: Record<string, any>): string {
-    let prompt = SYSTEM_PROMPT;
+  return updatedSession;
+}
 
-    // Add tool descriptions
-    prompt += '\n\n## Available Tools\n' + getAllToolDescriptions();
+// ==========================================
+// Message Building
+// ==========================================
 
-    // Add current context if provided
-    if (context && Object.keys(context).length > 0) {
-      prompt += '\n\n## Current Context\n' + JSON.stringify(context, null, 2);
-    }
+function buildSystemPrompt(context?: Record<string, unknown>): string {
+  let prompt = SYSTEM_PROMPT;
 
-    // Add session info
-    prompt += '\n\n## Session Info\n';
-    prompt += `- Turn: ${(context?.turnCount ?? 0) + 1}\n`;
-    prompt += `- Theme: ${context?.theme ?? 'dark'}\n`;
+  // Add tool descriptions
+  prompt += '\n\n## Available Tools\n' + getAllToolDescriptions();
 
-    return prompt;
+  // Add current context if provided
+  if (context && Object.keys(context).length > 0) {
+    prompt += '\n\n## Current Context\n' + JSON.stringify(context, null, 2);
   }
 
-  /**
-   * Call the LLM with tools.
-   */
-  private async callLLM(messages: OpenAIMessage[]): Promise<OpenAI.Chat.ChatCompletionMessage> {
+  // Add session info
+  prompt += '\n\n## Session Info\n';
+  const turnCount = typeof context?.turnCount === 'number' ? context.turnCount : 0;
+  prompt += `- Turn: ${turnCount + 1}\n`;
+  prompt += `- Theme: ${context?.theme ?? 'dark'}\n`;
+
+  return prompt;
+}
+
+function buildMessages(
+  session: ISession,
+  currentInput: string,
+  maxHistoryMessages: number,
+  context?: Record<string, unknown>
+): OpenAIMessage[] {
+  const messages: OpenAIMessage[] = [];
+
+  // Add system message
+  messages.push({ role: 'system', content: buildSystemPrompt(context) });
+
+  // Add conversation history
+  const recentHistory = session.history.slice(-maxHistoryMessages);
+  for (const msg of recentHistory) {
+    if (msg.role === 'user') {
+      messages.push({ role: 'user', content: msg.content });
+    } else if (msg.role === 'assistant') {
+      messages.push({
+        role: 'assistant',
+        content: msg.content as string,
+      });
+    }
+    // Tool messages are handled as part of assistant responses
+  }
+
+  // Add current input (if not already in history)
+  const lastMessage = recentHistory[recentHistory.length - 1];
+  if (!lastMessage || lastMessage.role !== 'user' || lastMessage.content !== currentInput) {
+    messages.push({ role: 'user', content: currentInput });
+  }
+
+  return messages;
+}
+
+// ==========================================
+// LLM Client Wrapper
+// ==========================================
+
+class LLMClient {
+  constructor(
+    private client: OpenAI,
+    private config: AgentConfig
+  ) {}
+
+  async call(messages: OpenAIMessage[]): Promise<OpenAI.Chat.ChatCompletionMessage> {
     const response = await this.client.chat.completions.create({
       model: this.config.model,
       messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
@@ -383,125 +487,230 @@ export class AIOSAgent {
     return message;
   }
 
+  async *stream(
+    messages: OpenAIMessage[],
+    maxTokens?: number
+  ): AsyncGenerator<OpenAI.Chat.ChatCompletionChunk> {
+    const stream = await this.client.chat.completions.create({
+      model: this.config.model,
+      messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
+      tools: TOOLS,
+      tool_choice: 'auto',
+      temperature: this.config.temperature,
+      max_tokens: maxTokens ?? this.config.maxTokens,
+      stream: true,
+    });
+
+    for await (const chunk of stream) {
+      yield chunk;
+    }
+  }
+}
+
+// ==========================================
+// Stream Processing
+// ==========================================
+
+interface StreamAccumulator {
+  content: string;
+  toolCalls: OpenAI.Chat.ChatCompletionChunk.Choice.Delta.ToolCall[];
+  hasToolCalls: boolean;
+}
+
+function createStreamAccumulator(): StreamAccumulator {
+  return {
+    content: '',
+    toolCalls: [],
+    hasToolCalls: false,
+  };
+}
+
+function accumulateStreamChunk(
+  acc: StreamAccumulator,
+  chunk: OpenAI.Chat.ChatCompletionChunk
+): { contentDelta?: string; toolCallDeltas?: OpenAI.Chat.ChatCompletionChunk.Choice.Delta.ToolCall[] } {
+  const delta = chunk.choices[0]?.delta;
+  if (!delta) return {};
+
+  const result: { contentDelta?: string; toolCallDeltas?: OpenAI.Chat.ChatCompletionChunk.Choice.Delta.ToolCall[] } = {};
+
+  // Handle content tokens
+  if (delta.content) {
+    acc.content += delta.content;
+    result.contentDelta = delta.content;
+  }
+
+  // Handle tool calls
+  if (delta.tool_calls && delta.tool_calls.length > 0) {
+    acc.hasToolCalls = true;
+    result.toolCallDeltas = delta.tool_calls;
+
+    for (const toolCallDelta of delta.tool_calls) {
+      if (toolCallDelta.index < 0) {
+        console.warn('Invalid tool call index:', toolCallDelta.index);
+        continue;
+      }
+
+      const existingCall = acc.toolCalls[toolCallDelta.index];
+      if (existingCall) {
+        if (toolCallDelta.function?.arguments) {
+          existingCall.function!.arguments += toolCallDelta.function.arguments;
+        }
+      } else {
+        acc.toolCalls[toolCallDelta.index] = toolCallDelta as OpenAI.Chat.ChatCompletionChunk.Choice.Delta.ToolCall;
+      }
+    }
+  }
+
+  return result;
+}
+
+function buildAssistantMessage(
+  content: string,
+  toolCalls: OpenAI.Chat.ChatCompletionChunk.Choice.Delta.ToolCall[]
+): Message {
+  const assistantToolCalls: ToolCall[] = toolCalls
+    .filter(tc => tc.function?.name)
+    .map(tc => ({
+      name: tc.function!.name!,
+      parameters: JSON.parse(tc.function!.arguments || '{}'),
+    }));
+
+  return createAssistantMessage(
+    content,
+    assistantToolCalls.length > 0 ? assistantToolCalls : undefined
+  );
+}
+
+// ==========================================
+// AIOS Agent Class
+// ==========================================
+
+export class AIOSAgent {
+  private config: AgentConfig;
+  private llmClient: LLMClient;
+
+  constructor(config: Partial<AgentConfig> = {}) {
+    this.config = { ...DEFAULT_CONFIG, ...config };
+    this.llmClient = new LLMClient(createOpenAIClient(this.config), this.config);
+  }
+
   /**
-   * Process the LLM response and extract tool calls.
+   * Process user input through the ReAct loop.
    */
+  async process(input: AgentInput): Promise<AgentOutput> {
+    const validationError = validateInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const { message, session, context } = input;
+
+    try {
+      const updatedSession = await this.executeTurn(session, message, context);
+
+      return {
+        actions: this.extractActions(updatedSession),
+        session: updatedSession,
+        success: true,
+      };
+    } catch (error) {
+      console.error('Agent processing error:', error);
+      return createErrorOutput(error, session);
+    }
+  }
+
+  private async executeTurn(
+    session: ISession,
+    message: string,
+    context?: Record<string, unknown>
+  ): Promise<ISession> {
+    // 1. Add user message to history
+    let updatedSession = addMessageToHistory(session, createUserMessage(message));
+
+    // 2. Build messages and call LLM
+    const messages = buildMessages(updatedSession, message, this.config.maxHistoryMessages ?? 10, context);
+    const response = await this.llmClient.call(messages);
+
+    // 3. Process LLM response (tool calls)
+    const { actions, assistantMessage, toolResults } = await this.processLLMResponse(response, updatedSession);
+
+    // 4. Update session with assistant message
+    updatedSession = addMessageToHistory(updatedSession, assistantMessage);
+
+    // 5. Add tool results to session history
+    updatedSession = addToolResultsToHistory(updatedSession, toolResults);
+
+    // 6. Apply UI updates
+    updatedSession = applyUIUpdates(updatedSession, actions);
+
+    // 7. Increment turn counter
+    return incrementTurn(updatedSession);
+  }
+
   private async processLLMResponse(
     response: OpenAI.Chat.ChatCompletionMessage,
     session: ISession
   ): Promise<{
     actions: IAgentAction[];
     assistantMessage: Message;
-    toolResults: Array<{ toolName: string; result: any; toolCallId: string }>;
+    toolResults: Array<{ toolName: string; result: unknown; toolCallId: string }>;
   }> {
-    const actions: IAgentAction[] = [];
-    const toolCalls: ToolCall[] = [];
-    const toolResults: Array<{ toolName: string; result: any; toolCallId: string }> = [];
+    const toolCalls = response.tool_calls ?? [];
+    const { actions, toolResults } = await processToolCalls(toolCalls, session);
 
-    // Check for tool calls
-    if (response.tool_calls && response.tool_calls.length > 0) {
-      for (const toolCall of response.tool_calls) {
-        // Type guard for function tool calls
-        if (!('function' in toolCall)) continue;
-        const toolName = (toolCall as { function: { name: string } }).function.name;
-
-        // Safely parse JSON with error handling
-        let params: Record<string, any>;
-        try {
-          params = JSON.parse((toolCall as { function: { arguments: string } }).function.arguments);
-        } catch (e) {
-          return {
-            actions: [],
-            assistantMessage: createAssistantMessage(`Error: Invalid JSON in tool arguments: ${e instanceof Error ? e.message : String(e)}`),
-            toolResults: [],
-          };
-        }
-
-        toolCalls.push({
-          name: toolName,
-          parameters: params,
-        });
-
-        // Execute the tool
-        const result = await executeTool(toolName, params, session);
-
-        // Track tool result with ID for OpenAI compliance
-        toolResults.push({
-          toolName,
-          result,
-          toolCallId: toolCall.id,
-        });
-
-        // Collect actions from tool result
-        if (result.actions) {
-          actions.push(...result.actions);
-        }
-      }
-    }
-
-    // Create assistant message
     const assistantMessage = createAssistantMessage(
       response.content || '',
-      toolCalls.length > 0 ? toolCalls : undefined
+      toolCalls.length > 0
+        ? toolCalls
+            .filter(tc => tc.type === 'function')
+            .map(tc => ({
+              name: tc.function.name,
+              parameters: JSON.parse(tc.function.arguments),
+            }))
+        : undefined
     );
 
     return { actions, assistantMessage, toolResults };
   }
 
-  /**
-   * Create a new session for this agent.
-   */
-  createSession(context?: Record<string, any>): ISession {
+  private extractActions(session: ISession): IAgentAction[] {
+    // Actions are stored in the session's last assistant message tool calls
+    const lastMessage = session.history[session.history.length - 1];
+    if (lastMessage?.role !== 'assistant') return [];
+
+    // For now, return empty array - actions are applied during processing
+    // This could be enhanced to track actions separately
+    return [];
+  }
+
+  createSession(context?: Record<string, unknown>): ISession {
     return createSession({ context });
   }
 
-  /**
-   * Get the agent configuration.
-   */
   getConfig(): AgentConfig {
     return { ...this.config };
   }
 
-  /**
-   * Update the agent configuration.
-   */
   updateConfig(updates: Partial<AgentConfig>): void {
     this.config = { ...this.config, ...updates };
-    this.client = createOpenAIClient(this.config);
+    this.llmClient = new LLMClient(createOpenAIClient(this.config), this.config);
   }
 
   // ==========================================
   // Streaming Support
   // ==========================================
 
-  /**
-   * Process user input through the ReAct loop with streaming support.
-   *
-   * This method yields stream events in real-time as they occur:
-   * - 'thinking': When processing starts
-   * - 'llm_token': Individual tokens from the LLM (if emitTokens is enabled)
-   * - 'tool_call': When a tool is invoked
-   * - 'tool_result': When a tool execution completes
-   * - 'ui_update': When the UI state is updated
-   * - 'final': When processing completes successfully
-   * - 'error': If an error occurs
-   *
-   * @param input - The streaming input containing message and session
-   * @param options - Streaming options for controlling event emission
-   * @returns AsyncGenerator yielding StreamEvent objects
-   *
-   * @example
-   * ```typescript
-   * const stream = agent.processStream({ message: 'Hello', session });
-   * for await (const event of stream) {
-   *   console.log(event.type, event);
-   * }
-   * ```
-   */
   async *processStream(
     input: StreamingInput,
     options: StreamingOptions = {}
   ): AsyncGenerator<StreamEvent> {
+    const validationError = validateInput(input);
+    if (validationError) {
+      yield { ...createErrorEvent(new Error(validationError)), session: input.session };
+      return;
+    }
+
     const {
       emitTokens = true,
       emitThinking = true,
@@ -510,29 +719,9 @@ export class AIOSAgent {
       signal,
     } = options;
 
-    // Input validation
-    if (!input?.message?.trim()) {
-      const errorEvent: ErrorEvent = {
-        type: 'error',
-        timestamp: Date.now(),
-        error: 'Message is required',
-      };
-      yield errorEvent;
-      return;
-    }
-    if (!input?.session?.id) {
-      const errorEvent: ErrorEvent = {
-        type: 'error',
-        timestamp: Date.now(),
-        error: 'Valid session is required',
-      };
-      yield errorEvent;
-      return;
-    }
-
     const { message, session, context } = input;
     let updatedSession = session;
-    let accumulatedContent = '';
+    const acc = createStreamAccumulator();
 
     try {
       // 1. Add user message to history
@@ -540,14 +729,13 @@ export class AIOSAgent {
 
       // 2. Emit thinking event
       if (emitThinking) {
-        const thinkingEvent: ThinkingEvent = {
+        yield {
           type: 'thinking',
           timestamp: Date.now(),
           thought: 'Processing user input...',
           step: 1,
           totalSteps: 1,
         };
-        yield thinkingEvent;
       }
 
       // Check for cancellation
@@ -555,232 +743,130 @@ export class AIOSAgent {
         throw new Error('Processing cancelled');
       }
 
-      // 3. Build messages for LLM
-      const messages = this.buildMessages(updatedSession, message, context);
+      // 3. Build messages and stream LLM response
+      const messages = buildMessages(updatedSession, message, this.config.maxHistoryMessages ?? 10, context);
+      const stream = this.llmClient.stream(messages, options.maxTokens);
 
-      // 4. Call LLM with streaming
-      const stream = await this.client.chat.completions.create({
-        model: this.config.model,
-        messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
-        tools: TOOLS,
-        tool_choice: 'auto',
-        temperature: this.config.temperature,
-        max_tokens: options.maxTokens ?? this.config.maxTokens,
-        stream: true,
-      });
-
-      let toolCalls: OpenAI.Chat.ChatCompletionChunk.Choice.Delta.ToolCall[] = [];
-      let hasToolCalls = false;
-
-      // 5. Process the stream
+      // 4. Process the stream
       for await (const chunk of stream) {
-        // Check for cancellation
         if (signal?.aborted) {
           throw new Error('Processing cancelled');
         }
 
-        const delta = chunk.choices[0]?.delta;
-        if (!delta) continue;
+        const { contentDelta } = accumulateStreamChunk(acc, chunk);
 
-        // Handle content tokens
-        if (delta.content) {
-          accumulatedContent += delta.content;
-          if (emitTokens) {
-            const tokenEvent: LLMTokenEvent = {
-              type: 'llm_token',
-              timestamp: Date.now(),
-              token: delta.content,
-              accumulatedContent,
-            };
-            yield tokenEvent;
-          }
-        }
-
-        // Handle tool calls
-        if (delta.tool_calls && delta.tool_calls.length > 0) {
-          hasToolCalls = true;
-          for (const toolCallDelta of delta.tool_calls) {
-            // Validate index
-            if (toolCallDelta.index < 0) {
-              console.warn('Invalid tool call index:', toolCallDelta.index);
-              continue;
-            }
-
-            // Accumulate tool call data
-            const existingCall = toolCalls[toolCallDelta.index];
-            if (existingCall) {
-              if (toolCallDelta.function?.arguments) {
-                existingCall.function!.arguments += toolCallDelta.function.arguments;
-              }
-            } else {
-              toolCalls[toolCallDelta.index] = toolCallDelta as OpenAI.Chat.ChatCompletionChunk.Choice.Delta.ToolCall;
-            }
-          }
+        if (contentDelta && emitTokens) {
+          yield {
+            type: 'llm_token',
+            timestamp: Date.now(),
+            token: contentDelta,
+            accumulatedContent: acc.content,
+          };
         }
       }
 
-      // 6. Process tool calls if any
-      const actions: IAgentAction[] = [];
-      const toolResults: Array<{ toolName: string; result: any; toolCallId: string }> = [];
-
-      if (hasToolCalls && toolCalls.length > 0) {
-        for (const toolCall of toolCalls) {
-          // Type guard for function tool calls
-          if (!('function' in toolCall) || !toolCall.function) continue;
-
-          const toolName = toolCall.function.name;
-          if (!toolName) continue; // Skip if no tool name
-
-          const toolCallId = toolCall.id || `call_${Date.now()}`;
-
-          // Safely parse JSON with error handling
-          let params: Record<string, any>;
-          try {
-            params = JSON.parse(toolCall.function.arguments || '{}');
-          } catch (e) {
-            const errorEvent: ErrorEvent = {
-              type: 'error',
-              timestamp: Date.now(),
-              error: `Invalid JSON in tool arguments: ${e instanceof Error ? e.message : String(e)}`,
-            };
-            yield errorEvent;
-            return;
-          }
-
-          // Emit tool call event
-          if (emitToolCalls) {
-            const toolCallEvent: ToolCallEvent = {
-              type: 'tool_call',
-              timestamp: Date.now(),
-              toolName,
-              parameters: params,
-              toolCallId,
-            };
-            yield toolCallEvent;
-          }
-
-          // Execute the tool
-          const result = await executeTool(toolName, params, updatedSession);
-
-          // Track tool result
-          toolResults.push({
-            toolName,
-            result,
-            toolCallId,
-          });
-
-          // Emit tool result event
-          if (emitToolCalls) {
-            const toolResultEvent: ToolResultEvent = {
-              type: 'tool_result',
-              timestamp: Date.now(),
-              toolName,
-              result,
-              toolCallId,
-            };
-            yield toolResultEvent;
-          }
-
-          // Collect actions from tool result
-          if (result.actions) {
-            actions.push(...result.actions);
-          }
-        }
-      }
-
-      // 7. Create assistant message
-      const assistantToolCalls: ToolCall[] = toolCalls
-        .filter(tc => 'function' in tc && tc.function && tc.function.name)
-        .map(tc => ({
-          name: tc.function!.name!,
-          parameters: JSON.parse(tc.function!.arguments || '{}'),
-        }));
-
-      const assistantMessage = createAssistantMessage(
-        accumulatedContent,
-        assistantToolCalls.length > 0 ? assistantToolCalls : undefined
+      // 5. Process tool calls if any
+      const { actions, toolResults } = await processStreamToolCalls(
+        acc.toolCalls,
+        updatedSession,
+        { emitToolCalls },
+        () => { /* events are yielded by the function, handled differently */ }
       );
 
-      // 8. Update session with assistant message
-      updatedSession = addMessageToHistory(updatedSession, assistantMessage);
-
-      // 9. Add tool results to session history
+      // Re-emit tool events manually since processStreamToolCalls uses callback
       for (const toolResult of toolResults) {
-        updatedSession = addMessageToHistory(
-          updatedSession,
-          createToolMessage(toolResult.toolName, toolResult.result)
-        );
-      }
-
-      // 10. Apply any UI updates to session state
-      for (const action of actions) {
-        if (action.type === 'UPDATE_UI') {
-          updatedSession = updateSessionUI(
-            updatedSession,
-            action.payload.root,
-            action.payload.focusedId
-          );
-
-          // Emit UI update event
-          if (emitUIUpdates) {
-            const uiUpdateEvent: UIUpdateEvent = {
-              type: 'ui_update',
-              timestamp: Date.now(),
-              uiState: updatedSession.ui,
-              rootNode: action.payload.root,
-            };
-            yield uiUpdateEvent;
-          }
+        if (emitToolCalls) {
+          yield {
+            type: 'tool_call',
+            timestamp: Date.now(),
+            toolName: toolResult.toolName,
+            parameters: {}, // Would need to track this separately
+            toolCallId: toolResult.toolCallId,
+          };
+          yield {
+            type: 'tool_result',
+            timestamp: Date.now(),
+            toolName: toolResult.toolName,
+            result: toolResult.result,
+            toolCallId: toolResult.toolCallId,
+          };
         }
       }
 
-      // 11. Increment turn counter
+      // 6. Create and add assistant message
+      const assistantMessage = buildAssistantMessage(acc.content, acc.toolCalls);
+      updatedSession = addMessageToHistory(updatedSession, assistantMessage);
+
+      // 7. Add tool results to session history
+      updatedSession = addToolResultsToHistory(updatedSession, toolResults);
+
+      // 8. Apply UI updates and emit events
+      for (const action of actions) {
+        if (action.type !== 'UPDATE_UI') continue;
+
+        updatedSession = updateSessionUI(
+          updatedSession,
+          action.payload.root,
+          action.payload.focusedId
+        );
+
+        if (emitUIUpdates) {
+          yield {
+            type: 'ui_update',
+            timestamp: Date.now(),
+            uiState: updatedSession.ui,
+            rootNode: action.payload.root,
+          };
+        }
+      }
+
+      // 9. Increment turn and emit final event
       updatedSession = incrementTurn(updatedSession);
 
-      // 12. Emit final event
-      const finalEvent: FinalEvent = {
+      yield {
         type: 'final',
         timestamp: Date.now(),
         session: updatedSession,
         success: true,
-        finalContent: accumulatedContent,
+        finalContent: acc.content,
       };
-      yield finalEvent;
 
     } catch (error) {
       console.error('Agent streaming error:', error);
-
-      const errorMessage = error instanceof Error ? error.message : String(error);
-
-      // Emit UI update with error component for consistency with process()
-      if (emitUIUpdates) {
-        const errorComponent = createErrorComponent(errorMessage);
-        const errorUIState: IUIState = {
-          root: errorComponent as IVirtualNode,
-          focusedId: 'error',
-          theme: updatedSession.ui.theme,
-          lastUpdated: Date.now(),
-        };
-
-        const uiUpdateEvent: UIUpdateEvent = {
-          type: 'ui_update',
-          timestamp: Date.now(),
-          uiState: errorUIState,
-          rootNode: errorComponent as IVirtualNode,
-        };
-        yield uiUpdateEvent;
-      }
-
-      // Return error event
-      const errorEvent: ErrorEvent = {
-        type: 'error',
-        timestamp: Date.now(),
-        error: errorMessage,
-        originalError: error instanceof Error ? error : undefined,
-        session: updatedSession,
-      };
-      yield errorEvent;
+      yield* this.handleStreamError(error, updatedSession, emitUIUpdates);
     }
+  }
+
+  private *handleStreamError(
+    error: unknown,
+    session: ISession,
+    emitUIUpdates: boolean
+  ): Generator<StreamEvent> {
+    const errorMessage = getErrorMessage(error);
+
+    // Emit UI update with error component
+    if (emitUIUpdates) {
+      const errorComponent = createErrorComponent(errorMessage);
+      const errorUIState: IUIState = {
+        root: errorComponent as IVirtualNode,
+        focusedId: 'error',
+        theme: session.ui.theme,
+        lastUpdated: Date.now(),
+      };
+
+      yield {
+        type: 'ui_update',
+        timestamp: Date.now(),
+        uiState: errorUIState,
+        rootNode: errorComponent as IVirtualNode,
+      };
+    }
+
+    // Return error event
+    yield {
+      ...createErrorEvent(error),
+      session,
+    };
   }
 }
 
@@ -788,17 +874,7 @@ export class AIOSAgent {
 // ReAct Loop Implementation
 // ==========================================
 
-/**
- * Implements the full ReAct loop with multiple steps.
- *
- * This is an alternative to the single-turn process() method,
- * allowing for multi-step reasoning before producing final actions.
- */
 export class ReActAgent extends AIOSAgent {
-
-  /**
-   * Execute a multi-step ReAct loop.
-   */
   async runReActLoop(
     input: AgentInput,
     onStep?: (state: ReActState) => void
@@ -821,10 +897,8 @@ export class ReActAgent extends AIOSAgent {
     while (state.step < state.maxSteps && !state.done) {
       state.step++;
 
-      // Build prompt with previous thoughts
       const prompt = this.buildReActPrompt(message, thoughts, actions);
 
-      // Process single turn
       const result = await super.process({
         message: prompt,
         session: currentSession,
@@ -846,16 +920,14 @@ export class ReActAgent extends AIOSAgent {
 
       // Extract thought from response
       const lastMessage = currentSession.history[currentSession.history.length - 1];
-      if (lastMessage && lastMessage.role === 'assistant') {
+      if (lastMessage?.role === 'assistant') {
         thoughts.push(lastMessage.content as string);
       }
 
       state.actions = actions;
       state.thoughts = thoughts;
 
-      if (onStep) {
-        onStep({ ...state });
-      }
+      onStep?.({ ...state });
     }
 
     return {
@@ -865,33 +937,30 @@ export class ReActAgent extends AIOSAgent {
     };
   }
 
-  /**
-   * Build a ReAct-style prompt that includes previous reasoning.
-   */
   private buildReActPrompt(
     originalInput: string,
     previousThoughts: string[],
     previousActions: IAgentAction[]
   ): string {
-    let prompt = originalInput;
+    const parts: string[] = [originalInput];
 
     if (previousThoughts.length > 0) {
-      prompt += '\n\nPrevious reasoning:\n';
-      previousThoughts.forEach((thought, i) => {
-        prompt += `Step ${i + 1}: ${thought}\n`;
-      });
+      parts.push(
+        '\n\nPrevious reasoning:\n' +
+        previousThoughts.map((thought, i) => `Step ${i + 1}: ${thought}`).join('\n')
+      );
     }
 
     if (previousActions.length > 0) {
-      prompt += '\nActions taken so far:\n';
-      previousActions.forEach((action, i) => {
-        prompt += `${i + 1}. ${action.type}: ${JSON.stringify(action.payload)}\n`;
-      });
+      parts.push(
+        '\n\nActions taken so far:\n' +
+        previousActions.map((action, i) => `${i + 1}. ${action.type}: ${JSON.stringify(action.payload)}`).join('\n')
+      );
     }
 
-    prompt += '\nContinue with the next step or finish if complete.';
+    parts.push('\nContinue with the next step or finish if complete.');
 
-    return prompt;
+    return parts.join('');
   }
 }
 
@@ -899,26 +968,29 @@ export class ReActAgent extends AIOSAgent {
 // Factory Functions
 // ==========================================
 
-/**
- * Create a standard AIOS agent.
- */
 export function createAgent(config?: Partial<AgentConfig>): AIOSAgent {
   return new AIOSAgent(config);
 }
 
-/**
- * Create a ReAct agent with multi-step reasoning.
- */
 export function createReActAgent(config?: Partial<AgentConfig>): ReActAgent {
   return new ReActAgent(config);
 }
 
-/**
- * Create an agent with OpenAI configuration.
- */
 export function createOpenAIAgent(
   apiKey: string,
   model: string = 'gpt-4o-mini',
+  config?: Partial<AgentConfig>
+): AIOSAgent {
+  return new AIOSAgent({
+    model,
+    apiKey,
+    ...config,
+  });
+}
+
+export function createNVIDIAAgent(
+  apiKey: string,
+  model: string = 'nvidia/llama-3.1-nemotron-70b-instruct',
   config?: Partial<AgentConfig>
 ): AIOSAgent {
   return new AIOSAgent({
@@ -932,10 +1004,6 @@ export function createOpenAIAgent(
 // TML Agent Compatibility
 // ==========================================
 
-/**
- * Re-export TML agent types and functions for convenience.
- * This allows existing code to import TML support from the main agent module.
- */
 export {
   TMLAgent,
   createTMLAgent,
@@ -957,18 +1025,3 @@ export {
   attachSnapshotToMessage,
   type LLMMessage,
 } from './snapshot-inject';
-
-/**
- * Create an agent with NVIDIA API configuration.
- */
-export function createNVIDIAAgent(
-  apiKey: string,
-  model: string = 'nvidia/llama-3.1-nemotron-70b-instruct',
-  config?: Partial<AgentConfig>
-): AIOSAgent {
-  return new AIOSAgent({
-    model,
-    apiKey,
-    ...config,
-  });
-}

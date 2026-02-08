@@ -13,171 +13,25 @@
  */
 
 import React from 'react';
-import { render, Box, Text } from 'ink';
-import type { IRenderer, IUIState, IBox, IText, IList, IInput, ISession } from '../protocol/core';
-import { UIStateSchema } from '../protocol/schema';
-import { BoxComponent } from './box';
-import { TextComponent } from './text';
-import { ListComponent } from './list';
-import { InputComponent } from './input';
-import { cropToDimensions } from './utils';
-import { RefIndexer } from './layout';
-import { Spinner, ProgressBar, GlitchOverlay } from './components';
-import { EventEmitter } from 'events';
+import { render } from 'ink';
+import type { IRenderer, IUIState, ISession } from '../protocol/core';
+import { validateState, validateDimensions } from './validation';
+import { MockStdout } from './mock-stdout';
+import { RootComponent } from './root-component';
+import { executePipeline } from './render-pipeline';
+import {
+  type RendererConfig,
+  STANDARD_TERMINAL,
+  MINI_TERMINAL,
+  MINIMAL_TERMINAL,
+  mergeConfig,
+} from './renderer-config';
 
-// ==========================================
-// Renderer Configuration
-// ==========================================
-
-export interface RendererConfig {
-  /** Terminal width in columns */
-  width: number;
-  /** Terminal height in rows */
-  height: number;
-  /** Theme mode */
-  theme?: 'dark' | 'light';
-  /** Session state for glitch effects */
-  session?: ISession;
-  /** Enable compact mode for minimal spacing */
-  compact?: boolean;
-}
-
-/** Standard terminal dimensions (legacy) */
-export const STANDARD_TERMINAL: RendererConfig = {
-  width: 80,
-  height: 24,
-};
-
-/** Mini mode dimensions */
-export const MINI_TERMINAL: RendererConfig = {
-  width: 30,
-  height: 20,
-};
-
-/** Minimal terminal dimensions - AIOS 1.0 default (30x20) */
-export const MINIMAL_TERMINAL: RendererConfig = {
-  width: 30,
-  height: 20,
-  compact: true,
-};
-
-// ==========================================
-// Mock stdout for capturing Ink output
-// ==========================================
-
-/**
- * Mock stdout that captures all written data.
- * Used to extract the ANSI output from Ink without actually writing to terminal.
- *
- * Extends EventEmitter to satisfy Ink's requirements for stdout.
- * Implements isTTY to enable ANSI color output from Ink/chalk.
- */
-class MockStdout extends EventEmitter {
-  private buffer: string[] = [];
-  public columns: number;
-  public rows: number;
-  public isTTY: boolean = true;
-
-  constructor(columns: number, rows: number) {
-    super();
-    this.columns = columns;
-    this.rows = rows;
-  }
-
-  write(chunk: string | Buffer): boolean {
-    this.buffer.push(typeof chunk === 'string' ? chunk : chunk.toString());
-    return true;
-  }
-
-  getOutput(): string {
-    // Join all output and strip ANSI cursor movement sequences
-    // Ink adds cursor positioning that we don't need for snapshots
-    return this.buffer.join('');
-  }
-
-  clear(): void {
-    this.buffer = [];
-  }
-}
-
-// ==========================================
-// Root Component
-// ==========================================
-
-/**
- * Root component that renders the entire UI state tree.
- */
-interface RootComponentProps {
-  state: IUIState;
-  config: RendererConfig;
-}
-
-function RootComponent({ state, config }: RootComponentProps): React.ReactElement {
-  const { root } = state;
-
-  // Process VDOM for automatic ref indexing
-  const refIndexer = new RefIndexer();
-  const processedRoot = refIndexer.process(root);
-
-  // Render the root node based on its type
-  const renderNode = (): React.ReactElement => {
-    switch (processedRoot.type) {
-      case 'box':
-        return (
-          <BoxComponent
-            node={processedRoot as IBox}
-            availableWidth={config.width}
-            availableHeight={config.height}
-            compact={config.compact}
-          />
-        );
-      case 'text':
-        return (
-          <TextComponent
-            node={processedRoot as IText}
-            maxWidth={config.width}
-            compact={config.compact}
-          />
-        );
-      case 'list':
-        return (
-          <ListComponent
-            node={processedRoot as IList}
-            maxWidth={config.width}
-            compact={config.compact}
-          />
-        );
-      case 'input':
-        return (
-          <InputComponent
-            node={processedRoot as IInput}
-            maxWidth={config.width}
-            compact={config.compact}
-          />
-        );
-      default:
-        return (
-          <Text color="red">
-            {`[Error: Unknown root node type "${(processedRoot as any).type}"]`}
-          </Text>
-        );
-    }
-  };
-
-  return (
-    <Box
-      width={config.width}
-      height={config.height}
-      flexDirection="column"
-    >
-      {renderNode()}
-    </Box>
-  );
-}
-
-// ==========================================
-// Renderer Implementation
-// ==========================================
+// Re-exports for public API
+export type { RendererConfig } from './renderer-config';
+export { STANDARD_TERMINAL, MINI_TERMINAL, MINIMAL_TERMINAL } from './renderer-config';
+export { Spinner, ProgressBar, GlitchOverlay } from './components';
+export { RefIndexer } from './layout';
 
 /**
  * AIOS Renderer class implementing the IRenderer interface.
@@ -199,22 +53,7 @@ export class AIOSRenderer implements IRenderer {
    * @param config - Renderer configuration (defaults to MINIMAL_TERMINAL 30x20)
    */
   constructor(config: Partial<RendererConfig> = {}) {
-    this.config = {
-      ...MINIMAL_TERMINAL,
-      ...config,
-    };
-  }
-
-  /**
-   * Validate the UI state using Zod schema.
-   * @throws Error if state is invalid
-   */
-  private validateState(state: IUIState): void {
-    const result = UIStateSchema.safeParse(state);
-    if (!result.success) {
-      const issues = result.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ');
-      throw new Error(`Invalid UI state: ${issues}`);
-    }
+    this.config = mergeConfig(config);
   }
 
   /**
@@ -240,84 +79,36 @@ export class AIOSRenderer implements IRenderer {
    * ```
    */
   render(state: IUIState): string {
-    // 1. Validate input state
-    this.validateState(state);
+    validateState(state);
 
-    // 2. Create mock stdout for capturing output
     const mockStdout = new MockStdout(this.config.width, this.config.height);
-
-    // 3. Create React element tree
-    const element = React.createElement(RootComponent, {
-      state,
-      config: this.config,
-    });
-
-    // 4. Render using Ink with mock stdout
-    const instance = render(element, {
-      stdout: mockStdout as unknown as NodeJS.WriteStream,
-      stdin: process.stdin,
-      debug: false,
-      exitOnCtrlC: false,
-      patchConsole: false,
-    });
+    const instance = this.renderToStdout(state, mockStdout);
 
     try {
-      // 5. Get the output
-      let output = mockStdout.getOutput();
-
-      // 6. Strip cursor positioning ANSI sequences for clean snapshot
-      output = this.stripAnsiSequences(output);
-
-      // 7. Apply glitch overlay if session has heat/energy issues
-      if (this.config.session) {
-        const { energy, heat } = this.config.session.metabolism;
-        if (heat > 80 || energy < 20) {
-          output = GlitchOverlay.apply(output, this.config.width, this.config.height, heat, energy);
-        }
-      }
-
-      // 8. Crop to fixed dimensions (30x20 for AIOS 1.0)
-      output = cropToDimensions(output, this.config.width, this.config.height);
-
-      // 9. Ensure output ends with newline for terminal compatibility
-      if (!output.endsWith('\n')) {
-        output += '\n';
-      }
-
-      return output;
+      const rawOutput = mockStdout.getOutput();
+      return executePipeline(rawOutput, this.config);
     } finally {
-      // Always unmount to clean up, even if an error occurs
       instance.unmount();
     }
   }
 
   /**
-   * Strip ANSI escape sequences that are not needed for snapshots.
-   * Removes cursor positioning and other terminal control sequences.
+   * Render to a mock stdout instance.
+   * Separated for testability.
    */
-  private stripAnsiSequences(output: string): string {
-    // Remove cursor hide/show sequences
-    let cleaned = output.replace(/\u001B\[\?25[hl]/g, '');
+  private renderToStdout(state: IUIState, stdout: MockStdout) {
+    const element = React.createElement(RootComponent, {
+      state,
+      config: this.config,
+    });
 
-    // Remove cursor positioning sequences (ESC[row;colH or ESC[row;colf)
-    cleaned = cleaned.replace(/\u001B\[\d*;?\d*[Hf]/g, '');
-
-    // Remove cursor up/down/forward/backward sequences
-    cleaned = cleaned.replace(/\u001B\[[0-9]*[ABCD]/g, '');
-
-    // Remove erase display/line sequences
-    cleaned = cleaned.replace(/\u001B\[[0-2]?[JK]/g, '');
-
-    // Remove scroll region sequences
-    cleaned = cleaned.replace(/\u001B\[[0-9]*;?[0-9]*[r]/g, '');
-
-    // Remove save/restore cursor sequences
-    cleaned = cleaned.replace(/\u001B[78]/g, '');
-
-    // Remove clear screen sequences
-    cleaned = cleaned.replace(/\u001B\[2J/g, '');
-
-    return cleaned;
+    return render(element, {
+      stdout: stdout as unknown as NodeJS.WriteStream,
+      stdin: process.stdin,
+      debug: false,
+      exitOnCtrlC: false,
+      patchConsole: false,
+    });
   }
 
   /**
@@ -387,28 +178,7 @@ export function createMinimalRenderer(): AIOSRenderer {
  * @returns New renderer instance
  * @throws Error if width or height are invalid
  */
-/** Maximum allowed dimension to prevent memory issues */
-const MAX_DIMENSION = 1000;
-
 export function createRenderer(width: number, height: number): AIOSRenderer {
-  if (!Number.isInteger(width) || width <= 0) {
-    throw new Error(`Invalid width: ${width}. Must be a positive integer.`);
-  }
-  if (!Number.isInteger(height) || height <= 0) {
-    throw new Error(`Invalid height: ${height}. Must be a positive integer.`);
-  }
-  if (width > MAX_DIMENSION) {
-    throw new Error(`Invalid width: ${width}. Must not exceed ${MAX_DIMENSION}.`);
-  }
-  if (height > MAX_DIMENSION) {
-    throw new Error(`Invalid height: ${height}. Must not exceed ${MAX_DIMENSION}.`);
-  }
+  validateDimensions(width, height);
   return new AIOSRenderer({ width, height });
 }
-
-// ==========================================
-// Component Exports for Advanced Usage
-// ==========================================
-
-export { Spinner, ProgressBar, GlitchOverlay } from './components';
-export { RefIndexer } from './layout';

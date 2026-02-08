@@ -43,7 +43,8 @@
       "Bash(cmd /c dir:*)",
       "Bash(git rm:*)",
       "Bash(find:*)",
-      "Bash(git stash:*)"
+      "Bash(git stash:*)",
+      "Bash(npm run lint:*)"
     ]
   }
 }

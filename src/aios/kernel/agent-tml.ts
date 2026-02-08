@@ -28,10 +28,7 @@ import type {
   ErrorEvent,
 } from './streaming/types';
 import type { LLMMessage } from './snapshot-inject';
-import {
-  injectSnapshot,
-  extractSnapshotFromBlock,
-} from './snapshot-inject';
+import { injectSnapshot } from './snapshot-inject';
 import {
   extractTMLFromResponse,
   extractExecSysFromResponse,
@@ -53,11 +50,7 @@ import {
 import { getContextScanner } from './context-audit';
 import { MetabolicExhaustionError } from './errors';
 import { getDiagnostics } from './diagnostics';
-import {
-  calculatePixelDensity,
-  calculateVisualHeat,
-  TERMINAL,
-} from '../protocol/constants';
+import { calculatePixelDensity } from '../protocol/constants';
 
 // ==========================================
 // Types
@@ -117,8 +110,6 @@ const DEFAULT_CONFIG: AgentConfig = {
   maxHistoryMessages: 10,
 };
 
-const TERMINAL_WIDTH = TERMINAL.WIDTH;
-const TERMINAL_HEIGHT = TERMINAL.HEIGHT;
 const LLM_TIMEOUT_MS = 45000;
 
 // ==========================================
@@ -166,14 +157,6 @@ function createOpenAIClient(config: AgentConfig): OpenAI {
 
 function getTMLState(session: SessionWithTML): ITMLState | undefined {
   return session.tml;
-}
-
-function setTMLState(session: ISession, tmlState: ITMLState): SessionWithTML {
-  return {
-    ...session,
-    tml: tmlState,
-    lastSnapshot: tmlState.snapshot,
-  };
 }
 
 function getSessionSnapshot(session: SessionWithTML): string | undefined {
@@ -269,7 +252,7 @@ function buildMessages(
 
   // Inject snapshot for perception loop
   const metabolicImpact = extractMetabolicImpact(session);
-  return injectSnapshot(messages, snapshot, undefined, session, metabolicImpact, 'end');
+  return injectSnapshot(messages, snapshot, undefined, session, metabolicImpact, 'start');
 }
 
 // ==========================================
@@ -659,14 +642,12 @@ export class TMLAgent {
 
     const { message, session, context } = input;
     let updatedSession = session;
-    let accumulatedContent = '';
 
     try {
       yield* this.executeStreamTurn(
-        { message, session, context },
+        { message, session: session as SessionWithTML, context },
         options,
-        (session) => { updatedSession = session; },
-        (content) => { accumulatedContent = content; }
+        (session) => { updatedSession = session as ISession; }
       );
     } catch (error) {
       console.error('TML Agent streaming error:', error);
@@ -686,8 +667,7 @@ export class TMLAgent {
   private async *executeStreamTurn(
     ctx: TurnContext,
     options: StreamingOptions,
-    updateSession: (session: SessionWithTML) => void,
-    updateContent: (content: string) => void
+    updateSession: (session: SessionWithTML) => void
   ): AsyncGenerator<StreamEvent> {
     const { emitTokens = true, emitThinking = true, emitUIUpdates = true, signal } = options;
 
@@ -753,7 +733,6 @@ export class TMLAgent {
     session = addMessageToHistory(session, createAssistantMessage(accumulatedContent)) as SessionWithTML;
     session = incrementTurn(session) as SessionWithTML;
     updateSession(session);
-    updateContent(accumulatedContent);
 
     // 8. Emit UI update
     if (emitUIUpdates) {
@@ -845,7 +824,6 @@ function createDefaultTMLState(): ITMLState {
   parser.feed(content);
   parser.flush();
 
-  const tokenCount = Math.ceil(content.length / 4);
   const textContent = content.replace(/<[^>]+>/g, '');
   const nonSpaceChars = textContent.replace(/\s/g, '').length;
   const pixelDensity = calculatePixelDensity(nonSpaceChars);

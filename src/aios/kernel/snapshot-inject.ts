@@ -47,7 +47,7 @@ export function injectSnapshot(
   registry?: RefRegistry,
   session?: ISession,
   metabolicImpact?: IMetabolicImpact,
-  position: 'start' | 'end' = 'end'
+  position: 'start' | 'end' = 'start'
 ): LLMMessage[] {
   if (!snapshot) return messages;
 

@@ -9,7 +9,7 @@
 import { AnsiBuffer } from './ansi-buffer';
 import { SimulationBuffer } from './simulation-buffer';
 import { parseTML } from './parser';
-import { renderNodeTree } from './tags';
+import { renderNodeTree, type RenderBuffer } from './tags';
 import { registerStyleRenderers } from './style-renderers';
 import { TERMINAL, calculateVisualHeat, calculatePixelDensity, METABOLISM, isHighDensity } from '../protocol';
 import type { DryRunReport, IMetabolicImpact } from '../protocol';
@@ -54,6 +54,112 @@ export interface RenderOptions {
 }
 
 /**
+ * Configuration for render pipeline execution
+ */
+interface RenderConfig {
+  width: number;
+  height: number;
+  isDryRun: boolean;
+  traceId: string | undefined;
+}
+
+/**
+ * Calculate metabolic impact from rendering parameters.
+ * Centralizes visual heat, energy cost, and density calculations.
+ */
+function calculateMetabolicImpact(
+  tmlMarkup: string,
+  pixelDensity: number
+): IMetabolicImpact {
+  const tokenCount = estimateTokenCost(tmlMarkup);
+  const visualHeat = calculateVisualHeat(tokenCount, pixelDensity);
+  const highDensity = isHighDensity(pixelDensity);
+
+  return {
+    visualHeat,
+    energyCost: (tokenCount * METABOLISM.TOKEN_WEIGHT) + (pixelDensity * 100 * METABOLISM.PIXEL_WEIGHT),
+    tokenCount,
+    pixelDensity,
+    isHighDensity: highDensity,
+    densityHeatPenalty: highDensity ? METABOLISM.HIGH_DENSITY_HEAT_PENALTY : 0,
+  };
+}
+
+/**
+ * Create buffer based on render configuration.
+ * Separates buffer instantiation from high-level render logic.
+ */
+function createBuffer(config: RenderConfig): RenderBuffer {
+  if (config.isDryRun) {
+    return new SimulationBuffer(config.width, config.height);
+  }
+  return new AnsiBuffer(config.width, config.height, config.traceId);
+}
+
+/**
+ * Execute core render pipeline: parse TML and render to buffer.
+ * Pure rendering logic without metrics calculation.
+ */
+function executeRenderPipeline(
+  buffer: RenderBuffer,
+  tmlMarkup: string,
+  traceId: string | undefined
+): void {
+  registerStyleRenderers();
+  const nodes = parseTML(tmlMarkup);
+  renderNodeTree(buffer, nodes, traceId ? { traceId } : undefined);
+}
+
+/**
+ * Extract clip events from simulation buffer.
+ */
+function extractClipEvents(buffer: RenderBuffer): RenderResult['clipEvents'] {
+  if (buffer instanceof SimulationBuffer) {
+    return buffer.getClipEvents().map(e => ({
+      x: e.x ?? 0,
+      y: e.y ?? 0,
+      message: e.message,
+    }));
+  }
+  return undefined;
+}
+
+/**
+ * Build render result from buffer and configuration.
+ */
+function buildRenderResult(
+  buffer: RenderBuffer,
+  tmlMarkup: string,
+  config: RenderConfig
+): RenderResult {
+  const pixelDensity = buffer.calculatePixelDensity();
+  const metabolicImpact = calculateMetabolicImpact(tmlMarkup, pixelDensity);
+
+  if (config.isDryRun) {
+    return {
+      ansi: '',
+      snapshot: '',
+      pixelDensity,
+      visualHeat: metabolicImpact.visualHeat,
+      traceId: config.traceId,
+      clipEvents: extractClipEvents(buffer),
+      metabolicImpact,
+    };
+  }
+
+  buffer.recordPixelDensity();
+
+  return {
+    ansi: buffer.render(),
+    snapshot: buffer.snapshot(),
+    pixelDensity,
+    visualHeat: metabolicImpact.visualHeat,
+    traceId: config.traceId,
+    metabolicImpact,
+  };
+}
+
+/**
  * Unified TML render function - single entry point for all rendering.
  *
  * This function consolidates the rendering pipeline:
@@ -81,75 +187,22 @@ export interface RenderOptions {
  * ```
  */
 export function renderTML(tmlMarkup: string, options?: RenderOptions): RenderResult {
-  const width = options?.width ?? TERMINAL.WIDTH;
-  const height = options?.height ?? TERMINAL.HEIGHT;
-  const isDryRun = options?.dryRun ?? false;
-  const traceId = options?.traceId;
-
-  // Create appropriate buffer based on mode
-  const buffer = isDryRun
-    ? new SimulationBuffer(width, height)
-    : new AnsiBuffer(width, height, traceId);
-
-  // Register style renderers (Color, Effect)
-  registerStyleRenderers();
-
-  // Parse TML markup
-  const nodes = parseTML(tmlMarkup);
-
-  // Render to buffer with trace context if provided
-  if (traceId) {
-    renderNodeTree(buffer, nodes, { traceId });
-  } else {
-    renderNodeTree(buffer, nodes);
-  }
-
-  // Calculate metrics
-  const pixelDensity = buffer.calculatePixelDensity();
-
-  // Only record to telemetry in live mode
-  if (!isDryRun) {
-    buffer.recordPixelDensity();
-  }
-
-  // Collect clip events in dry-run mode
-  const clipEvents = isDryRun
-    ? (buffer as SimulationBuffer).getClipEvents().map(e => ({
-        x: e.x ?? 0,
-        y: e.y ?? 0,
-        message: e.message,
-      }))
-    : undefined;
-
-  // Calculate full metabolic impact data
-  const tokenCount = estimateTokenCost(tmlMarkup);
-  const visualHeat = calculateVisualHeat(tokenCount, pixelDensity);
-  const highDensity = isHighDensity(pixelDensity);
-  const densityHeatPenalty = highDensity ? METABOLISM.HIGH_DENSITY_HEAT_PENALTY : 0;
-  const energyCost = (tokenCount * METABOLISM.TOKEN_WEIGHT) + (pixelDensity * 100 * METABOLISM.PIXEL_WEIGHT);
-
-  const metabolicImpact: IMetabolicImpact = {
-    visualHeat,
-    energyCost,
-    tokenCount,
-    pixelDensity,
-    isHighDensity: highDensity,
-    densityHeatPenalty,
+  const config: RenderConfig = {
+    width: options?.width ?? TERMINAL.WIDTH,
+    height: options?.height ?? TERMINAL.HEIGHT,
+    isDryRun: options?.dryRun ?? false,
+    traceId: options?.traceId,
   };
 
-  return {
-    ansi: isDryRun ? '' : (buffer as AnsiBuffer).render(),
-    snapshot: isDryRun ? '' : (buffer as AnsiBuffer).snapshot(),
-    pixelDensity,
-    visualHeat,
-    traceId,
-    clipEvents,
-    metabolicImpact,
-  };
+  const buffer = createBuffer(config);
+  executeRenderPipeline(buffer, tmlMarkup, config.traceId);
+
+  return buildRenderResult(buffer, tmlMarkup, config);
 }
 
 /**
  * Render TML with custom dimensions (for testing or non-standard terminals).
+ * Convenience wrapper around renderTML with explicit dimensions.
  *
  * @param tmlMarkup - TML markup string
  * @param width - Terminal width in characters
@@ -161,40 +214,7 @@ export function renderTMLWithDimensions(
   width: number,
   height: number
 ): RenderResult {
-  const buffer = new AnsiBuffer(width, height);
-  registerStyleRenderers();
-
-  const nodes = parseTML(tmlMarkup);
-  renderNodeTree(buffer, nodes);
-
-  const snapshot = buffer.snapshot();
-  const nonSpaceChars = snapshot.replace(/\s/g, '').length;
-  const totalCells = width * height;
-  const pixelDensity = Math.min(nonSpaceChars / totalCells, 1.0);
-
-  // Calculate full metabolic impact data
-  const tokenCount = estimateTokenCost(tmlMarkup);
-  const visualHeat = calculateVisualHeat(tokenCount, pixelDensity);
-  const highDensity = isHighDensity(pixelDensity);
-  const densityHeatPenalty = highDensity ? METABOLISM.HIGH_DENSITY_HEAT_PENALTY : 0;
-  const energyCost = (tokenCount * METABOLISM.TOKEN_WEIGHT) + (pixelDensity * 100 * METABOLISM.PIXEL_WEIGHT);
-
-  const metabolicImpact: IMetabolicImpact = {
-    visualHeat,
-    energyCost,
-    tokenCount,
-    pixelDensity,
-    isHighDensity: highDensity,
-    densityHeatPenalty,
-  };
-
-  return {
-    ansi: buffer.render(),
-    snapshot,
-    pixelDensity,
-    visualHeat,
-    metabolicImpact,
-  };
+  return renderTML(tmlMarkup, { width, height, dryRun: false });
 }
 
 /**
