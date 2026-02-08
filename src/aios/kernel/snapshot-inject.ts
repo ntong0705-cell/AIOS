@@ -66,17 +66,36 @@ export function injectSnapshot(
 
   snapshotContent += '[/SNAPSHOT]';
 
+  // SYSTEM_CONSOLE - always include TML_CLIP events (mandatory per spec)
+  const logSnapshot = getDiagnostics().getLogSnapshot(5);
+  const clipEvents = logSnapshot.events.filter(e => e.type === 'TML_CLIP');
+  if (clipEvents.length > 0) {
+    snapshotContent += '\n[SYSTEM_CONSOLE]\n';
+    for (const event of clipEvents) {
+      // Format: "CLIP: Box overflow 35/30 at (5,2)"
+      const meta = event.metadata;
+      if (meta && meta.component && meta.dimension) {
+        snapshotContent += `CLIP: ${meta.component} ${meta.dimension} ${meta.requested}/${meta.available} at (${meta.x ?? 0},${meta.y ?? 0})\n`;
+      } else {
+        // Fallback for non-standard clip events
+        const pos = event.metadata ? ` at (${event.metadata.x ?? 0},${event.metadata.y ?? 0})` : '';
+        snapshotContent += `CLIP: ${event.message}${pos}\n`;
+      }
+    }
+    snapshotContent += '[/SYSTEM_CONSOLE]';
+  }
+
   // Add debug blocks if debug mode is enabled
   if (session?.mode && typeof session.mode === 'object' && 'debug' in session.mode && session.mode.debug === true) {
-    // SYSTEM_CONSOLE - recent log events
-    const logSnapshot = getDiagnostics().getLogSnapshot(5);
-    if (logSnapshot.events.length > 0) {
-      snapshotContent += '\n[SYSTEM_CONSOLE]\n';
-      for (const event of logSnapshot.events) {
+    // Debug: Include all log events (not just TML_CLIP)
+    const nonClipEvents = logSnapshot.events.filter(e => e.type !== 'TML_CLIP');
+    if (nonClipEvents.length > 0) {
+      snapshotContent += '\n[DEBUG_CONSOLE]\n';
+      for (const event of nonClipEvents) {
         const meta = event.metadata ? ` at (${event.metadata.x ?? event.metadata.path ?? ''})` : '';
         snapshotContent += `${event.severity}: ${event.message}${meta}\n`;
       }
-      snapshotContent += '[/SYSTEM_CONSOLE]';
+      snapshotContent += '[/DEBUG_CONSOLE]';
     }
 
     // CONTEXT_AUDIT - token economy metrics

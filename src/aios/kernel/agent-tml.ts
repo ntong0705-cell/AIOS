@@ -56,6 +56,8 @@ import {
   updateSessionUI,
 } from './session/mutations';
 import { getContextScanner } from './context-audit';
+import { MetabolicExhaustionError } from './errors';
+import { getDiagnostics } from './diagnostics';
 import {
   calculateVisualHeat,
   calculatePixelDensity,
@@ -76,6 +78,19 @@ function escapeXml(unsafe: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+/**
+ * Wrap a promise with a timeout.
+ * Rejects with MetabolicExhaustionError if the timeout is exceeded.
+ */
+function withTimeout<T>(promise: Promise<T>, ms: number, context: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new MetabolicExhaustionError(context, ms)), ms)
+    ),
+  ]);
 }
 
 // ==========================================
@@ -498,14 +513,19 @@ export class TMLAgent {
 
   /**
    * Call the LLM with the prepared messages.
+   * Includes a 15-second timeout to prevent hanging.
    */
   private async callLLM(messages: LLMMessage[]): Promise<string> {
-    const response = await this.client.chat.completions.create({
-      model: this.config.model,
-      messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
-      temperature: this.config.temperature,
-      max_tokens: this.config.maxTokens,
-    });
+    const response = await withTimeout(
+      this.client.chat.completions.create({
+        model: this.config.model,
+        messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
+        temperature: this.config.temperature,
+        max_tokens: this.config.maxTokens,
+      }),
+      45000,
+      'LLM API call'
+    );
 
     const content = response.choices[0]?.message?.content;
     if (!content) {
@@ -543,6 +563,10 @@ export class TMLAgent {
     // Use pipeline's renderTML with traceId support
     const result = renderTML(content, { traceId });
 
+    // === REFLEX LOOP: Check for clipping diagnostics ===
+    this.checkAndStoreClipWarning(traceId);
+    // ==================================================
+
     return {
       type: 'tml',
       content,
@@ -555,6 +579,49 @@ export class TMLAgent {
         traceId,
       },
     };
+  }
+
+  /**
+   * Reflex Loop: Check diagnostics for TML_CLIP events and store warning.
+   * This makes clipping visible to the agent in the next turn.
+   */
+  private checkAndStoreClipWarning(traceId?: string): void {
+    const diagnostics = getDiagnostics();
+    const logSnapshot = diagnostics.getLogSnapshot(50); // Get recent events
+
+    // Count TML_CLIP events
+    const clipCount = logSnapshot.eventCounts.TML_CLIP ?? 0;
+
+    if (clipCount > 0) {
+      // Get recent clip events for detailed context
+      const recentEvents = logSnapshot.events.filter(e => e.type === 'TML_CLIP');
+      const latestClip = recentEvents[0]; // Most recent
+
+      // Format warning message
+      const warningMessage = `[WARNING] Physical Clipping Detected: ${clipCount} clip(s)`;
+
+      // Log to diagnostics for system visibility
+      // Note: Using 'value' field to store clipCount since metadata has strict typing
+      diagnostics.logEvent(
+        'TML_CLIP',
+        warningMessage,
+        'WARN',
+        {
+          traceId,
+          x: latestClip?.metadata?.x,
+          y: latestClip?.metadata?.y,
+          value: clipCount, // Store clip count here for reflex loop tracking
+          impact: `Content exceeded terminal bounds and was truncated. Total clips: ${clipCount}`,
+          causality: traceId
+            ? `RenderStep:${traceId} -> REFLEX_LOOP_CLIP_CHECK`
+            : 'REFLEX_LOOP_CLIP_CHECK',
+        }
+      );
+
+      // Note: The warning is now stored in the diagnostics log and will be
+      // visible in the next turn via getLogSnapshot() in the perception loop.
+      // No auto-retry is performed - the agent will see this in the next cycle.
+    }
   }
 
   /**

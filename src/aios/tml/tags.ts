@@ -174,33 +174,24 @@ export class StackRenderer extends BaseRenderer {
     children: TMLNode[],
     context: RenderContext
   ): void {
-    const childWidth = Math.floor(context.width / children.length);
     let currentX = context.x;
-
-    // Check if total children would exceed available width
-    // Each child gets at least 1 column, so if children.length > context.width, overflow occurs
-    if (children.length > context.width) {
-      this.logLayoutClip(
-        'Stack',
-        'width',
-        children.length,
-        context.width,
-        { x: context.x, y: context.y, traceId: context.traceId }
-      );
-    }
+    const gap = 0; // Future: allow gap from attributes
 
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
-      const isLast = i === children.length - 1;
-      const width = isLast
-        ? context.width - (currentX - context.x)
-        : childWidth;
-
       if (currentX >= context.x + context.width) break;
+
+      let childWidth = 0;
+      if (child.type === 'tag') {
+        const explicitWidth = child.tag.attributes.width ? parseInt(child.tag.attributes.width, 10) : undefined;
+        childWidth = explicitWidth || Math.floor((context.x + context.width - currentX) / (children.length - i));
+      } else {
+        childWidth = Math.min(child.content.length, context.x + context.width - currentX);
+      }
 
       const childContext = this.createChildContext(context, {
         x: currentX,
-        width: Math.max(0, width),
+        width: Math.max(0, childWidth),
       });
 
       if (child.type === 'tag') {
@@ -208,14 +199,12 @@ export class StackRenderer extends BaseRenderer {
         if (renderer) {
           renderer.render(buffer, child.tag.attributes, child.tag.children, childContext);
         }
-      } else if (child.type === 'text') {
-        const lines = this.processTextNode(child.content, width);
-        if (lines.length > 0) {
-          buffer.writeLine(context.y, lines[0], currentX, context.style);
-        }
+      } else {
+        const cropped = cropString(child.content, childWidth);
+        buffer.writeLine(context.y, cropped, currentX, context.style);
       }
 
-      currentX += width;
+      currentX += childWidth + gap;
     }
   }
 
@@ -473,13 +462,16 @@ export function renderNodeTree(
     if (currentY >= fullContext.y + fullContext.height) break;
 
     if (node.type === 'text') {
-      // Skip whitespace-only text nodes to avoid overwriting borders
-      if (isWhitespaceOnly(node.content)) {
+      // Only skip nodes that are purely whitespace (e.g. formatting newlines)
+      // BUT preserve nodes that contain spaces for alignment
+      if (/^\s*$/.test(node.content) && !node.content.includes(' ')) {
         continue;
       }
+
       const lines = node.content.split('\n');
       for (const line of lines) {
         if (currentY >= fullContext.y + fullContext.height) break;
+        // Do not trim the line content itself to preserve indentation
         const cropped = cropString(line, fullContext.width);
         buffer.writeLine(currentY, cropped, fullContext.x, fullContext.style);
         currentY++;

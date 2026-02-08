@@ -162,6 +162,12 @@ Example:
 
 ## DESIGN GUIDELINES
 
+### Latency Protocol (URGENT)
+1. Your response MUST be generated quickly.
+2. Keep thoughts (Chain-of-Thought) EXTREMELY BRIEF.
+3. Prioritize valid TML tags over complex reasoning.
+4. If the layout is complex, emit TML immediately to avoid kernel timeout (45s).
+
 ### Layout Principles
 1. BORDERS create visual hierarchy - use sparingly
 2. PADDING wastes space - prefer compact layouts
@@ -257,6 +263,7 @@ RENDER_TML:{tml:string} - Update display
 EXEC_SYS:{command,args[]} - System command
 
 ## Design
+- Latency: Keep thoughts brief, respond within 10s.
 - Borders = hierarchy
 - Compact > padded
 - Truncate > wrap

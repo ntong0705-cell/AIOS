@@ -1,0 +1,4 @@
+{
+  "reply": "\n\n```json\n{\n  \"type\": \"RENDER_TML\",\n  \"payload\": {\n    \"tml\": \"<Box border=\\\"single\\\" title=\\\"ALEX\\\" width=20 height=5>\\n  <Text color=\\\"cyan\\\">Hello, Alex!</Text>\\n  <Text>Your name is Alex.</Text>\\n  <Text>The box title is already set to ALEX.</Text>\\n</Box>\"\n  }\n}\n```",
+  "snapshot": "┌      ALEX        ┐          \n│                  │          \n│                  │          \n│                  │          \n└──────────────────┘          \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              "
+}

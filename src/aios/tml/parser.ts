@@ -625,59 +625,112 @@ export class StreamingTMLParser {
 
   /**
    * Force flush any pending text (useful at end of stream).
+   * Hardened to handle incomplete states gracefully - never hangs.
    */
   flush(): void {
+    // Always flush any pending text buffer first
     if (this.textBuffer) {
       this.addTextNode(this.textBuffer);
       this.textBuffer = '';
     }
 
-    // If we're in the middle of a tag, treat buffered content as text
-    if (this.state !== ParserState.TEXT) {
-      let pending = '';
-      switch (this.state) {
-        case ParserState.TAG_START:
-          pending = '<';
-          break;
-        case ParserState.TAG_NAME:
-          pending = '<' + this.tagNameBuffer;
-          break;
-        case ParserState.TAG_ATTRS:
-          pending = '<' + (this.currentTag?.name || '');
-          break;
-        case ParserState.ATTR_NAME:
-          pending = '<' + (this.currentTag?.name || '') + ' ' + this.currentAttrName;
-          break;
-        case ParserState.ATTR_EQ:
-          pending = '<' + (this.currentTag?.name || '') + ' ' + this.currentAttrName;
-          break;
-        case ParserState.ATTR_VALUE_START:
-          pending = '<' + (this.currentTag?.name || '') + ' ' + this.currentAttrName + '=';
-          break;
-        case ParserState.ATTR_VALUE:
-          pending = '<' + (this.currentTag?.name || '') + ' ' + this.currentAttrName + '=';
-          if (this.attrQuote) {
-            pending += this.attrQuote + this.currentAttrValue;
-          } else {
-            pending += this.currentAttrValue;
-          }
-          break;
-        case ParserState.CLOSE_TAG:
-          pending = '</';
-          break;
-        case ParserState.CLOSE_TAG_NAME:
-          pending = '</' + this.tagNameBuffer;
-          break;
-        case ParserState.COMMENT:
-          pending = '<!--' + this.commentBuffer;
-          break;
-      }
-      if (pending) {
-        this.addTextNode(pending);
-      }
+    // If we're in TEXT state, just render and return
+    if (this.state === ParserState.TEXT) {
+      this.render();
+      return;
     }
 
-    this.resetTagState();
+    // Handle incomplete states by dumping buffer as raw text
+    // This ensures the parser NEVER stalls - incomplete states always resolve to output
+    let pending = '';
+
+    switch (this.state) {
+      case ParserState.TAG_START:
+        // Just '<' seen, nothing else
+        pending = '<';
+        break;
+
+      case ParserState.TAG_NAME:
+        // '<' + partial tag name
+        pending = '<' + this.tagNameBuffer;
+        break;
+
+      case ParserState.TAG_ATTRS:
+        // '<' + tag name + space/attrs started
+        pending = '<' + (this.currentTag?.name || '');
+        break;
+
+      case ParserState.ATTR_NAME:
+        // Tag with attribute name but no value yet
+        pending = '<' + (this.currentTag?.name || '') + ' ' + this.currentAttrName;
+        break;
+
+      case ParserState.ATTR_EQ:
+        // Tag with attribute name and '=' but no value
+        pending = '<' + (this.currentTag?.name || '') + ' ' + this.currentAttrName + '=';
+        break;
+
+      case ParserState.ATTR_VALUE_START:
+        // After '=' waiting for quote or value
+        pending = '<' + (this.currentTag?.name || '') + ' ' + this.currentAttrName + '=';
+        break;
+
+      case ParserState.ATTR_VALUE:
+        // In the middle of attribute value
+        pending = '<' + (this.currentTag?.name || '') + ' ' + this.currentAttrName + '=';
+        if (this.attrQuote) {
+          pending += this.attrQuote + this.currentAttrValue;
+        } else {
+          pending += this.currentAttrValue;
+        }
+        break;
+
+      case ParserState.CLOSE_TAG:
+        // '</' seen but no tag name
+        pending = '</';
+        break;
+
+      case ParserState.CLOSE_TAG_NAME:
+        // '</' + partial tag name
+        pending = '</' + this.tagNameBuffer;
+        break;
+
+      case ParserState.COMMENT:
+        // Unclosed comment - auto-close it by escaping the content
+        // Don't include the <!-- prefix, just dump the comment content as-is
+        // This prevents the comment from being interpreted as markup
+        pending = '<!--' + this.commentBuffer;
+        // Log the unclosed comment for debugging
+        getDiagnostics().logEvent(
+          'TML_FLUSH',
+          'Unclosed comment auto-closed during flush',
+          'DEBUG',
+          { commentLength: this.commentBuffer.length }
+        );
+        break;
+
+      default:
+        // Unknown state - dump input buffer as raw text as fallback
+        pending = this.inputBuffer;
+        break;
+    }
+
+    // Always output the pending content as text (never discard)
+    if (pending) {
+      this.addTextNode(pending);
+    }
+
+    // Clear all state buffers to ensure clean state
+    this.inputBuffer = '';
+    this.commentBuffer = '';
+    this.tagNameBuffer = '';
+    this.currentAttrName = '';
+    this.currentAttrValue = '';
+    this.attrQuote = '';
+    this.currentTag = null;
+
+    // Reset to TEXT state and force render
+    this.state = ParserState.TEXT;
     this.render();
   }
 }

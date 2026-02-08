@@ -58,6 +58,12 @@ export {
 } from './agent-tml';
 
 export {
+  Courier,
+  type Mail,
+  type Receipt,
+} from './courier';
+
+export {
   injectSnapshot,
   createPerceptionBlock,
   extractSnapshotFromBlock,
