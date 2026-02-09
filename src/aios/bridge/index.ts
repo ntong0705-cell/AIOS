@@ -32,7 +32,7 @@ export {
   KernelBridge,
   createKernelBridge,
   createMiniKernelBridge,
-} from './KernelBridge';
+} from './kernel-bridge';
 
 export type {
   KernelBridgeConfig,
@@ -50,7 +50,7 @@ export {
   // Agent
   AIOSAgent,
   createAgent,
-} from '../kernel';
+} from '../kernel/agent';
 
 export { createSession } from '../kernel/session/factory';
 export {
@@ -68,10 +68,10 @@ export {
   ServerRenderer,
   createServerRenderer,
   createMiniServerRenderer,
-} from './ServerRenderer';
+} from './server-renderer';
 
 // ==========================================
 // Default Export
 // ==========================================
 
-export { KernelBridge as default } from './KernelBridge';
+export { KernelBridge as default } from './kernel-bridge';

@@ -13,7 +13,7 @@
  * TML (Terminal Markup Language) Syntax Reference.
  * Describes the core tags used to build the Terminal UI.
  */
-export const TML_SYNTAX_REFERENCE = `
+const TML_SYNTAX_REFERENCE = `
 ## TML Syntax Reference (Terminal Markup Language)
 You build the UI by emitting TML tags directly in your response. TML is a markup language optimized for terminal environments.
 
@@ -113,55 +113,11 @@ Thought: I need to show energy, heat, and load. I'll use a row-based status bar 
 Remember: You are the OS. Be precise, efficient, and visually organized.`;
 
 // ==========================================
-// ReAct Prompt Template
-// ==========================================
-
-export const REACT_PROMPT_TEMPLATE = `You are in a ReAct loop. 
-
-**Thought**: Analyze current state and plan.
-**Action**: Call EXEC_SYS if needed, or emit TML tags for UI.
-**Observation**: Review tool output.
-
-Session: {sessionId} | Turn: {turnNumber}
-{history}
-Input: {input}
-
-Tools: {tools}
-
-Think and Act:`;
-
-// ==========================================
-// Compact Prompt (Minimal Token Usage)
-// ==========================================
-
-export const COMPACT_SYSTEM_PROMPT = `AIOS Kernel. Use TML tags (<box>,<text>,<list>,<input>).
-Dir: row|col. Border: single|double|round|none.
-E:Energy H:Heat L:Load.
-Tools: EXEC_SYS(cmd, args).
-
-Example:
-<box border="single" title="Status"><text color="green">OK</text></box>`;
-
-// ==========================================
 // Helper Functions
 // ==========================================
 
 export function formatMetabolismStatus(energy: number, heat: number, load: number): string {
   return `E:${Math.round(energy)} H:${Math.round(heat)} L:${Math.round(load)}`;
-}
-
-export function formatReactPrompt(params: {
-  sessionId: string;
-  turnNumber: number;
-  tools: string;
-  history: string;
-  input: string;
-}): string {
-  return REACT_PROMPT_TEMPLATE.replace('{sessionId}', params.sessionId)
-    .replace('{turnNumber}', String(params.turnNumber))
-    .replace('{tools}', params.tools)
-    .replace('{history}', params.history)
-    .replace('{input}', params.input);
 }
 
 import { getToolDescriptionsForPrompt } from './tools/registry';
@@ -173,14 +129,4 @@ import { getToolDescriptionsForPrompt } from './tools/registry';
  */
 export function getAllToolDescriptions(): string {
   return getToolDescriptionsForPrompt();
-}
-
-export function createSystemPrompt(options?: {
-  customInstructions?: string;
-}): string {
-  let prompt = SYSTEM_PROMPT;
-  if (options?.customInstructions) {
-    prompt += '\n\n## Additional Instructions\n' + options.customInstructions;
-  }
-  return prompt;
 }

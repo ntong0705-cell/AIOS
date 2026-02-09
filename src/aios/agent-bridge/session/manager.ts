@@ -10,7 +10,7 @@
 
 import type { ISession, SystemMode } from '../../protocol/core';
 import type { SendResult } from '../types';
-import type { AIOSAgentSDK } from '../sdk/AIOSAgentSDK';
+import type { AIOSAgentSDK } from '../sdk/aios-agent-sdk';
 import type { ContextAudit, NeuralTrace, MetabolicROI } from '../sdk/devtools/types';
 
 // Re-export types for convenience
@@ -109,7 +109,7 @@ export interface PoolStats {
  * - Local caching of session state
  * - Automatic cleanup to prevent memory leaks
  */
-export class SessionManager {
+export class SessionPoolManager {
   private sdk: AIOSAgentSDK;
   private config: Required<SessionManagerConfig>;
   private pool: Map<string, PooledSession> = new Map();
@@ -649,4 +649,4 @@ export class SessionManager {
   }
 }
 
-export default SessionManager;
+export default SessionPoolManager;

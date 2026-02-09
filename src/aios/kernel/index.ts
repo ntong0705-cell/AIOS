@@ -1,23 +1,25 @@
 // Kernel module exports
 
 // Agent
-export { AIOSAgent } from './agent';
-export { createAgent } from './agent';
+export { AIOSAgent, createAgent } from './agent';
 
 // Session
-export { SessionManager } from './session/manager';
-export { createSession, incrementTurn } from './session/factory';
 export {
+  SessionManager,
+  createSession,
+  incrementTurn,
   consumeEnergy,
   increaseHeat,
   isEnergyDepleted,
   forceInterruptMode,
-} from './session/metabolism';
+} from './session';
 
 // Stores
-export { InMemorySessionStore } from './stores/memory';
-export { FileSessionStore } from './stores/file';
-export { DrizzleSessionStore } from './stores/drizzle';
+export {
+  InMemorySessionStore,
+  FileSessionStore,
+  DrizzleSessionStore,
+} from './stores';
 
 // Types
 export type { AgentConfig, AgentInput, AgentOutput, ToolResult } from './types';

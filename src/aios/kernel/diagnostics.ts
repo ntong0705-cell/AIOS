@@ -312,3 +312,17 @@ export function logSystemEvent(
 ): SystemLogEvent {
   return KernelDiagnostics.getInstance().logEvent(type, message, severity, metadata);
 }
+
+// ==========================================
+// TML Diagnostics Wiring
+// ==========================================
+
+import { setTMLDiagnostics } from '../tml/diagnostics-sink';
+
+/**
+ * Wire the kernel diagnostics singleton into TML's diagnostics sink.
+ * Call this once at startup (e.g., from KernelBridge constructor).
+ */
+export function wireTMLDiagnostics(): void {
+  setTMLDiagnostics(KernelDiagnostics.getInstance());
+}

@@ -3,9 +3,9 @@
  * A 30x20 physical terminal buffer for rendering TML content.
  */
 
-import { ANSI_COLORS, ANSI_RESET } from '../bridge/ansi';
+import { ANSI_ESCAPE_CODES, ANSI_RESET } from '../protocol/constants';
 import { getStringWidth, cropString } from '../../lib/char-utils';
-import { getDiagnostics } from '../kernel/diagnostics';
+import { getTMLDiagnostics } from './diagnostics-sink';
 
 /** ANSI style attributes */
 export interface AnsiStyle {
@@ -59,7 +59,7 @@ export class AnsiBuffer {
   write(x: number, y: number, char: string, style?: AnsiStyle): number {
     // Hard clip: ignore anything outside bounds
     if (x < 0 || x >= this.width || y < 0 || y >= this.height) {
-      getDiagnostics().logEvent(
+      getTMLDiagnostics().logEvent(
         'TML_CLIP',
         `Character '${char}' clipped at (${x},${y}) - outside buffer bounds`,
         'WARN',
@@ -81,7 +81,7 @@ export class AnsiBuffer {
 
     // Wide character clip check
     if (charWidth === 2 && x + 1 >= this.width) {
-      getDiagnostics().logEvent(
+      getTMLDiagnostics().logEvent(
         'TML_CLIP',
         `Wide character '${char}' clipped at boundary (${x},${y})`,
         'WARN',
@@ -374,9 +374,9 @@ export class AnsiBuffer {
       // Check if it's already an escape code (starts with \u001b[)
       if (style.color.startsWith('\u001b[')) {
         codes.push(style.color);
-      } else if (ANSI_COLORS[style.color]) {
+      } else if (ANSI_ESCAPE_CODES[style.color]) {
         // Standard named color
-        codes.push(ANSI_COLORS[style.color]);
+        codes.push(ANSI_ESCAPE_CODES[style.color]);
       }
     }
 
@@ -385,9 +385,9 @@ export class AnsiBuffer {
       // Check if it's already an escape code (starts with \u001b[)
       if (style.bgColor.startsWith('\u001b[')) {
         codes.push(style.bgColor);
-      } else if (ANSI_COLORS[style.bgColor]) {
+      } else if (ANSI_ESCAPE_CODES[style.bgColor]) {
         // Standard named color - convert fg to bg by replacing [3 with [4
-        const bgColorCode = ANSI_COLORS[style.bgColor]?.replace('[3', '[4');
+        const bgColorCode = ANSI_ESCAPE_CODES[style.bgColor]?.replace('[3', '[4');
         if (bgColorCode) {
           codes.push(bgColorCode);
         }
@@ -443,7 +443,7 @@ export class AnsiBuffer {
    */
   recordPixelDensity(): void {
     const density = this.calculatePixelDensity();
-    getDiagnostics().recordPixelDensity(density);
+    getTMLDiagnostics().recordPixelDensity(density);
   }
 }
 

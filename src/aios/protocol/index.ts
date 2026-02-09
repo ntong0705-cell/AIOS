@@ -32,6 +32,8 @@ export {
   BORDER_STYLES,
   BORDER_CHARS,
   ANSI_COLORS,
+  ANSI_ESCAPE_CODES,
+  ANSI_RESET,
   PERCEPTION,
   ACTION_TYPES,
   SYSTEM_MODES,
@@ -50,12 +52,75 @@ export type {
   TMLTagName,
   BorderStyle,
   AnsiColor,
-  SystemMode as SystemModeType,
   ActionType,
   RootView,
   RefFormat,
 } from './constants';
 
-export * from './schema';
-export * from './schemas';
-export * from './tml';
+// VDOM Zod schemas (legacy)
+export {
+  BoxPropsSchema,
+  TextPropsSchema,
+  ListPropsSchema,
+  InputPropsSchema,
+  TextNodeSchema,
+  ListNodeSchema,
+  InputNodeSchema,
+  BoxNodeSchema,
+  UIComponentSchema,
+  UIStateSchema,
+  SystemModeSchema,
+  MetabolismSchema,
+  UpdateUIActionSchema,
+  SystemOpActionSchema,
+  NavigateActionSchema,
+  AgentActionSchema,
+} from './vdom-schema';
+
+export type {
+  UIComponent,
+  UIState,
+  AgentAction,
+} from './vdom-schema';
+
+// Direct Channel JSON-RPC schemas
+export {
+  DirectChannelMethodSchema,
+  DirectChannelRequestSchema,
+  DirectChannelResponseSchema,
+} from './direct-channel-schema';
+
+export type {
+  DirectChannelRequest,
+  DirectChannelResponse,
+} from './direct-channel-schema';
+
+// TML types, guards, and constants
+export {
+  isTMLState,
+  isTMLAction,
+  TML_PROMPT_MINIMAL,
+} from './tml';
+
+export type {
+  IVisualHeat,
+  IMetabolicImpact,
+  ITMLState,
+  TMLMessageRole,
+  TMLMessage,
+  TMLPerceptionSnapshot,
+  IRenderTMLAction,
+  IExecSysAction,
+  TMLAgentAction,
+  TMLTag,
+  ITMLBoxAttrs,
+  ITMLStackAttrs,
+  ITMLRefAttrs,
+  ITMLTextAttrs,
+  ITMLListAttrs,
+  ITMLInputAttrs,
+  ITMLParseResult,
+  ITMLNode,
+  ANSIFrameType,
+  ANSIFrame,
+} from './tml';

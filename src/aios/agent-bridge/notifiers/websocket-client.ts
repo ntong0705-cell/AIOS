@@ -49,7 +49,8 @@ export class WebSocketClientNotifier implements INotifier {
             if (typeof process === 'undefined' || process.versions?.node === undefined) {
                 return false;
             }
-            // Check if 'ws' is available
+            // Synchronous feature detection — require() is intentional
+            // since dynamic import() is async and can't be used here.
             require('ws');
             return true;
         } catch {

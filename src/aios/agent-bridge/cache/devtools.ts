@@ -13,7 +13,7 @@
  */
 
 import { LRUCache, LRUCacheStats } from './lru';
-import type { SessionManager } from '../session/manager';
+import type { SessionPoolManager as SessionManager } from '../session/manager';
 import type { ContextAudit, NeuralTrace, MetabolicROI } from '../sdk/devtools/types';
 
 // ==========================================

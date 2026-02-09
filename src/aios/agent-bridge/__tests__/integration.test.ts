@@ -15,7 +15,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import WebSocket from 'ws';
-import { EnhancedCourier } from '../EnhancedCourier';
+import { EnhancedCourier } from '../enhanced-courier';
 import { FileSystemNotifier, WebSocketNotifier, HTTPCallbackNotifier } from '../notifiers';
 import { AIOSAgentSDK } from '../sdk';
 import type { Receipt } from '../../kernel/courier';

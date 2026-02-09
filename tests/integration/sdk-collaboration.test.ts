@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk/AIOSAgentSDK';
+import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk/aios-agent-sdk';
 import { SessionManager } from '@/aios/agent-bridge/session/manager';
 import { DevToolsCache, SMART_TTL } from '@/aios/agent-bridge/cache/devtools';
 import { HealthMonitor } from '@/aios/agent-bridge/health/monitor';

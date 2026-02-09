@@ -5,10 +5,13 @@
  */
 
 export {
-  SessionManager,
+  SessionPoolManager,
   type SessionManagerConfig,
   type SessionMetrics,
   type PoolStats,
 } from './manager';
 
-export { SessionManager as default } from './manager';
+// Backwards-compatible alias
+export { SessionPoolManager as SessionManager } from './manager';
+
+export { SessionPoolManager as default } from './manager';

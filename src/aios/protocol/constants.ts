@@ -177,6 +177,33 @@ export const ANSI_COLORS = {
 /** ANSI color type */
 export type AnsiColor = (typeof ANSI_COLORS)[keyof typeof ANSI_COLORS];
 
+/**
+ * ANSI escape code mapping for terminal colors.
+ * Maps color names to their ANSI escape sequences.
+ */
+export const ANSI_ESCAPE_CODES: Record<string, string> = {
+  black: '\u001b[30m',
+  red: '\u001b[31m',
+  green: '\u001b[32m',
+  yellow: '\u001b[33m',
+  blue: '\u001b[34m',
+  magenta: '\u001b[35m',
+  cyan: '\u001b[36m',
+  white: '\u001b[37m',
+  gray: '\u001b[90m',
+  grey: '\u001b[90m',
+  brightRed: '\u001b[91m',
+  brightGreen: '\u001b[92m',
+  brightYellow: '\u001b[93m',
+  brightBlue: '\u001b[94m',
+  brightMagenta: '\u001b[95m',
+  brightCyan: '\u001b[96m',
+  brightWhite: '\u001b[97m',
+};
+
+/** ANSI reset escape code */
+export const ANSI_RESET = '\u001b[0m';
+
 // ==========================================
 // 4. Perception Loop Constants
 // ==========================================

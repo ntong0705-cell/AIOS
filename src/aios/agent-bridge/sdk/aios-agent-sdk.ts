@@ -114,7 +114,8 @@ export class AIOSAgentSDK {
      */
     private detectWebSocket(): boolean {
         try {
-            // Check if 'ws' is available
+            // Synchronous feature detection in constructor — require() is intentional
+            // since dynamic import() is async and can't be used here.
             require('ws');
             // For now, we assume WebSocket is available if the library is present
             // In a real implementation, you might want to try connecting

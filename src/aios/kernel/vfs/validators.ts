@@ -5,7 +5,7 @@
  */
 
 import type { IVirtualNode, SystemMode } from '../../protocol/core';
-import { UIComponentSchema } from '../../protocol/schema';
+import { UIComponentSchema } from '../../protocol/vdom-schema';
 
 /** Maximum length for focused element ID strings */
 export const MAX_FOCUSED_ID_LENGTH = 256;

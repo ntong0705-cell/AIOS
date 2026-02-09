@@ -47,7 +47,15 @@
       "Bash(npm run lint:*)",
       "Bash(python:*)",
       "Bash(npm --version:*)",
-      "Bash(xargs:*)"
+      "Bash(xargs:*)",
+      "Bash(git mv:*)",
+      "Bash(Select-String:*)",
+      "Bash(while read dir)",
+      "Bash(do if [ -f \"$dir/index.ts\" ])",
+      "Bash(then echo \"✓ BARREL: $dir/index.ts\")",
+      "Bash(fi)",
+      "Bash(done)",
+      "Bash(test:*)"
     ]
   }
 }

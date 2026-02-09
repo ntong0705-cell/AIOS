@@ -1,10 +1,10 @@
-import { AIOSAgentSDK } from '../AIOSAgentSDK';
+import { AIOSAgentSDK } from '../aios-agent-sdk';
 import type { SendResult } from '../../types';
 import { DirectChannelClient, DirectChannelClientConfig } from '../../channel/direct';
 import type { DryRunReport } from '../../../protocol/core';
 import type { RenderResult } from '../../../tml/pipeline';
 import { ContextAudit, NeuralTrace, MetabolicROI, SimulationReport } from './types';
-import { SessionManager, SessionMetrics } from '../../session/manager';
+import { SessionPoolManager as SessionManager, SessionMetrics } from '../../session/manager';
 import { DevToolsCache, SMART_TTL, CacheStats } from '../../cache';
 
 /**

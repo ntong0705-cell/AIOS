@@ -3,8 +3,8 @@
  * Implements Color and Effect tag renderers for ANSI styling.
  */
 
-import { TMLNode, RenderContext, registerTagRenderer } from './tags';
-import { BaseRenderer } from './base-renderer';
+import { type TMLTag, TMLNode, RenderContext, registerTagRenderer, getTagRenderer, calculateTagHeight } from './tags';
+import { BaseRenderer, type TagRenderer } from './base-renderer';
 import { AnsiBuffer, AnsiStyle } from './ansi-buffer';
 import { parseColor, parseBgColor } from './color-utils';
 
@@ -50,13 +50,11 @@ export class ColorRenderer extends BaseRenderer {
   }
 
   // Override to use imported functions from tags module
-  protected override getTagRenderer(name: string): import('./tags').TagRenderer | undefined {
-    const { getTagRenderer } = require('./tags');
+  protected override getTagRenderer(name: string): TagRenderer | undefined {
     return getTagRenderer(name);
   }
 
-  protected override calculateTagHeight(tag: import('./tags').TMLTag, availableHeight: number): number {
-    const { calculateTagHeight } = require('./tags');
+  protected override calculateTagHeight(tag: TMLTag, availableHeight: number): number {
     return calculateTagHeight(tag, availableHeight);
   }
 }
@@ -100,13 +98,11 @@ export class EffectRenderer extends BaseRenderer {
   }
 
   // Override to use imported functions from tags module
-  protected override getTagRenderer(name: string): import('./tags').TagRenderer | undefined {
-    const { getTagRenderer } = require('./tags');
+  protected override getTagRenderer(name: string): TagRenderer | undefined {
     return getTagRenderer(name);
   }
 
-  protected override calculateTagHeight(tag: import('./tags').TMLTag, availableHeight: number): number {
-    const { calculateTagHeight } = require('./tags');
+  protected override calculateTagHeight(tag: TMLTag, availableHeight: number): number {
     return calculateTagHeight(tag, availableHeight);
   }
 }

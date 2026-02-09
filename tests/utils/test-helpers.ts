@@ -9,10 +9,10 @@
  */
 
 import { DirectChannelServer, DirectChannelClient } from '@/aios/agent-bridge/channel/direct';
-import { SessionManager } from '@/aios/agent-bridge/session/manager';
+import { SessionPoolManager as SessionManager } from '@/aios/agent-bridge/session/manager';
 import { DevToolsCache } from '@/aios/agent-bridge/cache/devtools';
 import { HealthMonitor } from '@/aios/agent-bridge/health/monitor';
-import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk/AIOSAgentSDK';
+import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk/aios-agent-sdk';
 import type { ISession, SystemMode, StructuredReceipt } from '@/aios/protocol/core';
 import type { ContextAudit, NeuralTrace, MetabolicROI } from '@/aios/agent-bridge/sdk/devtools/types';
 import * as fs from 'fs';

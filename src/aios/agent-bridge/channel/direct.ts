@@ -15,18 +15,18 @@
 
 import { WebSocketServer, WebSocket } from 'ws';
 import type { IncomingMessage } from 'http';
-import { produce } from 'immer';
 import { z } from 'zod';
-import { simulateTML, renderTML, type RenderResult } from '../../tml/pipeline';
+import type { RenderResult } from '../../tml/pipeline';
 import { getVFSDispatcher } from '../../kernel/vfs/dispatcher';
 import type { ISession } from '../../protocol/core';
 import type { DryRunReport } from '../../protocol/core';
+import { handleVFSRead, handleVFSWrite, handleVFSExec, handleSimulate, handleRender } from './handlers';
 import {
   DirectChannelRequestSchema,
   type DirectChannelRequest,
   type DirectChannelResponse,
   DirectChannelMethodSchema
-} from '../../protocol/schemas';
+} from '../../protocol/direct-channel-schema';
 import { createLogger } from '../../../lib/logger';
 
 const logger = createLogger('direct-channel');
@@ -349,19 +349,19 @@ export class DirectChannelServer {
         try {
             switch (method) {
                 case 'vfs.read':
-                    result = await this.handleVFSRead(params, session);
+                    result = await handleVFSRead(params, session);
                     break;
                 case 'vfs.write':
-                    result = await this.handleVFSWrite(params, session);
+                    result = await handleVFSWrite(params, session);
                     break;
                 case 'vfs.exec':
-                    result = await this.handleVFSExec(params, session);
+                    result = await handleVFSExec(params, session);
                     break;
                 case 'simulate':
-                    result = this.handleSimulate(params);
+                    result = handleSimulate(params);
                     break;
                 case 'render':
-                    result = this.handleRender(params);
+                    result = handleRender(params);
                     break;
                 case 'metrics.all':
                     result = this.handleMetricsAll();
@@ -430,114 +430,6 @@ export class DirectChannelServer {
     // Method Handlers
     // ==========================================
 
-    private validateVFSPath(path: string): void {
-        if (!path.startsWith('/')) {
-            throw new Error('VFS path must be absolute (start with /)');
-        }
-        if (path.includes('..')) {
-            throw new Error('VFS path cannot contain parent directory references');
-        }
-    }
-
-    private async handleVFSRead(
-        params: Record<string, unknown>,
-        sessionContext: Partial<ISession>
-    ): Promise<unknown> {
-        const path = params.path as string;
-        if (!path) {
-            throw new Error('Missing required parameter: path');
-        }
-
-        this.validateVFSPath(path);
-
-        const dispatcher = getVFSDispatcher();
-        const session = this.createSession(sessionContext);
-
-        const response = await dispatcher.read(path, session);
-
-        if (!response.success) {
-            throw new Error(response.error || 'VFS read failed');
-        }
-
-        return response.data;
-    }
-
-    private async handleVFSWrite(
-        params: Record<string, unknown>,
-        sessionContext: Partial<ISession>
-    ): Promise<unknown> {
-        const path = params.path as string;
-        const data = params.data;
-
-        if (!path) {
-            throw new Error('Missing required parameter: path');
-        }
-
-        this.validateVFSPath(path);
-
-        const dispatcher = getVFSDispatcher();
-        const session = this.createSession(sessionContext);
-
-        const response = await dispatcher.write(path, data, session);
-
-        if (!response.success) {
-            throw new Error(response.error || 'VFS write failed');
-        }
-
-        return response.data;
-    }
-
-    private async handleVFSExec(
-        params: Record<string, unknown>,
-        sessionContext: Partial<ISession>
-    ): Promise<unknown> {
-        const path = params.path as string;
-        const cmd = params.cmd as string;
-        const args = params.args as unknown[] | undefined;
-
-        if (!path) {
-            throw new Error('Missing required parameter: path');
-        }
-
-        this.validateVFSPath(path);
-
-        const dispatcher = getVFSDispatcher();
-        const session = this.createSession(sessionContext);
-
-        const response = await dispatcher.exec(path, cmd, args, session);
-
-        if (!response.success) {
-            throw new Error(response.error || 'VFS exec failed');
-        }
-
-        return response.data;
-    }
-
-    private handleSimulate(params: Record<string, unknown>): DryRunReport {
-        const tml = params.tml as string;
-        const width = params.width as number | undefined;
-        const height = params.height as number | undefined;
-
-        if (!tml) {
-            throw new Error('Missing required parameter: tml');
-        }
-
-        return simulateTML(tml, { width, height });
-    }
-
-    private handleRender(params: Record<string, unknown>): RenderResult {
-        const tml = params.tml as string;
-        const width = params.width as number | undefined;
-        const height = params.height as number | undefined;
-        const dryRun = params.dryRun as boolean | undefined;
-
-        if (!tml) {
-            throw new Error('Missing required parameter: tml');
-        }
-
-        return renderTML(tml, { width, height, dryRun });
-    }
-
     private handleMetricsAll(): Record<string, unknown> {
         const dispatcher = getVFSDispatcher();
         const stats = this.getStats();
@@ -554,30 +446,6 @@ export class DirectChannelServer {
     // ==========================================
     // Helpers
     // ==========================================
-
-    private createSession(context: Partial<ISession>): ISession {
-        return {
-            id: context.id || `direct_${Date.now()}`,
-            turnCount: context.turnCount || 0,
-            mode: context.mode || { type: 'BOOT' },
-            context: context.context || {},
-            history: context.history || [],
-            metabolism: {
-                energy: context.metabolism?.energy ?? 100,
-                heat: context.metabolism?.heat ?? 0,
-                load: context.metabolism?.load ?? 0,
-            },
-            ui: context.ui || {
-                root: {
-                    type: 'box',
-                    props: { title: 'Direct Session' },
-                    children: []
-                },
-                focusedId: undefined,
-                lastUpdated: Date.now()
-            },
-        };
-    }
 
     private sendSafe(ws: WebSocket, message: unknown): void {
         try {
@@ -695,8 +563,7 @@ export class DirectChannelClient {
     private doConnect(): Promise<void> {
         return new Promise((resolve, reject) => {
             try {
-                const WebSocketImpl = require('ws');
-                this.ws = new WebSocketImpl(this.config.url);
+                this.ws = new WebSocket(this.config.url);
 
                 const timeout = setTimeout(() => {
                     reject(new Error('Connection timeout'));

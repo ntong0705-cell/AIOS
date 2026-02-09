@@ -7,7 +7,7 @@
 
 import type { ISession } from '../../protocol/core';
 import { updateMetabolism } from './metabolism';
-import type { StyleUsage } from '../../tml/style-tracker';
+import type { StyleUsage } from '../../protocol/tml';
 
 // ==========================================
 // Configuration

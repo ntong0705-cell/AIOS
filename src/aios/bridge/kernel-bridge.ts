@@ -21,11 +21,12 @@ import type { ISession, IUIState } from '../protocol/core';
 import type { ToolResult } from '../kernel/types';
 import { cache } from 'react';
 import { AIOSAgent, createAgent } from '../kernel/agent';
+import { wireTMLDiagnostics } from '../kernel/diagnostics';
 import { SessionManager } from '../kernel/session/manager';
 import { InMemorySessionStore } from '../kernel/stores/memory';
 import type { LLMTokenEvent } from '../kernel/streaming/types';
 import { isThinkingEvent, isToolCallEvent, isToolResultEvent, isFinalEvent, isErrorEvent } from '../kernel/streaming/guards';
-import { ServerRenderer, createServerRenderer, createMiniServerRenderer } from './ServerRenderer';
+import { ServerRenderer, createServerRenderer, createMiniServerRenderer } from './server-renderer';
 import type { KernelBridgeConfig, ProcessInputOptions, ProcessInputResult, ProcessInputStreamResult } from './types';
 import {
   buildThinkingFrame,
@@ -33,6 +34,7 @@ import {
   buildToolResultFrame,
   buildErrorFrame,
 } from './frames';
+import { registerTMLDebugCommands } from '../kernel/vfs/debug-commands';
 
 /**
  * Main bridge class connecting Kernel output to Renderer.
@@ -49,6 +51,12 @@ export class KernelBridge {
    */
   constructor(config: KernelBridgeConfig = {}) {
     this.config = config;
+
+    // Wire kernel diagnostics into TML layer
+    wireTMLDiagnostics();
+
+    // Wire TML debug commands into VFS
+    registerTMLDebugCommands();
 
     // Initialize agent
     this.agent = createAgent(config.agent);

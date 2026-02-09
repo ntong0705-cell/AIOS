@@ -9,7 +9,7 @@
 import type { AnsiBuffer, AnsiStyle } from './ansi-buffer';
 import type { TMLNode, RenderContext, TMLTag, RenderBuffer } from './tags';
 import { cropString } from '../../lib/char-utils';
-import { getDiagnostics } from '../kernel/diagnostics';
+import { getTMLDiagnostics } from './diagnostics-sink';
 
 /**
  * Tag renderer interface - implemented by all renderers
@@ -209,7 +209,7 @@ export abstract class BaseRenderer implements TagRenderer {
     const id = context?.id ? `'${context.id}' ` : '';
     const message = `${component} ${id}${dimension} overflow: ${requested}/${available}`;
 
-    getDiagnostics().logEvent(
+    getTMLDiagnostics().logEvent(
       'TML_CLIP',
       message,
       'WARN',

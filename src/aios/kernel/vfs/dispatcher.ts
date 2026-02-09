@@ -8,6 +8,7 @@
 import type { ISession, SystemMode } from '../../protocol/core';
 import type { VFSNode, VFSOperation, VFSRequest, VFSResponse, VFSHandler } from './types';
 import { getDiagnostics } from '../diagnostics';
+import { getContextScanner } from '../context-audit';
 
 // Re-export VFSOperation for consumers of this module
 export type { VFSOperation } from './types';
@@ -112,7 +113,7 @@ const createReadWriteHandler = <T>(
 // Command Registry for Exec Handlers
 // ==========================================
 
-type ExecCommand = (args: unknown[], session: ISession) => ReturnType<VFSHandler>;
+export type ExecCommand = (args: unknown[], session: ISession) => ReturnType<VFSHandler>;
 
 const VALID_MODES = ['BOOT', 'ROOT', 'APP', 'INTERRUPT'] as const;
 
@@ -132,15 +133,15 @@ const MODE_COMMANDS: Record<string, ExecCommand> = {
 };
 
 /** Command registry for /sys/debug exec operations */
-const DEBUG_COMMANDS: Record<string, ExecCommand> = {
-  dry_run: (args) => {
-    if (!args?.length) {
-      return error('dry_run requires a TML string argument');
-    }
-    const { simulateTML } = require('../../tml/pipeline');
-    return success(simulateTML(args[0] as string));
-  },
-};
+const DEBUG_COMMANDS: Record<string, ExecCommand> = {};
+
+/**
+ * Register a debug command for the /sys/debug VFS path.
+ * Used to decouple optional dependencies (e.g., TML simulator).
+ */
+export function registerDebugCommand(name: string, handler: ExecCommand): void {
+  DEBUG_COMMANDS[name] = handler;
+}
 
 /** Creates an exec-capable handler with command registry */
 const createExecHandler = (
@@ -180,11 +181,10 @@ const createExecHandler = (
 // ==========================================
 
 const getNeuralTraceData = () => {
-  const { getDiagnostics } = require('../diagnostics');
   const events = getDiagnostics()
     .getRecentEvents(20)
-    .filter((e: { metadata?: { traceId?: string } }) => e.metadata?.traceId)
-    .map((e: { metadata: { traceId: string; causality?: string; impact?: string }; type: string; timestamp: number }) => ({
+    .filter((e) => e.metadata?.traceId)
+    .map((e) => ({
       traceId: e.metadata!.traceId,
       type: e.type,
       causality: e.metadata!.causality,
@@ -195,12 +195,10 @@ const getNeuralTraceData = () => {
 };
 
 const getContextAuditData = () => {
-  const { getContextScanner } = require('../context-audit');
   return getContextScanner().getAuditJSON();
 };
 
 const getMetabolicROIData = (session: ISession) => {
-  const { getDiagnostics } = require('../diagnostics');
   const telemetry = getDiagnostics().getTelemetry();
   const energy = session.metabolism?.energy ?? 100;
   const pixels = telemetry.pixelDensityHistory.length > 0

@@ -30,3 +30,6 @@ export { renderTML, renderTMLWithDimensions, renderTMLQuick, type RenderResult }
 
 // Re-export border utilities from protocol (single source of truth)
 export { BORDER_CHARS, type BorderStyle } from '../protocol';
+
+// Diagnostics sink (for kernel wiring)
+export { getTMLDiagnostics, setTMLDiagnostics, type DiagnosticsSink } from './diagnostics-sink';

@@ -9,6 +9,7 @@
 import type { TMLMessage, IMetabolicImpact } from '../protocol/tml';
 import type { ISession } from '../protocol/core';
 import { getDiagnostics } from './diagnostics';
+import { getContextScanner } from './context-audit';
 
 // ==========================================
 // Types
@@ -26,7 +27,7 @@ export interface LLMMessage {
 // Snapshot Injection
 // ==========================================
 
-import type { RefRegistry } from '../tml/ref-registry';
+import type { RefRegistry } from '../protocol/tml';
 
 /**
  * Injects a terminal snapshot into the message list for the perception loop.
@@ -95,7 +96,6 @@ export function injectSnapshot(
       snapshotContent += '[/DEBUG_CONSOLE]';
     }
 
-    const { getContextScanner } = require('./context-audit');
     const scanner = getContextScanner();
     const metrics = scanner.getCurrentMetrics();
     if (metrics) {

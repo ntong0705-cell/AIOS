@@ -3,8 +3,6 @@
  * Color conversion tools for ANSI color support.
  */
 
-import { ANSI_COLORS } from '../bridge/ansi';
-
 /** Built-in color name to ANSI code mapping */
 export const NAMED_COLORS: Record<string, string> = {
   black: '\u001b[30m',

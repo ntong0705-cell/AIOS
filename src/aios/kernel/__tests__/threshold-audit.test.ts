@@ -8,9 +8,9 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { KernelDiagnostics, logSystemEvent, getDiagnostics } from './diagnostics';
-import { ContextScanner, getContextScanner, DEFAULT_MAX_CONTEXT_TOKENS } from './context-audit';
-import { StreamingTMLParser } from '../tml/parser';
+import { KernelDiagnostics, logSystemEvent, getDiagnostics } from '../diagnostics';
+import { ContextScanner, getContextScanner, DEFAULT_MAX_CONTEXT_TOKENS } from '../context-audit';
+import { StreamingTMLParser } from '../../tml/parser';
 
 // ==========================================
 // Test 1: Ghosting Test (Critical)

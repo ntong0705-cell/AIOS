@@ -8,7 +8,7 @@ import { TMLNode, TMLTag, renderNodeTree, getTagRenderer, registerTagRenderer } 
 import { RefRegistry } from './ref-registry';
 import { StyleTracker, StyleUsage } from './style-tracker';
 import { ColorRenderer, EffectRenderer } from './style-renderers';
-import { getDiagnostics } from '../kernel/diagnostics';
+import { getTMLDiagnostics } from './diagnostics-sink';
 
 // Register Color and Effect renderers at module load time
 // This avoids circular dependencies while ensuring renderers are available
@@ -103,7 +103,9 @@ export class StreamingTMLParser {
     }
   }
 
-  // ==================== State Handlers ====================
+  // ==========================================
+  // State Handlers
+  // ==========================================
 
   private handleText(char: string): boolean {
     if (char !== '<') {
@@ -310,7 +312,9 @@ export class StreamingTMLParser {
     return true;
   }
 
-  // ==================== Helper Methods ====================
+  // ==========================================
+  // Helper Methods
+  // ==========================================
 
   private handleQuotedValue(char: string): boolean {
     if (char === this.attrQuote) {
@@ -366,7 +370,7 @@ export class StreamingTMLParser {
   private flushTextBuffer(): void {
     if (!this.textBuffer) return;
 
-    getDiagnostics().addAsciiCount(this.textBuffer.length);
+    getTMLDiagnostics().addAsciiCount(this.textBuffer.length);
     this.addTextNode(this.textBuffer);
     this.textBuffer = '';
   }
@@ -388,7 +392,7 @@ export class StreamingTMLParser {
   }
 
   private logParseError(message: string, context: Record<string, unknown>): void {
-    getDiagnostics().logEvent('TML_PARSE_ERR', message, 'WARN', context);
+    getTMLDiagnostics().logEvent('TML_PARSE_ERR', message, 'WARN', context);
   }
 
   private resetTagState(): void {
@@ -398,7 +402,9 @@ export class StreamingTMLParser {
     this.tagNameBuffer = '';
   }
 
-  // ==================== Tag Lifecycle ====================
+  // ==========================================
+  // Tag Lifecycle
+  // ==========================================
 
   private finishOpeningTag(): void {
     if (!this.currentTag?.name) {
@@ -406,7 +412,7 @@ export class StreamingTMLParser {
       return;
     }
 
-    getDiagnostics().incrementTagCount();
+    getTMLDiagnostics().incrementTagCount();
 
     const tag: TMLTag = {
       name: this.currentTag.name as TMLTag['name'],
@@ -453,7 +459,9 @@ export class StreamingTMLParser {
     return -1;
   }
 
-  // ==================== Node Management ====================
+  // ==========================================
+  // Node Management
+  // ==========================================
 
   private addTextNode(content: string): void {
     const node: TMLNode = { type: 'text', content };
@@ -475,7 +483,9 @@ export class StreamingTMLParser {
     }
   }
 
-  // ==================== Rendering ====================
+  // ==========================================
+  // Rendering
+  // ==========================================
 
   private render(): void {
     this.buffer.clear();
@@ -508,7 +518,9 @@ export class StreamingTMLParser {
     }
   }
 
-  // ==================== Public API ====================
+  // ==========================================
+  // Public API
+  // ==========================================
 
   /**
    * Get the ANSI buffer.
@@ -629,7 +641,7 @@ export class StreamingTMLParser {
   }
 
   private logUnclosedComment(): void {
-    getDiagnostics().logEvent(
+    getTMLDiagnostics().logEvent(
       'TML_FLUSH',
       'Unclosed comment auto-closed during flush',
       'INFO',

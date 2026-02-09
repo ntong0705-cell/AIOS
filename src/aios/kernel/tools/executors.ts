@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import type { ISession, IAgentAction, IVirtualNode } from '../../protocol/core';
 import type { ToolResult } from '../types';
-import { UIComponentSchema } from '../../protocol/schema';
+import { UIComponentSchema } from '../../protocol/vdom-schema';
 import { getVFSDispatcher, type VFSOperation } from '../vfs/dispatcher';
 import { UpdateUIParamsSchema, SysOpParamsSchema } from './schemas';
 

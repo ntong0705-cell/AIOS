@@ -214,3 +214,13 @@ Constraints:
 - Terminal is exactly 30 columns x 20 rows
 - Be concise - every character counts
 - Avoid clipping by keeping content within bounds`;
+
+// ==========================================
+// Cross-layer Type Re-exports
+// ==========================================
+// These types originate in the TML layer but are consumed by kernel.
+// Re-exporting through protocol keeps the dependency direction clean:
+// protocol → tml → kernel (kernel imports from protocol, not tml directly)
+
+export type { RefRegistry } from '../tml/ref-registry';
+export type { StyleUsage } from '../tml/style-tracker';

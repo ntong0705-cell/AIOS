@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { Command } from 'commander';
-import { AIOSAgentSDK } from './AIOSAgentSDK';
+import { AIOSAgentSDK } from './aios-agent-sdk';
 import type { Receipt } from '../../kernel/courier';
 
 interface CLIOptions {

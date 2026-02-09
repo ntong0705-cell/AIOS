@@ -201,7 +201,9 @@ export class Courier {
         try {
             fs.renameSync(inboxPath, failPath);
             console.error(`[Courier] Archived corrupt mail: ${fileName}`);
-        } catch (e) {}
+        } catch (e) {
+            console.error(`[Courier] Failed to archive corrupt mail ${fileName}:`, e);
+        }
     }
 
     protected async processSingleMail(fileName: string) {
@@ -287,7 +289,7 @@ export class Courier {
 
                     if (result.success) {
                         // New format: Return structured data directly
-                        const { renderTML } = require('../tml/pipeline');
+                        const { renderTML } = await import('../tml/pipeline');
                         const jsonResult = JSON.stringify(result.data, null, 2);
                         // Keep content for backward compatibility, but also set data
                         content = `<Box border="single" title="SYS_RESULT">\n\`\`\`json\n${jsonResult}\n\`\`\`\n</Box>`;
@@ -323,7 +325,7 @@ export class Courier {
                         return; // Skip the default receipt creation below
                     } else {
                         content = `<Box border="single" color="red" title="SYS_ERROR">\n${result.error}\n</Box>`;
-                        const { renderTML } = require('../tml/pipeline');
+                        const { renderTML } = await import('../tml/pipeline');
                         snapshot = renderTML(content).snapshot;
                     }
                     break;

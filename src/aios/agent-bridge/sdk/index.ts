@@ -21,13 +21,13 @@
  * ```
  */
 
-export { AIOSAgentSDK } from './AIOSAgentSDK';
-export type { SDKConfig } from './AIOSAgentSDK';
+export { AIOSAgentSDK } from './aios-agent-sdk';
+export type { SDKConfig } from './aios-agent-sdk';
 
 // Export DevTools SDK
 export { AIOSDevTools, SessionInspector } from './devtools';
 export type { DevToolsDirectConfig } from './devtools';
-export * from './devtools/types';
+export type { ContextAudit, NeuralTrace, MetabolicROI, SimulationReport } from './devtools/types';
 
 // Export Direct Channel
 export {
@@ -43,7 +43,7 @@ export type {
     DirectChannelStats,
 } from '../channel/direct';
 // Note: DirectChannelRequest and DirectChannelResponse are imported from protocol/schemas
-export type { DirectChannelRequest, DirectChannelResponse } from '../../protocol/schemas';
+export type { DirectChannelRequest, DirectChannelResponse } from '../../protocol/direct-channel-schema';
 export { DirectChannelErrorCode } from '../channel/direct';
 
 // Re-export error types
