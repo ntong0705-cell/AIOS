@@ -1,0 +1,73 @@
+{
+  "id": "sess_59eb37cb",
+  "mode": {
+    "type": "BOOT"
+  },
+  "metabolism": {
+    "energy": 100,
+    "heat": 0,
+    "load": 0
+  },
+  "ui": {
+    "root": {
+      "type": "box",
+      "id": "tml-root",
+      "props": {
+        "borderStyle": "single",
+        "flexDirection": "column"
+      },
+      "children": [
+        {
+          "type": "text",
+          "id": "tml-content",
+          "props": {
+            "content": "<Box border=\"double\" title=\"System Monitor\" width=30 height=20>\n  <Stack dir=\"col\" gap=1>\n    <!-- CPU Section -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"cyan\" bold>CPU</Text>\n      <Text color=\"green\">[████████░░] 78%</Text>\n    </Stack>\n    \n    <!-- Memory Section -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"cyan\" bold>MEM</Text>\n      <Text color=\"yellow\">[████████████░░] 62%</Text>\n    </Stack>\n    <!-- Memory Bar Visual -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"gray\">└─</Text>\n      <Text color=\"yellow\">[████████████░░░░░░░░░░░░░] 62%</Text>\n    </Stack>\n    <Stack dir=\"row\" gap=2>\n      <Text color=\"gray\">   0%</Text>\n      <Text color=\"gray\">25%</Text>\n      <Text color=\"gray\">50%</Text>\n      <Text color=\"gray\">75%</Text>\n      <Text color=\"gray\">100%</Text>\n    </Stack>\n    <Stack dir=\"row\" gap=2>\n      <Text color=\"cyan\">Used:</Text>\n      <Text color=\"yellow\">4.8GB / 8.0GB</Text>\n    </Stack>\n    \n    <!-- Disk Section -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"cyan\" bold>DSK</Text>\n      <Text color=\"green\">[████░░░░░░] 45%</Text>\n    </Stack>\n    \n    <!-- Network Section -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"cyan\" bold>NET</Text>\n      <Text color=\"green\">↑ 12MB ↓ 8MB</Text>\n    </Stack>\n    \n    <Text>────────────────────────────</Text>\n    \n    <!-- Processes -->\n    <Text bold color=\"white\">Top Processes</Text>\n    <Text color=\"gray\" wrap=\"truncate\">chrome  245MB 12%</Text>\n    <Text color=\"gray\" wrap=\"truncate\">code     180MB  8%</Text>\n    <Text color=\"gray\" wrap=\"truncate\">node     145MB  6%</Text>\n    <Text color=\"gray\" wrap=\"truncate\">terminal  42MB  2%</Text>\n    \n    <Text>────────────────────────────</Text>\n    \n    <!-- System Info -->\n    <Stack dir=\"row\" gap=2>\n      <Text color=\"cyan\">Uptime:</Text>\n      <Text color=\"white\">2d 14h 32m</Text>\n    </Stack>\n    <Stack dir=\"row\" gap=2>\n      <Text color=\"cyan\">Load:</Text>\n      <Text color=\"yellow\">1.2  0.8  0.5</Text>\n    </Stack>\n    \n    <!-- Heat Warning -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"red\">⚠</Text>\n      <Text color=\"yellow\" bold>CPU High</Text>\n    </Stack>\n  </Stack>\n</Box>"
+          }
+        }
+      ]
+    },
+    "focusedId": "tml-root",
+    "theme": "dark",
+    "lastUpdated": 1770615800728
+  },
+  "history": [
+    {
+      "role": "user",
+      "content": "Create a system monitor dashboard",
+      "timestamp": 1770615773322
+    },
+    {
+      "role": "assistant",
+      "content": "\n\n```json\n{\n  \"type\": \"RENDER_TML\",\n  \"payload\": {\n    \"tml\": \"<Box border=\\\"double\\\" title=\\\"System Monitor\\\" width=30 height=20>\\n  <Stack dir=\\\"col\\\" gap=1>\\n    <!-- CPU Section -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"cyan\\\" bold>CPU</Text>\\n      <Text color=\\\"green\\\">[████████░░] 78%</Text>\\n    </Stack>\\n    \\n    <!-- Memory Section -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"cyan\\\" bold>MEM</Text>\\n      <Text color=\\\"yellow\\\">[██████░░░░] 62%</Text>\\n    </Stack>\\n    \\n    <!-- Disk Section -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"cyan\\\" bold>DSK</Text>\\n      <Text color=\\\"green\\\">[████░░░░░░] 45%</Text>\\n    </Stack>\\n    \\n    <!-- Network Section -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"cyan\\\" bold>NET</Text>\\n      <Text color=\\\"green\\\">↑ 12MB ↓ 8MB</Text>\\n    </Stack>\\n    \\n    <Text>────────────────────────────</Text>\\n    \\n    <!-- Processes -->\\n    <Text bold color=\\\"white\\\">Top Processes</Text>\\n    <Text color=\\\"gray\\\" wrap=\\\"truncate\\\">chrome  245MB 12%</Text>\\n    <Text color=\\\"gray\\\" wrap=\\\"truncate\\\">code     180MB  8%</Text>\\n    <Text color=\\\"gray\\\" wrap=\\\"truncate\\\">node     145MB  6%</Text>\\n    <Text color=\\\"gray\\\" wrap=\\\"truncate\\\">terminal  42MB  2%</Text>\\n    \\n    <Text>────────────────────────────</Text>\\n    \\n    <!-- System Info -->\\n    <Stack dir=\\\"row\\\" gap=2>\\n      <Text color=\\\"cyan\\\">Uptime:</Text>\\n      <Text color=\\\"white\\\">2d 14h 32m</Text>\\n    </Stack>\\n    <Stack dir=\\\"row\\\" gap=2>\\n      <Text color=\\\"cyan\\\">Load:</Text>\\n      <Text color=\\\"yellow\\\">1.2  0.8  0.5</Text>\\n    </Stack>\\n    \\n    <!-- Heat Warning -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"red\\\">⚠</Text>\\n      <Text color=\\\"yellow\\\" bold>CPU High</Text>\\n    </Stack>\\n  </Stack>\\n</Box>\"\n  }\n}\n```",
+      "timestamp": 1770615780625
+    },
+    {
+      "role": "user",
+      "content": "Add memory usage bar to the dashboard",
+      "timestamp": 1770615791670
+    },
+    {
+      "role": "assistant",
+      "content": "\n\n```json\n{\n  \"type\": \"RENDER_TML\",\n  \"payload\": {\n    \"tml\": \"<Box border=\\\"double\\\" title=\\\"System Monitor\\\" width=30 height=20>\\n  <Stack dir=\\\"col\\\" gap=1>\\n    <!-- CPU Section -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"cyan\\\" bold>CPU</Text>\\n      <Text color=\\\"green\\\">[████████░░] 78%</Text>\\n    </Stack>\\n    \\n    <!-- Memory Section -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"cyan\\\" bold>MEM</Text>\\n      <Text color=\\\"yellow\\\">[████████████░░] 62%</Text>\\n    </Stack>\\n    <!-- Memory Bar Visual -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"gray\\\">└─</Text>\\n      <Text color=\\\"yellow\\\">[████████████░░░░░░░░░░░░░] 62%</Text>\\n    </Stack>\\n    <Stack dir=\\\"row\\\" gap=2>\\n      <Text color=\\\"gray\\\">   0%</Text>\\n      <Text color=\\\"gray\\\">25%</Text>\\n      <Text color=\\\"gray\\\">50%</Text>\\n      <Text color=\\\"gray\\\">75%</Text>\\n      <Text color=\\\"gray\\\">100%</Text>\\n    </Stack>\\n    <Stack dir=\\\"row\\\" gap=2>\\n      <Text color=\\\"cyan\\\">Used:</Text>\\n      <Text color=\\\"yellow\\\">4.8GB / 8.0GB</Text>\\n    </Stack>\\n    \\n    <!-- Disk Section -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"cyan\\\" bold>DSK</Text>\\n      <Text color=\\\"green\\\">[████░░░░░░] 45%</Text>\\n    </Stack>\\n    \\n    <!-- Network Section -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"cyan\\\" bold>NET</Text>\\n      <Text color=\\\"green\\\">↑ 12MB ↓ 8MB</Text>\\n    </Stack>\\n    \\n    <Text>────────────────────────────</Text>\\n    \\n    <!-- Processes -->\\n    <Text bold color=\\\"white\\\">Top Processes</Text>\\n    <Text color=\\\"gray\\\" wrap=\\\"truncate\\\">chrome  245MB 12%</Text>\\n    <Text color=\\\"gray\\\" wrap=\\\"truncate\\\">code     180MB  8%</Text>\\n    <Text color=\\\"gray\\\" wrap=\\\"truncate\\\">node     145MB  6%</Text>\\n    <Text color=\\\"gray\\\" wrap=\\\"truncate\\\">terminal  42MB  2%</Text>\\n    \\n    <Text>────────────────────────────</Text>\\n    \\n    <!-- System Info -->\\n    <Stack dir=\\\"row\\\" gap=2>\\n      <Text color=\\\"cyan\\\">Uptime:</Text>\\n      <Text color=\\\"white\\\">2d 14h 32m</Text>\\n    </Stack>\\n    <Stack dir=\\\"row\\\" gap=2>\\n      <Text color=\\\"cyan\\\">Load:</Text>\\n      <Text color=\\\"yellow\\\">1.2  0.8  0.5</Text>\\n    </Stack>\\n    \\n    <!-- Heat Warning -->\\n    <Stack dir=\\\"row\\\" gap=1>\\n      <Text color=\\\"red\\\">⚠</Text>\\n      <Text color=\\\"yellow\\\" bold>CPU High</Text>\\n    </Stack>\\n  </Stack>\\n</Box>\"\n  }\n}\n```",
+      "timestamp": 1770615800728
+    }
+  ],
+  "context": {
+    "debug": true,
+    "lastActivity": 1770615800728
+  },
+  "turnCount": 2,
+  "tml": {
+    "type": "tml",
+    "content": "<Box border=\"double\" title=\"System Monitor\" width=30 height=20>\n  <Stack dir=\"col\" gap=1>\n    <!-- CPU Section -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"cyan\" bold>CPU</Text>\n      <Text color=\"green\">[████████░░] 78%</Text>\n    </Stack>\n    \n    <!-- Memory Section -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"cyan\" bold>MEM</Text>\n      <Text color=\"yellow\">[████████████░░] 62%</Text>\n    </Stack>\n    <!-- Memory Bar Visual -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"gray\">└─</Text>\n      <Text color=\"yellow\">[████████████░░░░░░░░░░░░░] 62%</Text>\n    </Stack>\n    <Stack dir=\"row\" gap=2>\n      <Text color=\"gray\">   0%</Text>\n      <Text color=\"gray\">25%</Text>\n      <Text color=\"gray\">50%</Text>\n      <Text color=\"gray\">75%</Text>\n      <Text color=\"gray\">100%</Text>\n    </Stack>\n    <Stack dir=\"row\" gap=2>\n      <Text color=\"cyan\">Used:</Text>\n      <Text color=\"yellow\">4.8GB / 8.0GB</Text>\n    </Stack>\n    \n    <!-- Disk Section -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"cyan\" bold>DSK</Text>\n      <Text color=\"green\">[████░░░░░░] 45%</Text>\n    </Stack>\n    \n    <!-- Network Section -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"cyan\" bold>NET</Text>\n      <Text color=\"green\">↑ 12MB ↓ 8MB</Text>\n    </Stack>\n    \n    <Text>────────────────────────────</Text>\n    \n    <!-- Processes -->\n    <Text bold color=\"white\">Top Processes</Text>\n    <Text color=\"gray\" wrap=\"truncate\">chrome  245MB 12%</Text>\n    <Text color=\"gray\" wrap=\"truncate\">code     180MB  8%</Text>\n    <Text color=\"gray\" wrap=\"truncate\">node     145MB  6%</Text>\n    <Text color=\"gray\" wrap=\"truncate\">terminal  42MB  2%</Text>\n    \n    <Text>────────────────────────────</Text>\n    \n    <!-- System Info -->\n    <Stack dir=\"row\" gap=2>\n      <Text color=\"cyan\">Uptime:</Text>\n      <Text color=\"white\">2d 14h 32m</Text>\n    </Stack>\n    <Stack dir=\"row\" gap=2>\n      <Text color=\"cyan\">Load:</Text>\n      <Text color=\"yellow\">1.2  0.8  0.5</Text>\n    </Stack>\n    \n    <!-- Heat Warning -->\n    <Stack dir=\"row\" gap=1>\n      <Text color=\"red\">⚠</Text>\n      <Text color=\"yellow\" bold>CPU High</Text>\n    </Stack>\n  </Stack>\n</Box>",
+    "snapshot": "<Box border=\"double\" title=\"Sy\n                              \n                              \n<Stack dir=\"col\" gap=\"1\">     \n                              \n                              \n<                             \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              ",
+    "ansi": "<Box border=\"double\" title=\"Sy\n                              \n                              \n<Stack dir=\"col\" gap=\"1\">     \n                              \n                              \n<                             \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              ",
+    "metadata": {
+      "pixelDensity": 0.08666666666666667,
+      "visualHeat": 62.833333333333336,
+      "lastUpdated": 1770615800728,
+      "traceId": "turn-1-step-2-render"
+    }
+  },
+  "lastSnapshot": "<Box border=\"double\" title=\"Sy\n                              \n                              \n<Stack dir=\"col\" gap=\"1\">     \n                              \n                              \n<                             \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              "
+}

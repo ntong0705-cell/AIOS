@@ -233,9 +233,9 @@ export default function AIOSPage(): React.ReactElement {
   }, [inputValue, isLoading, session, refreshSessions]);
 
   return (
-    <div className="flex flex-col h-screen bg-zinc-950 text-zinc-100 font-sans">
+    <div className="flex flex-col h-screen bg-zinc-50 text-zinc-900 font-sans">
       {/* Top Header */}
-      <header className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-900/50 backdrop-blur-md z-10">
+      <header className="flex items-center justify-between px-6 py-4 border-b border-zinc-200 bg-white/50 backdrop-blur-md z-10">
         <div className="flex items-center gap-3">
           <div className="size-8 rounded bg-green-500 flex items-center justify-center">
             <span className="text-black font-bold text-xs">AIOS</span>
@@ -243,11 +243,10 @@ export default function AIOSPage(): React.ReactElement {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-semibold">AIOS Terminal v1.0</h1>
-              <select 
-                value={session?.id || ''} 
+              <select
+                value={session?.id || ''}
                 onChange={(e) => fetchHistory(e.target.value)}
-                className="bg-zinc-800 border border-zinc-700 rounded text-[10px] px-2 py-0.5 outline-none focus:border-green-500 font-mono cursor-pointer hover:bg-zinc-700 transition-colors"
-              >
+                className="bg-white border border-zinc-300 rounded text-[10px] px-2 py-0.5 outline-none focus:border-green-500 font-mono cursor-pointer hover:bg-zinc-50 transition-colors">
                 <option value="" disabled>SELECT_SESSION</option>
                 {availableSessions.map(s => (
                   <option key={s.id} value={s.id}>
@@ -256,22 +255,22 @@ export default function AIOSPage(): React.ReactElement {
                 ))}
               </select>
             </div>
-            <p className="text-[10px] text-zinc-500 font-mono">
+            <p className="text-[10px] text-zinc-400 font-mono">
               {session ? `ACTIVE: ${session.id}` : 'IDLE / NEW_SESSION'}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           {isLoading && <span className="text-[10px] animate-pulse text-green-500">KERNEL_BUSY</span>}
-          <button 
+          <button
             onClick={handleNewSession}
-            className="text-[10px] px-2 py-1 hover:bg-zinc-800 rounded border border-zinc-700 transition-colors"
+            className="text-[10px] px-2 py-1 hover:bg-zinc-100 rounded border border-zinc-300 transition-colors"
           >
             NEW_SESSION
           </button>
-          <button 
+          <button
             onClick={() => { setMessages([]); setSession(null); setCurrentTerminalOutput(''); localStorage.removeItem('aios_session_id'); refreshSessions(); }}
-            className="text-[10px] px-2 py-1 hover:bg-red-900/30 hover:text-red-400 rounded border border-zinc-700 transition-colors"
+            className="text-[10px] px-2 py-1 hover:bg-red-50 hover:text-red-600 rounded border border-zinc-300 transition-colors"
           >
             PURGE_VIEW
           </button>
@@ -281,11 +280,11 @@ export default function AIOSPage(): React.ReactElement {
       {/* Main Workspace */}
       <main className="flex flex-1 overflow-hidden">
         {/* Left Panel: Terminal Visualization */}
-        <div className="w-1/2 border-r border-zinc-800 p-6 flex flex-col gap-4 bg-zinc-950">
+        <div className="w-1/2 border-r border-zinc-200 p-6 flex flex-col gap-4 bg-white">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-mono text-zinc-400 uppercase tracking-widest">Physical Buffer (30x20)</h2>
           </div>
-          <div className="flex-1 flex items-center justify-center bg-zinc-900/30 rounded-xl border border-zinc-800/50 shadow-inner overflow-hidden">
+          <div className="flex-1 flex items-center justify-center bg-zinc-100/50 rounded-xl border border-zinc-200/50 shadow-inner overflow-hidden">
             <Terminal 
               output={currentTerminalOutput || "SYSTEM READY\nWAITING FOR INPUT..."} 
               isStreaming={isLoading}
@@ -295,16 +294,16 @@ export default function AIOSPage(): React.ReactElement {
         </div>
 
         {/* Right Panel: Chat History (The Neural Trace) */}
-        <div className="w-1/2 flex flex-col bg-zinc-900/10">
-          <div className="px-6 py-4 border-b border-zinc-800/50 bg-zinc-900/20">
+        <div className="w-1/2 flex flex-col bg-white/50">
+          <div className="px-6 py-4 border-b border-zinc-200/50 bg-white/50">
             <h2 className="text-xs font-mono text-zinc-400 uppercase tracking-widest">Neural Trace (History)</h2>
           </div>
           
           <Conversation className="flex-1">
             <ConversationContent>
               {messages.length === 0 && (
-                <div className="flex flex-col items-center justify-center h-full text-zinc-600 gap-4 mt-20">
-                  <div className="size-12 rounded-full border border-zinc-800 flex items-center justify-center">
+                <div className="flex flex-col items-center justify-center h-full text-zinc-400 gap-4 mt-20">
+                  <div className="size-12 rounded-full border border-zinc-300 flex items-center justify-center">
                     <span className="text-2xl">⚡</span>
                   </div>
                   <p className="text-sm">Initiate command sequence to begin.</p>
@@ -325,9 +324,9 @@ export default function AIOSPage(): React.ReactElement {
           </Conversation>
 
           {/* Input Area */}
-          <div className="p-6 border-t border-zinc-800 bg-zinc-950">
+          <div className="p-6 border-t border-zinc-200 bg-white">
             {error && (
-              <div className="mb-4 text-xs text-red-400 bg-red-400/10 p-2 rounded border border-red-400/20 font-mono">
+              <div className="mb-4 text-xs text-red-600 bg-red-50 p-2 rounded border border-red-200 font-mono">
                 CRITICAL_ERROR: {error}
               </div>
             )}
@@ -339,9 +338,9 @@ export default function AIOSPage(): React.ReactElement {
                 onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
                 disabled={isLoading}
                 placeholder={isLoading ? "THINKING..." : "EXECUTE COMMAND..."}
-                className="w-full bg-zinc-900 border border-zinc-700 rounded-lg py-3 px-4 pl-10 text-sm focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500 transition-all placeholder:text-zinc-600 disabled:opacity-50"
+                className="w-full bg-white border border-zinc-300 rounded-lg py-3 px-4 pl-10 text-sm focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500 transition-all placeholder:text-zinc-400 disabled:opacity-50"
               />
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 group-focus-within:text-green-500 transition-colors font-mono">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-400 group-focus-within:text-green-500 transition-colors font-mono">
                 {'>'}
               </span>
             </div>

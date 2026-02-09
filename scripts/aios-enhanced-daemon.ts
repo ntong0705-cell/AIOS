@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+
+/**
+ * AIOS Enhanced Daemon
+ *
+ * This is the enhanced version of the AIOS daemon that integrates the notification system.
+ * It extends the base Courier with notification capabilities through multiple channels:
+ * - FileSystemNotifier: Uses filesystem-based notifications via .notify files
+ * - WebSocketNotifier: Real-time notifications via WebSocket connections
+ * - HTTPCallbackNotifier: HTTP POST callbacks to registered URLs
+ *
+ * This daemon provides a robust mail processing system with notification capabilities.
+ *
+ * Usage:
+ *   npx tsx scripts/aios-enhanced-daemon.ts [--bus-root=aios_bus] [--interval=1000]
+ *
+ * Environment Variables:
+ *   AIOS_BUS_ROOT    - Root directory for the AIOS bus (default: aios_bus)
+ *   AIOS_INTERVAL    - Processing interval in milliseconds (default: 1000)
+ *   NVIDIA_API_KEY   - API key for NVIDIA AI integration
+ */
+
+import { EnhancedCourier } from '../src/aios/agent-bridge/EnhancedCourier';
+import { FileSystemNotifier, WebSocketNotifier, HTTPCallbackNotifier } from '../src/aios/agent-bridge/notifiers';
+import { config } from 'dotenv';
+
+// Load environment variables
+config({ path: '.env.local' });
+
+interface DaemonConfig {
+    busRoot: string;
+    intervalMs: number;
+    agentConfig: Record<string, unknown>;
+}
+
+function parseArgs(): Partial<DaemonConfig> {
+    const args: Partial<DaemonConfig> = {};
+
+    for (const arg of process.argv.slice(2)) {
+        if (arg.startsWith('--bus-root=')) {
+            args.busRoot = arg.split('=')[1];
+        } else if (arg.startsWith('--interval=')) {
+            args.intervalMs = parseInt(arg.split('=')[1], 10);
+        }
+    }
+
+    return args;
+}
+
+function getConfig(): DaemonConfig {
+    const args = parseArgs();
+
+    return {
+        busRoot: args.busRoot || process.env.AIOS_BUS_ROOT || 'aios_bus',
+        intervalMs: args.intervalMs || parseInt(process.env.AIOS_INTERVAL || '1000', 10),
+        agentConfig: {
+            temperature: 0.7,
+            apiKey: process.env.NVIDIA_API_KEY
+        }
+    };
+}
+
+async function main(): Promise<void> {
+    const config = getConfig();
+
+    console.log('╔══════════════════════════════════════════════════════════════╗');
+    console.log('║           AIOS Enhanced Daemon (with Notifications)          ║');
+    console.log('╚══════════════════════════════════════════════════════════════╝');
+    console.log(`Bus Root:    ${config.busRoot}`);
+    console.log(`Interval:    ${config.intervalMs}ms`);
+    console.log('');
+
+    // Create notifiers, filtering out unsupported ones
+    const notifiers = [
+        new FileSystemNotifier(),
+        new WebSocketNotifier(),
+        new HTTPCallbackNotifier()
+    ].filter(n => n.isSupported());
+
+    console.log(`Supported notifiers: ${notifiers.map(n => n.type).join(', ') || 'none'}`);
+    console.log('');
+
+    // Create the enhanced courier
+    const courier = new EnhancedCourier({
+        busRoot: config.busRoot,
+        agentConfig: config.agentConfig,
+        notifiers
+    });
+
+    // Initialize notifiers
+    try {
+        await courier.initialize();
+        console.log('');
+    } catch (error) {
+        console.error('Failed to initialize notifiers:', error);
+        process.exit(1);
+    }
+
+    // Add shutdown callback to log stats
+    let processedCount = 0;
+    let errorCount = 0;
+
+    courier.onShutdown(async () => {
+        console.log('');
+        console.log('═══════════════════════════════════════════════════════════════');
+        console.log('Daemon Statistics:');
+        console.log(`  Total processed: ${processedCount}`);
+        console.log(`  Errors:          ${errorCount}`);
+        console.log('═══════════════════════════════════════════════════════════════');
+    });
+
+    console.log('Daemon is running. Press Ctrl+C to stop.');
+    console.log('');
+
+    // Main processing loop
+    while (!courier.isShutdown()) {
+        try {
+            await courier.processAllPending();
+            processedCount++;
+        } catch (error) {
+            errorCount++;
+            console.error('[Daemon] Error in processing loop:', error);
+        }
+
+        // Wait before next iteration
+        await new Promise(resolve => setTimeout(resolve, config.intervalMs));
+    }
+}
+
+// Run the daemon
+main().catch(async (error) => {
+    console.error('Fatal error:', error);
+    process.exit(1);
+});

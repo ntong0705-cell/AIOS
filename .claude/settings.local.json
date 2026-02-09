@@ -44,7 +44,10 @@
       "Bash(git rm:*)",
       "Bash(find:*)",
       "Bash(git stash:*)",
-      "Bash(npm run lint:*)"
+      "Bash(npm run lint:*)",
+      "Bash(python:*)",
+      "Bash(npm --version:*)",
+      "Bash(xargs:*)"
     ]
   }
 }

@@ -21,14 +21,44 @@ export interface Receipt {
     timestamp: number;
 }
 
+/**
+ * Hooks for extending Courier behavior at key processing points.
+ * Allows external systems to react to mail lifecycle events.
+ */
+export interface CourierHooks {
+    /**
+     * Called when mail processing starts.
+     * @param mailId - The ID of the mail being processed
+     * @param sessionId - The session ID associated with the mail
+     */
+    onProcessingStart?: (mailId: string, sessionId: string) => Promise<void>;
+
+    /**
+     * Called when a receipt is ready (success or failure).
+     * @param mailId - The ID of the mail that was processed
+     * @param receipt - The receipt containing processing results
+     */
+    onReceiptReady?: (mailId: string, receipt: Receipt) => Promise<void>;
+
+    /**
+     * Called when an error occurs during processing.
+     * @param mailId - The ID of the mail that failed
+     * @param error - The error that occurred
+     */
+    onError?: (mailId: string, error: Error) => Promise<void>;
+}
+
 export class Courier {
     private agent: TMLAgent;
     private busDir: string;
     private sessionsDir: string;
     private logsDir: string;
-    
+
     // Session-based task queue to prevent race conditions
     private sessionQueues: Map<string, Promise<void>> = new Map();
+
+    // Registered hooks for extensibility
+    private hooks: CourierHooks = {};
 
     constructor(busRoot: string = 'aios_bus', config: any = {}) {
         this.busDir = busRoot;
@@ -44,6 +74,33 @@ export class Courier {
 
         // Startup Recovery: Move stuck files back to inbox
         this.recoverProcessing();
+    }
+
+    /**
+     * Register hooks to extend Courier behavior.
+     * Hooks allow external systems to react to mail lifecycle events.
+     * @param hooks - The hooks to register
+     */
+    registerHook(hooks: CourierHooks): void {
+        this.hooks = {
+            ...this.hooks,
+            ...hooks
+        };
+    }
+
+    /**
+     * Get currently registered hooks.
+     * @returns The registered hooks
+     */
+    getHooks(): CourierHooks {
+        return { ...this.hooks };
+    }
+
+    /**
+     * Clear all registered hooks.
+     */
+    clearHooks(): void {
+        this.hooks = {};
     }
 
     private ensureDir(dir: string) {
@@ -134,7 +191,7 @@ export class Courier {
         } catch (e) {}
     }
 
-    private async processSingleMail(fileName: string) {
+    protected async processSingleMail(fileName: string) {
         const inboxPath = path.join(this.busDir, 'inbox', fileName);
         const procPath = path.join(this.busDir, 'processing', fileName);
         const ackPath = path.join(this.busDir, 'outbox', fileName.replace('.mail', '.ack'));
@@ -153,14 +210,29 @@ export class Courier {
             return; // Already picked up or error
         }
 
+        let mailId = fileName.replace('.mail', '');
+        let sessionId = 'unknown';
+
         try {
             const mailRaw = fs.readFileSync(procPath, 'utf-8');
             const mail: Mail = JSON.parse(mailRaw);
+            mailId = mail.id;
+            sessionId = mail.sessionId;
+
+            // Call onProcessingStart hook
+            if (this.hooks.onProcessingStart) {
+                try {
+                    await this.hooks.onProcessingStart(mailId, sessionId);
+                } catch (hookError) {
+                    console.error(`[Courier] onProcessingStart hook failed for ${mailId}:`, hookError);
+                }
+            }
+
             const session = this.loadOrCreateSession(mail.sessionId);
-            
-            const output = await this.agent.process({ 
-                message: mail.message, 
-                session 
+
+            const output = await this.agent.process({
+                message: mail.message,
+                session
             });
 
             this.saveSession(mail.sessionId, output.session);
@@ -177,7 +249,16 @@ export class Courier {
             };
 
             fs.writeFileSync(outboxPath, JSON.stringify(receipt, null, 2));
-            
+
+            // Call onReceiptReady hook
+            if (this.hooks.onReceiptReady) {
+                try {
+                    await this.hooks.onReceiptReady(mailId, receipt);
+                } catch (hookError) {
+                    console.error(`[Courier] onReceiptReady hook failed for ${mailId}:`, hookError);
+                }
+            }
+
             // Archive original mail
             const logPath = path.join(this.logsDir, `${Date.now()}_${fileName}`);
             fs.writeFileSync(logPath, mailRaw);
@@ -193,6 +274,24 @@ export class Courier {
                 timestamp: Date.now()
             };
             fs.writeFileSync(outboxPath, JSON.stringify(errorReceipt, null, 2));
+
+            // Call onError hook
+            if (this.hooks.onError) {
+                try {
+                    await this.hooks.onError(mailId, e instanceof Error ? e : new Error(String(e)));
+                } catch (hookError) {
+                    console.error(`[Courier] onError hook failed for ${mailId}:`, hookError);
+                }
+            }
+
+            // Call onReceiptReady hook even for errors (with error receipt)
+            if (this.hooks.onReceiptReady) {
+                try {
+                    await this.hooks.onReceiptReady(mailId, errorReceipt);
+                } catch (hookError) {
+                    console.error(`[Courier] onReceiptReady hook failed for ${mailId}:`, hookError);
+                }
+            }
         } finally {
             if (fs.existsSync(procPath)) fs.unlinkSync(procPath);
             if (fs.existsSync(ackPath)) fs.unlinkSync(ackPath);

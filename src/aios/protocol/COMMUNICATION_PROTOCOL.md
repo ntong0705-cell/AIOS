@@ -53,7 +53,7 @@ To interact with AIOS, use the asynchronous file-based bus located at the projec
 1. **Start the Kernel Daemon**:
    Ensure a terminal is running the bus processor:
    ```bash
-   npx tsx scripts/aios-bus-daemon.ts
+   npx tsx scripts/aios-enhanced-daemon.ts
    ```
 
 2. **Send a Request**:

@@ -1,0 +1,16 @@
+{
+  "sessionId": "sess_06c8b4bc",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Draw a box with WORLD",
+      "timestamp": 1770614157929
+    },
+    {
+      "role": "assistant",
+      "content": "┌     WORLD        ┐          \n│   WORLD          │          \n│                  │          \n│                  │          \n└──────────────────┘          \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              ",
+      "timestamp": 1770614157929
+    }
+  ],
+  "lastAccessed": 1770614157929
+}
