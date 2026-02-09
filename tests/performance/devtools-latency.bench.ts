@@ -12,7 +12,6 @@
  * Run with: npm run test -- tests/performance/devtools-latency.bench.ts
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DirectChannelServer, DirectChannelClient } from '@/aios/agent-bridge/channel/direct';
 import { SessionPoolManager as SessionManager } from '@/aios/agent-bridge/session/manager';
 import { DevToolsCache } from '@/aios/agent-bridge/cache/devtools';

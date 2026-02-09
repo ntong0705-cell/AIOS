@@ -1,13 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { createTMLSession } from '../../kernel/agent-tml';
-import { StreamingTMLParser } from '../../tml/parser';
-import { extractTMLFromResponse } from '../../tml/pipeline';
-import { injectSnapshot, createPerceptionBlock } from '../../kernel/snapshot-inject';
-import { calculatePixelDensity, calculateVisualHeat, TERMINAL } from '../../protocol/constants';
-import { KernelDiagnostics, getDiagnostics } from '../../kernel/diagnostics';
-import { ContextScanner, getContextScanner } from '../../kernel/context-audit';
-import type { ISession } from '../../protocol/core';
-import type { StreamEvent } from '../../kernel/streaming/types';
+import { createTMLSession } from '@/aios/kernel/agent-tml';
+import { StreamingTMLParser } from '@/aios/tml/parser';
+import { extractTMLFromResponse } from '@/aios/tml/pipeline';
+import { injectSnapshot, createPerceptionBlock } from '@/aios/kernel/snapshot-inject';
+import { calculatePixelDensity, calculateVisualHeat, TERMINAL } from '@/aios/protocol/constants';
+import { KernelDiagnostics, getDiagnostics } from '@/aios/kernel/diagnostics';
+import { ContextScanner, getContextScanner } from '@/aios/kernel/context-audit';
+import type { ISession } from '@/aios/protocol/core';
+import type { StreamEvent } from '@/aios/kernel/streaming/types';
 
 describe('API Integration Test Suite', () => {
   let diagnostics: KernelDiagnostics;

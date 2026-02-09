@@ -11,7 +11,6 @@
  * Tests verify all components work together correctly.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk/aios-agent-sdk';
 import { SessionManager } from '@/aios/agent-bridge/session/manager';
 import { DevToolsCache, SMART_TTL } from '@/aios/agent-bridge/cache/devtools';

@@ -3,7 +3,6 @@
  * Tests for streaming TML parser functionality.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
 import { StreamingTMLParser, parseTML } from '../parser';
 
 describe('StreamingTMLParser', () => {

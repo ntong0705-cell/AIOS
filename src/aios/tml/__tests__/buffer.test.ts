@@ -3,7 +3,6 @@
  * Tests for the 30x20 ANSI buffer implementation.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
 import { AnsiBuffer, createBuffer, type AnsiStyle } from '../ansi-buffer';
 
 describe('AnsiBuffer', () => {

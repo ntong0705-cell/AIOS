@@ -6,7 +6,7 @@
 import React from 'react';
 import { render } from 'ink-testing-library';
 import { BoxComponent } from '../box';
-import type { IBox, IText } from '../../protocol/core';
+import type { IBox, IText } from '@/aios/protocol/core';
 
 describe('BoxComponent', () => {
   it('should render empty box', () => {

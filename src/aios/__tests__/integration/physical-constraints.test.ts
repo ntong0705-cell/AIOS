@@ -1,7 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { AnsiBuffer } from '../../tml/ansi-buffer';
-import { StreamingTMLParser } from '../../tml/parser';
-import { calculatePixelDensity } from '../../kernel/session/visual-heat';
+import { AnsiBuffer } from '@/aios/tml/ansi-buffer';
+import { StreamingTMLParser } from '@/aios/tml/parser';
+import { calculatePixelDensity } from '@/aios/kernel/session/visual-heat';
 
 describe('Physical Constraints (30x20)', () => {
   describe('AnsiBuffer Bounds', () => {

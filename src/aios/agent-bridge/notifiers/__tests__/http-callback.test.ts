@@ -1,6 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { HTTPCallbackNotifier } from '../http-callback';
-import type { Receipt } from '../../../kernel/courier';
+import type { Receipt } from '@/aios/kernel/courier';
 
 describe('HTTPCallbackNotifier', () => {
     let notifier: HTTPCallbackNotifier;

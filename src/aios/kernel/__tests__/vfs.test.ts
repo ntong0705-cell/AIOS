@@ -3,7 +3,6 @@
  * Tests for VFS dispatcher and path handlers.
  */
 
-import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   VFSDispatcher,
   getVFSDispatcher,
@@ -17,7 +16,7 @@ import {
 } from '../vfs/path-utils';
 import type { VFSRequest } from '../vfs/types';
 import { createSession } from '../session/factory';
-import type { ISession } from '../../protocol/core';
+import type { ISession } from '@/aios/protocol/core';
 
 describe('VFSDispatcher', () => {
   let dispatcher: VFSDispatcher;

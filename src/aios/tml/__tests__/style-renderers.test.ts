@@ -3,7 +3,6 @@
  * Tests for Color and Effect tag renderers.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
 import { AnsiBuffer, AnsiStyle } from '../ansi-buffer';
 import { ColorRenderer, EffectRenderer, registerStyleRenderers } from '../style-renderers';
 import { TMLNode, RenderContext, registerTagRenderer, getTagRenderer } from '../tags';

@@ -8,7 +8,6 @@
  * - Cache invalidation on session changes
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { DevToolsCache, SMART_TTL, LRUCache } from '../';
 import { ContextAudit, NeuralTrace, MetabolicROI } from '../../sdk/devtools/types';
 

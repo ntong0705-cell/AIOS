@@ -4,7 +4,6 @@
  * Tests for the StyleTracker class that tracks bright colors and animated effects.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
 import { StyleTracker, StyleUsage, EffectType } from '../style-tracker';
 
 describe('StyleTracker', () => {

@@ -1,7 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import WebSocket from 'ws';
 import { WebSocketNotifier } from '../websocket';
-import type { Receipt } from '../../../kernel/courier';
+import type { Receipt } from '@/aios/kernel/courier';
 
 describe('WebSocketNotifier', () => {
     let notifier: WebSocketNotifier;

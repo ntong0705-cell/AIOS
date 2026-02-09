@@ -1,14 +1,13 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   TMLAgent,
   createTMLSession,
-} from '../../kernel/agent-tml';
-import { extractTMLFromResponse } from '../../tml/pipeline';
-import { StreamingTMLParser } from '../../tml/parser';
-import { calculatePixelDensity, calculateVisualHeat } from '../../protocol/constants';
-import { injectSnapshot, createPerceptionBlock } from '../../kernel/snapshot-inject';
-import { AnsiBuffer } from '../../tml/ansi-buffer';
-import { isHighDensity } from '../../protocol/constants';
+} from '@/aios/kernel/agent-tml';
+import { extractTMLFromResponse } from '@/aios/tml/pipeline';
+import { StreamingTMLParser } from '@/aios/tml/parser';
+import { calculatePixelDensity, calculateVisualHeat } from '@/aios/protocol/constants';
+import { injectSnapshot, createPerceptionBlock } from '@/aios/kernel/snapshot-inject';
+import { AnsiBuffer } from '@/aios/tml/ansi-buffer';
+import { isHighDensity } from '@/aios/protocol/constants';
 
 describe('TML End-to-End', () => {
   describe('Perception Loop', () => {

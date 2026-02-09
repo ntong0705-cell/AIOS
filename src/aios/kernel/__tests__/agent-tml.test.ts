@@ -8,15 +8,14 @@
  * - Streaming support
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { ISession } from '../../protocol/core';
-import type { ITMLState } from '../../protocol/tml';
-import { isTMLState } from '../../protocol/tml';
+import type { ISession } from '@/aios/protocol/core';
+import type { ITMLState } from '@/aios/protocol/tml';
+import { isTMLState } from '@/aios/protocol/tml';
 import {
   calculateVisualHeat,
   calculatePixelDensity,
   isHighDensity,
-} from '../../protocol/constants';
+} from '@/aios/protocol/constants';
 import {
   TMLAgent,
   createTMLAgent,
@@ -27,7 +26,7 @@ import {
 import {
   extractTMLFromResponse,
   extractExecSysFromResponse,
-} from '../../tml/pipeline';
+} from '@/aios/tml/pipeline';
 import {
   injectSnapshot,
   createPerceptionBlock,
@@ -36,7 +35,7 @@ import {
   attachSnapshotToMessage,
   type LLMMessage,
 } from '../snapshot-inject';
-import type { TMLMessage } from '../../protocol/tml';
+import type { TMLMessage } from '@/aios/protocol/tml';
 
 // ==========================================
 // Snapshot Injection Tests
@@ -97,13 +96,15 @@ describe('Snapshot Injection', () => {
       const result = injectSnapshot(messages, snapshot);
 
       const injectedContent = result[1].content;
-      const lines = injectedContent.split('\n').filter(l => !l.includes('[SNAPSHOT'));
-      // Should have at most 20 lines (plus the closing tag line)
-      expect(lines.length).toBeLessThanOrEqual(21);
+      // Extract just the snapshot part
+      const snapshotMatch = injectedContent.match(/\[SNAPSHOT\]\n([\s\S]*?)\n\[\/SNAPSHOT\]/);
+      expect(snapshotMatch).toBeTruthy();
+      
+      const snapshotLines = snapshotMatch![1].split('\n');
+      expect(snapshotLines.length).toBeLessThanOrEqual(20);
 
       // Each line should be at most 30 chars (padded)
-      const contentLines = lines.filter(l => l.trim() && !l.includes('[/SNAPSHOT]'));
-      for (const line of contentLines) {
+      for (const line of snapshotLines) {
         expect(line.length).toBeLessThanOrEqual(30);
       }
     });

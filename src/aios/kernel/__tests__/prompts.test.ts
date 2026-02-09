@@ -3,7 +3,6 @@
  * Tests for system prompts and prompt formatting.
  */
 
-import { describe, it, expect } from 'vitest';
 import {
   SYSTEM_PROMPT,
   REACT_PROMPT_TEMPLATE,
@@ -24,7 +23,9 @@ describe('SYSTEM_PROMPT', () => {
     expect(typeof SYSTEM_PROMPT).toBe('string');
   });
 
-  it('should contain VDOM information', () => {
+  it('should contain TML information', () => {
+    expect(SYSTEM_PROMPT).toContain('TML');
+    // It still mentions VDOM as the rendered output in some places for legacy reasons
     expect(SYSTEM_PROMPT).toContain('VDOM');
     expect(SYSTEM_PROMPT).toContain('box');
     expect(SYSTEM_PROMPT).toContain('text');

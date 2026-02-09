@@ -3,12 +3,11 @@
  * Tests for DrizzleSessionStore and database operations.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { DrizzleSessionStore } from '../../aios/kernel/stores/drizzle';
-import { createSession } from '../../aios/kernel/session/factory';
-import { createUserMessage, createAssistantMessage } from '../../aios/kernel/session/mutations';
+import { DrizzleSessionStore } from '@/aios/kernel/stores/drizzle';
+import { createSession } from '@/aios/kernel/session/factory';
+import { createUserMessage, createAssistantMessage } from '@/aios/kernel/session/mutations';
 import { initializeDatabase, closeDatabase, runMigrations } from '../index';
-import type { ISession, SystemMode } from '../../aios/protocol/core';
+import type { ISession, SystemMode } from '@/aios/protocol/core';
 
 // Use in-memory database for tests
 const TEST_DB_PATH = ':memory:';

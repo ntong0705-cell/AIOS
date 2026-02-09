@@ -6,7 +6,7 @@
 import React from 'react';
 import { render } from 'ink-testing-library';
 import { TextComponent } from '../text';
-import type { IText } from '../../protocol/core';
+import type { IText } from '@/aios/protocol/core';
 
 // Helper to delay for async effects
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));

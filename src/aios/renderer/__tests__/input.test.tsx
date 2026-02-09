@@ -6,7 +6,7 @@
 import React from 'react';
 import { render } from 'ink-testing-library';
 import { InputComponent, getInputHeight, getInputWidth } from '../input';
-import type { IInput } from '../../protocol/core';
+import type { IInput } from '@/aios/protocol/core';
 
 describe('InputComponent', () => {
   it('should render with placeholder', () => {

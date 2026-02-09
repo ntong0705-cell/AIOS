@@ -10,14 +10,13 @@
  * - Snapshot injection
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
-import { StreamingTMLParser } from '../../tml/parser';
-import { RefRegistry } from '../../tml/ref-registry';
-import { StyleTracker, StyleUsage } from '../../tml/style-tracker';
-import { ColorRenderer, EffectRenderer } from '../../tml/style-renderers';
-import { getTagRenderer, renderNodeTree } from '../../tml/tags';
-import { AnsiBuffer } from '../../tml/ansi-buffer';
-import { TMLBridgeImpl } from '../../bridge/tml-bridge';
+import { StreamingTMLParser } from '@/aios/tml/parser';
+import { RefRegistry } from '@/aios/tml/ref-registry';
+import { StyleTracker, StyleUsage } from '@/aios/tml/style-tracker';
+import { ColorRenderer, EffectRenderer } from '@/aios/tml/style-renderers';
+import { getTagRenderer, renderNodeTree } from '@/aios/tml/tags';
+import { AnsiBuffer } from '@/aios/tml/ansi-buffer';
+import { TMLBridgeImpl } from '@/aios/bridge/tml-bridge';
 import { injectSnapshot } from '../../kernel/snapshot-inject';
 
 describe('TML Phase 2 Integration', () => {

@@ -84,36 +84,53 @@ export function wrapText(text: string, maxWidth: number): string[] {
   if (!text) return [''];
   if (maxWidth <= 0) return [text];
 
-  const lines: string[] = [];
-  const words = text.split(/(\s+)/);
-  let currentLine = '';
+  const result: string[] = [];
+  const paragraphs = text.split('\n');
 
-  for (const word of words) {
-    const wordWidth = getStringWidth(word);
-    const lineWidth = getStringWidth(currentLine);
+  for (const paragraph of paragraphs) {
+    if (paragraph === '') {
+      result.push('');
+      continue;
+    }
 
-    if (lineWidth + wordWidth <= maxWidth) {
-      currentLine += word;
-    } else {
-      if (currentLine) lines.push(currentLine);
+    const words = paragraph.split(/(\s+)/);
+    let currentLine = '';
+
+    for (const word of words) {
+      if (word === '') continue;
       
-      // If a single word is wider than maxWidth, force-split it
-      if (wordWidth > maxWidth) {
-        let remaining = word;
-        while (getStringWidth(remaining) > maxWidth) {
-          const chunk = cropString(remaining, maxWidth);
-          lines.push(chunk);
-          remaining = remaining.slice(chunk.length);
-        }
-        currentLine = remaining;
+      const wordWidth = getStringWidth(word);
+      const lineWidth = getStringWidth(currentLine);
+
+      if (lineWidth + wordWidth <= maxWidth) {
+        currentLine += word;
       } else {
-        currentLine = word.trimStart();
+        if (currentLine) result.push(currentLine);
+        
+        // If a single word is wider than maxWidth, force-split it
+        if (wordWidth > maxWidth) {
+          let remaining = word;
+          while (getStringWidth(remaining) > maxWidth) {
+            const chunk = cropString(remaining, maxWidth);
+            result.push(chunk);
+            remaining = remaining.slice(chunk.length);
+          }
+          currentLine = remaining;
+        } else {
+          // If word is whitespace, skip it at beginning of line
+          if (word.trim() === '') {
+            currentLine = '';
+          } else {
+            currentLine = word;
+          }
+        }
       }
     }
+
+    if (currentLine) result.push(currentLine);
   }
 
-  if (currentLine) lines.push(currentLine);
-  return lines;
+  return result.length > 0 ? result : [''];
 }
 
 /**

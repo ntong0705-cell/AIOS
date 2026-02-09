@@ -10,9 +10,8 @@
  * - Performance/latency requirements (<100ms)
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { DirectChannelServer, DirectChannelClient, DirectChannelErrorCode } from '../direct';
-import { resetVFSDispatcher, getVFSDispatcher } from '../../../kernel/vfs/dispatcher';
+import { resetVFSDispatcher, getVFSDispatcher } from '@/aios/kernel/vfs/dispatcher';
 
 // Mock WebSocket for testing
 vi.mock('ws', () => {

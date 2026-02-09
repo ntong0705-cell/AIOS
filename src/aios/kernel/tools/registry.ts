@@ -4,26 +4,26 @@
  * Tool definitions registry and execution utilities.
  */
 
-import type { ISession } from '../../protocol/core';
+import type { ISession } from '@/aios/protocol/core';
 import type { ToolDefinition, ToolResult } from '../types';
 import { executeUpdateUI, executeSysOp } from './executors';
 import { createNavigateAction } from './action-builders';
 
 /**
  * Tool definition for UPDATE_UI.
- * @deprecated Use TML tags (<box>, <text>, etc.) directly in response stream.
+ * @deprecated Use TML tags (<Box>, <Text>, etc.) directly in response stream.
  */
 export const updateUITool: ToolDefinition = {
   name: 'UPDATE_UI',
   description: `[DEPRECATED] DO NOT USE THIS TOOL. 
-Emit TML tags (<box>, <text>, <list>, <input>) directly in your response text stream instead.
+Emit TML tags (<Box>, <Text>, <List>, <Input>) directly in your response text stream instead.
 TML is 10x more token-efficient and supports real-time streaming.`,
   parameters: {
     type: 'object',
     properties: {
       root: {
         type: 'object',
-        description: 'Root UI component (box, text, list, or input)',
+        description: 'Root UI component (Box, Text, List, or Input)',
       },
       focusedId: {
         type: 'string',

@@ -6,7 +6,7 @@
 import React from 'react';
 import { render } from 'ink-testing-library';
 import { ListComponent, getListHeight, getListWidth } from '../list';
-import type { IList } from '../../protocol/core';
+import type { IList } from '@/aios/protocol/core';
 
 describe('ListComponent', () => {
   it('should render basic list', () => {

@@ -3,7 +3,6 @@
  * Tests for energy consumption, heat accumulation, and INTERRUPT mode.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
 import { createSession } from '../session/factory';
 import {
   consumeEnergy,
@@ -14,7 +13,7 @@ import {
   updateMetabolism,
 } from '../session/metabolism';
 import { updateSystemMode } from '../session/mutations';
-import type { ISession } from '../../protocol/core';
+import type { ISession } from '@/aios/protocol/core';
 
 describe('Metabolism - Energy Consumption', () => {
   it('should consume energy based on token count', () => {

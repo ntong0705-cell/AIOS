@@ -8,16 +8,17 @@
  * 4. Check that /sys/debug/neural_trace would contain spatial metadata
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
-import { StreamingTMLParser } from '../parser';
-import { RefRegistry } from '../ref-registry';
-import { KernelDiagnostics, getDiagnostics } from '../../kernel/diagnostics';
-import { renderTML } from '../pipeline';
+import { StreamingTMLParser } from '@/aios/tml/parser';
+import { RefRegistry } from '@/aios/tml/ref-registry';
+import { KernelDiagnostics, getDiagnostics, wireTMLDiagnostics } from '@/aios/kernel/diagnostics';
+import { renderTML } from '@/aios/tml/pipeline';
 
 describe('INT-01: Semantic Link Verification', () => {
   beforeEach(() => {
     // Reset diagnostics singleton for clean test state
     KernelDiagnostics.reset();
+    // Wire TML diagnostics to enable event recording (must be called after reset)
+    wireTMLDiagnostics();
   });
 
   it('should register Ref tags with valid bounding box coordinates', () => {

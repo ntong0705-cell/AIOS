@@ -7,10 +7,9 @@
  * 3. Latency Test - TML rendering performance
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
-import { KernelDiagnostics, logSystemEvent, getDiagnostics } from '../diagnostics';
-import { ContextScanner, getContextScanner, DEFAULT_MAX_CONTEXT_TOKENS } from '../context-audit';
-import { StreamingTMLParser } from '../../tml/parser';
+import { KernelDiagnostics, logSystemEvent, getDiagnostics } from '@/aios/kernel/diagnostics';
+import { ContextScanner, getContextScanner, DEFAULT_MAX_CONTEXT_TOKENS } from '@/aios/kernel/context-audit';
+import { StreamingTMLParser } from '@/aios/tml/parser';
 
 // ==========================================
 // Test 1: Ghosting Test (Critical)

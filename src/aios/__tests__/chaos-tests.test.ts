@@ -4,10 +4,9 @@
  * TML-02: Perception Loop (ASCII Cat)
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
 import { AnsiBuffer } from '@/aios/tml/ansi-buffer';
 import { StreamingTMLParser } from '@/aios/tml/parser';
-import { KernelDiagnostics, getDiagnostics } from '@/aios/kernel/diagnostics';
+import { KernelDiagnostics, getDiagnostics, wireTMLDiagnostics } from '@/aios/kernel/diagnostics';
 import { createPerceptionBlock, extractSnapshotFromBlock } from '@/aios/kernel/snapshot-inject';
 
 // ==========================================
@@ -17,6 +16,7 @@ import { createPerceptionBlock, extractSnapshotFromBlock } from '@/aios/kernel/s
 describe('TML-01: Physical Boundary (Overflow)', () => {
   beforeEach(() => {
     KernelDiagnostics.reset();
+    wireTMLDiagnostics();
   });
 
   it('should detect and log TML_CLIP events for overflow Box', () => {

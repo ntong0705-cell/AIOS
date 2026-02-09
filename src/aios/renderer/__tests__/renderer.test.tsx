@@ -14,7 +14,7 @@ import {
   MINI_TERMINAL,
   MINIMAL_TERMINAL,
 } from '../renderer';
-import type { IUIState, IBox, IText, ISession } from '../../protocol/core';
+import type { IUIState, IBox, IText, ISession } from '@/aios/protocol/core';
 
 describe('AIOSRenderer', () => {
   let renderer: AIOSRenderer;
@@ -350,11 +350,12 @@ describe('AIOSRenderer', () => {
       };
 
       const output = rendererWithSession.render(state);
-      // Output should contain parts of the text (may have glitch noise characters)
-      // Glitch effect replaces some characters with noise like '░', '▒', '▓'
-      expect(output).toContain('ystem');
-      expect(output).toContain('nder');
-      expect(output).toContain('tress');
+      // Output should contain some part of the text and some glitch characters
+      const hasOriginalPart = output.includes('System') || output.includes('Under') || output.includes('Stress');
+      const hasGlitchChar = ['░', '▒', '▓', '█'].some(c => output.includes(c));
+      
+      expect(hasOriginalPart).toBe(true);
+      expect(hasGlitchChar).toBe(true);
     });
 
     it('should apply glitch effect when energy is low', () => {
@@ -386,12 +387,12 @@ describe('AIOSRenderer', () => {
       };
 
       const output = rendererWithSession.render(state);
-      // Output should contain parts of the text (may have glitch noise characters)
-      // Glitch effect replaces some characters with noise like '░', '▒', '▓'
-      // Check for partial matches since glitch can replace any character
-      expect(output).toContain('ow');
-      expect(output).toContain('Ener');
-      expect(output).toContain('Wa'); // Part of "Warning"
+      // Output should contain some part of the text and some glitch characters
+      const hasOriginalPart = output.includes('Low') || output.includes('Energy') || output.includes('Warning');
+      const hasGlitchChar = ['░', '▒', '▓', '█'].some(c => output.includes(c));
+      
+      expect(hasOriginalPart).toBe(true);
+      expect(hasGlitchChar).toBe(true);
     });
   });
 

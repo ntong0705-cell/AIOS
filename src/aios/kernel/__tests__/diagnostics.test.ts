@@ -2,7 +2,6 @@
  * Kernel Diagnostics Tests
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
 import { KernelDiagnostics, getDiagnostics, logSystemEvent } from '../diagnostics';
 
 describe('KernelDiagnostics', () => {

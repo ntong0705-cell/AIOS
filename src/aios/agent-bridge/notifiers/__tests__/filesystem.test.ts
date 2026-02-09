@@ -1,8 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+/**
+ * FileSystemNotifier Unit Tests
+ * Tests for file-system based notification delivery.
+ */
+
 import * as fs from 'fs';
 import * as path from 'path';
 import { FileSystemNotifier } from '../filesystem';
-import type { Receipt } from '../../../kernel/courier';
+import type { Receipt } from '@/aios/kernel/courier';
 
 describe('FileSystemNotifier', () => {
     const testDir = path.join(process.cwd(), 'test_callbacks');

@@ -2,10 +2,8 @@
  * TML Bridge Tests
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-
 // Mock the TMLAgent and related modules before importing tml-bridge
-vi.mock('../../kernel/agent-tml', async () => {
+vi.mock('@/aios/kernel/agent-tml', async () => {
   const mockSession = {
     id: 'test-session-id',
     mode: { type: 'ROOT' as const, view: 'dashboard' as const },

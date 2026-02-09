@@ -5,7 +5,6 @@
  * low-density (blank) vs high-density (full) screen scenarios.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
 import { AnsiBuffer } from '@/aios/tml/ansi-buffer';
 import { calculatePixelDensity, calculateVisualHeat } from '@/aios/kernel/session/visual-heat';
 import { ContextScanner } from '@/aios/kernel/context-audit';

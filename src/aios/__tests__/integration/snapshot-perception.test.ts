@@ -1,4 +1,3 @@
-import { describe, it, expect } from 'vitest';
 import {
   injectSnapshot,
   createPerceptionBlock,
@@ -6,10 +5,10 @@ import {
   convertTMLMessagesToLLMMessages,
   attachSnapshotToMessage,
   type LLMMessage,
-} from '../../kernel/snapshot-inject';
-import { createTMLSession } from '../../kernel/agent-tml';
-import { StreamingTMLParser } from '../../tml/parser';
-import { AnsiBuffer } from '../../tml/ansi-buffer';
+} from '@/aios/kernel/snapshot-inject';
+import { createTMLSession } from '@/aios/kernel/agent-tml';
+import { StreamingTMLParser } from '@/aios/tml/parser';
+import { AnsiBuffer } from '@/aios/tml/ansi-buffer';
 
 describe('Snapshot Perception Loop', () => {
   describe('createPerceptionBlock', () => {

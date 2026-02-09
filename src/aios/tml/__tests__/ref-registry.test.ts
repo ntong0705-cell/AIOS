@@ -2,7 +2,6 @@
  * Tests for RefRegistry - Spatial registry for Ref tag positions
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
 import { RefRegistry, RefRect } from "../ref-registry";
 
 describe("RefRegistry", () => {

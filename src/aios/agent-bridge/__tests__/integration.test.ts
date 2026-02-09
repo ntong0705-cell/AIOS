@@ -10,7 +10,6 @@
  * - CLI tool
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
@@ -18,7 +17,7 @@ import WebSocket from 'ws';
 import { EnhancedCourier } from '../enhanced-courier';
 import { FileSystemNotifier, WebSocketNotifier, HTTPCallbackNotifier } from '../notifiers';
 import { AIOSAgentSDK } from '../sdk';
-import type { Receipt } from '../../kernel/courier';
+import type { Receipt } from '@/aios/kernel/courier';
 
 // Load environment variables
 import * as dotenv from 'dotenv';
@@ -72,6 +71,12 @@ vi.mock('../../kernel/agent-tml', () => ({
             return {
                 success: true,
                 session: input.session || this.createSession({}),
+                actions: [
+                    {
+                        type: 'RENDER_TML',
+                        payload: { tml: 'Test response content' }
+                    }
+                ],
                 tmlState: {
                     snapshot: '<TML>Test snapshot</TML>',
                     content: 'Test response content'

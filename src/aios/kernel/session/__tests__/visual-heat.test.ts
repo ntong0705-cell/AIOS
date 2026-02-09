@@ -2,8 +2,7 @@
  * Visual Heat Metabolism System Tests
  */
 
-import { describe, it, expect } from 'vitest';
-import type { ISession } from '../../../protocol/core';
+import type { ISession } from '@/aios/protocol/core';
 import {
   calculatePixelDensity,
   calculateVisualHeat,
@@ -13,7 +12,7 @@ import {
   type HeatConfig,
   type StyleHeatConfig,
 } from '../visual-heat';
-import type { StyleUsage } from '../../../tml/style-tracker';
+import type { StyleUsage } from '@/aios/tml/style-tracker';
 
 // ==========================================
 // Test Helpers
