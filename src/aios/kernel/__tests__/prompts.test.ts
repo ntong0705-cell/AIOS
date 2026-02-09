@@ -3,6 +3,7 @@
  * Tests for system prompts and prompt formatting.
  */
 
+import { describe, it, expect } from 'vitest';
 import {
   SYSTEM_PROMPT,
   REACT_PROMPT_TEMPLATE,

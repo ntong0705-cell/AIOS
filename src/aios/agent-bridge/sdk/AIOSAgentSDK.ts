@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import type { Receipt, Mail } from '../../kernel/courier';
-import type { ISession } from '../../protocol/core';
+import type { ISession, StructuredReceipt } from '../../protocol/core';
+import { isStructuredReceipt } from '../../protocol/core';
 import type { SendOptions, SendResult } from '../types';
 import { FileSystemNotifier, WebSocketClientNotifier } from '../notifiers';
 import type { NotificationEvent } from '../types';
@@ -12,6 +13,9 @@ import {
     AIOSAgentProcessingError,
     AIOSAgentInitializationError
 } from '../errors';
+import { AIOSDevTools } from './devtools';
+import { HealthMonitor, getHealthMonitor } from '../health';
+import type { HealthCheckResult, HealthEvent, HealthEventHandler, HealthEventType } from '../health';
 
 /**
  * Configuration options for AIOSAgentSDK
@@ -37,8 +41,14 @@ export class AIOSAgentSDK {
     private config: Required<SDKConfig>;
     private notifier: FileSystemNotifier | WebSocketClientNotifier;
     private isWebSocketAvailable: boolean;
+    public devtools: AIOSDevTools;
+    public health: HealthMonitor;
+    private startTime: number;
+    private sessionCount = 0;
+    private messageQueueSize = 0;
 
     constructor(config: SDKConfig = {}) {
+        this.startTime = Date.now();
         this.config = {
             busRoot: config.busRoot || 'aios_bus',
             timeout: config.timeout || 60000,
@@ -50,6 +60,53 @@ export class AIOSAgentSDK {
         this.ensureDirectoryStructure();
         this.isWebSocketAvailable = this.detectWebSocket();
         this.notifier = this.createNotifier();
+        this.devtools = new AIOSDevTools(this);
+
+        // Initialize health monitoring
+        this.health = getHealthMonitor({
+            autoCheck: true,
+            debug: this.config.debug,
+            checkIntervalMs: 5000,
+            abnormalThresholdMs: 1000,
+        });
+
+        // Register SDK components with health monitor
+        this.initializeHealthMonitoring();
+    }
+
+    /**
+     * Initialize health monitoring for SDK components
+     */
+    private initializeHealthMonitoring(): void {
+        // Register the SDK itself as a component
+        this.health.registerComponent('sdk', {
+            name: 'sdk',
+            status: 'healthy',
+            operational: true,
+            errorCount: 0,
+            lastCheck: Date.now(),
+        });
+
+        // Register notifier component
+        this.health.setNotifier(this.notifier);
+
+        // Register file system component
+        this.health.registerComponent('filesystem', {
+            name: 'filesystem',
+            status: 'healthy',
+            operational: true,
+            errorCount: 0,
+            lastCheck: Date.now(),
+        });
+
+        // Register session manager component
+        this.health.registerComponent('sessionManager', {
+            name: 'sessionManager',
+            status: 'healthy',
+            operational: true,
+            errorCount: 0,
+            lastCheck: Date.now(),
+        });
     }
 
     /**
@@ -133,8 +190,17 @@ export class AIOSAgentSDK {
         const mailId = uuidv4();
         const sessionId = options.sessionId || `sess_${uuidv4().slice(0, 8)}`;
         const timestamp = Date.now();
+        const requestStartTime = Date.now();
 
         this.log('Sending message:', { mailId, sessionId, message: message.slice(0, 100) });
+
+        // Track message queue size
+        this.messageQueueSize++;
+        this.health.updateMessageQueueSize(this.messageQueueSize);
+
+        // Track session
+        this.sessionCount++;
+        this.health.updateSessionCount(this.sessionCount, this.sessionCount);
 
         // 1. Write mail to inbox
         const mail: Mail = {
@@ -148,6 +214,10 @@ export class AIOSAgentSDK {
             await this.writeMail(mail);
         } catch (error) {
             // Network/IO error during write
+            this.messageQueueSize--;
+            this.health.updateMessageQueueSize(this.messageQueueSize);
+            this.health.recordRequest(Date.now() - requestStartTime, false);
+            this.health.recordMessageProcessed(false);
             throw new AIOSAgentNetworkError(
                 `Failed to write mail to inbox: ${error instanceof Error ? error.message : String(error)}`,
                 error instanceof Error ? error : undefined
@@ -162,6 +232,10 @@ export class AIOSAgentSDK {
         // 2. If not waiting, return immediately
         const shouldWait = options.waitForCompletion ?? options.sync ?? false;
         if (!shouldWait) {
+            this.messageQueueSize--;
+            this.health.updateMessageQueueSize(this.messageQueueSize);
+            this.health.recordRequest(Date.now() - requestStartTime, true);
+            this.health.recordMessageProcessed(true);
             return {
                 mailId,
                 sessionId,
@@ -177,19 +251,28 @@ export class AIOSAgentSDK {
             }
 
             const receipt = await this.waitForReceipt(mailId, options.timeout);
+            const latencyMs = Date.now() - requestStartTime;
 
             if (options.onProgress) {
                 options.onProgress(receipt.success ? 'completed' : 'failed');
             }
 
+            this.messageQueueSize--;
+            this.health.updateMessageQueueSize(this.messageQueueSize);
+
             // Check if AIOS processing failed
             if (!receipt.success) {
+                this.health.recordRequest(latencyMs, false);
+                this.health.recordMessageProcessed(false);
                 throw new AIOSAgentProcessingError(
                     `AIOS failed to process message: ${receipt.error || 'Unknown error'}`,
                     mailId,
                     receipt.error
                 );
             }
+
+            this.health.recordRequest(latencyMs, true);
+            this.health.recordMessageProcessed(true);
 
             return {
                 mailId,
@@ -202,6 +285,11 @@ export class AIOSAgentSDK {
             if (options.onProgress) {
                 options.onProgress('failed');
             }
+
+            this.messageQueueSize--;
+            this.health.updateMessageQueueSize(this.messageQueueSize);
+            this.health.recordRequest(Date.now() - requestStartTime, false);
+            this.health.recordMessageProcessed(false);
 
             // Re-throw if already an AIOSAgentError
             if (error instanceof AIOSAgentTimeoutError ||
@@ -294,7 +382,7 @@ export class AIOSAgentSDK {
                         }
                     }
                 );
-                unsub = typeof notifierUnsub === 'function' ? notifierUnsub : () => notifierUnsub.unsubscribe();
+                unsub = notifierUnsub;
             } catch (error) {
                 this.log('Notifier subscription failed, falling back to receipt file watching:', error);
             }
@@ -491,20 +579,187 @@ export class AIOSAgentSDK {
      */
     dispose(): void {
         this.notifier.dispose();
+        this.health.dispose();
+    }
+
+    /**
+     * Parse a receipt and extract structured data in a type-safe manner.
+     * Supports both new format (data field) and legacy format (Markdown-wrapped content).
+     *
+     * @param receipt - The receipt to parse
+     * @returns The structured data with proper TypeScript type inference
+     *
+     * @example
+     * ```typescript
+     * const result = sdk.parseReceipt<{ status: string; items: string[] }>(receipt);
+     * if (result.success) {
+     *   console.log(result.data.items);
+     * }
+     * ```
+     */
+    parseReceipt<T = unknown>(receipt: Receipt | StructuredReceipt): {
+        success: boolean;
+        data?: T;
+        error?: string;
+        isLegacyFormat: boolean;
+    } {
+        // Check if it's a new format receipt with data field
+        if (receipt.data !== undefined) {
+            return {
+                success: receipt.success,
+                data: receipt.data as T,
+                error: receipt.error,
+                isLegacyFormat: false
+            };
+        }
+
+        // Legacy format: try to parse content
+        if (receipt.content) {
+            // Try to extract JSON from Markdown code blocks
+            const jsonMatch = receipt.content.match(/```(?:json)?\n?([\s\S]*?)```/);
+            if (jsonMatch) {
+                try {
+                    const parsed = JSON.parse(jsonMatch[1].trim()) as T;
+                    return {
+                        success: receipt.success,
+                        data: parsed,
+                        error: receipt.error,
+                        isLegacyFormat: true
+                    };
+                } catch (parseError) {
+                    return {
+                        success: false,
+                        data: jsonMatch[1].trim() as unknown as T,
+                        error: `Failed to parse JSON from Markdown: ${parseError instanceof Error ? parseError.message : String(parseError)}`,
+                        isLegacyFormat: true
+                    };
+                }
+            }
+
+            // Try parsing the entire content as JSON
+            try {
+                const parsed = JSON.parse(receipt.content) as T;
+                return {
+                    success: receipt.success,
+                    data: parsed,
+                    error: receipt.error,
+                    isLegacyFormat: true
+                };
+            } catch {
+                // Not valid JSON, return as string
+                return {
+                    success: receipt.success,
+                    data: receipt.content as unknown as T,
+                    error: receipt.error,
+                    isLegacyFormat: true
+                };
+            }
+        }
+
+        // No data or content available
+        return {
+            success: receipt.success,
+            error: receipt.error || 'No data or content in receipt',
+            isLegacyFormat: false
+        };
+    }
+
+    /**
+     * Type guard to check if a receipt is in the new structured format.
+     */
+    isStructuredReceipt(receipt: unknown): receipt is StructuredReceipt {
+        return isStructuredReceipt(receipt);
     }
 
     /**
      * Check the health status of the AIOS Agent Bridge SDK.
-     * Returns information about daemon status, notifier readiness, and WebSocket connection state.
+     * Returns comprehensive health information with 10+ metrics including:
+     * - SDK overall status
+     * - Component health (Direct Channel, Session Manager, Cache, etc.)
+     * - Connection pool statistics
+     * - Performance metrics (latency, throughput, error rate)
+     * - Memory usage statistics
+     * - Session and message queue statistics
+     * - Daemon and WebSocket connection status
+     *
+     * @returns Comprehensive health check result with 10+ metrics
+     *
+     * @example
+     * ```typescript
+     * const health = await sdk.healthCheck();
+     * console.log('Status:', health.status);
+     * console.log('Uptime:', health.uptime);
+     * console.log('Components:', health.components);
+     * console.log('Performance:', health.performance);
+     * console.log('Memory:', health.memory);
+     * ```
      */
-    async healthCheck(): Promise<{
+    async healthCheck(): Promise<HealthCheckResult> {
+        // Check if outbox directory is writable
+        const outboxPath = path.join(this.config.busRoot, 'outbox');
+        let outboxWritable = false;
+        try {
+            const testFile = path.join(outboxPath, `.health-check-${Date.now()}`);
+            fs.writeFileSync(testFile, '');
+            fs.unlinkSync(testFile);
+            outboxWritable = true;
+            this.health.updateComponent('filesystem', {
+                status: 'healthy',
+                operational: true,
+                errorCount: 0,
+            });
+        } catch (error) {
+            outboxWritable = false;
+            this.health.updateComponent('filesystem', {
+                status: 'unhealthy',
+                operational: false,
+                errorCount: 1,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+
+        // Update SDK component
+        this.health.updateComponent('sdk', {
+            status: outboxWritable ? 'healthy' : 'degraded',
+            operational: outboxWritable,
+            errorCount: outboxWritable ? 0 : 1,
+            metrics: {
+                busRoot: this.config.busRoot,
+                notifierType: this.config.notifierType,
+                uptime: Date.now() - this.startTime,
+            },
+        });
+
+        // Get comprehensive health check from HealthMonitor
+        const healthResult = await this.health.healthCheck();
+
+        // Update with SDK-specific checks
+        healthResult.outboxWritable = outboxWritable;
+        healthResult.daemonRunning = this.isWebSocketAvailable || outboxWritable;
+        healthResult.notifierReady = this.notifier !== null;
+
+        // Check WebSocket connection status
+        if (this.notifier instanceof WebSocketClientNotifier) {
+            healthResult.websocketConnected = this.isWebSocketAvailable;
+        }
+
+        return healthResult;
+    }
+
+    /**
+     * Get a simplified health status for quick checks.
+     * Returns basic health information without detailed metrics.
+     *
+     * @returns Simplified health status
+     */
+    async quickHealthCheck(): Promise<{
+        status: 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
         daemonRunning: boolean;
         notifierReady: boolean;
         websocketConnected?: boolean;
         outboxWritable: boolean;
-        config: SDKConfig;
+        uptime: number;
     }> {
-        // Check if outbox directory is writable
         const outboxPath = path.join(this.config.busRoot, 'outbox');
         let outboxWritable = false;
         try {
@@ -516,27 +771,88 @@ export class AIOSAgentSDK {
             outboxWritable = false;
         }
 
-        // Check if notifier is initialized
         const notifierReady = this.notifier !== null;
-
-        // Check WebSocket connection status
         let websocketConnected: boolean | undefined;
         if (this.notifier instanceof WebSocketClientNotifier) {
-            // WebSocketClientNotifier doesn't expose connection state directly
-            // We infer it from the notifier being initialized
             websocketConnected = this.isWebSocketAvailable;
         }
-
-        // Check if daemon is likely running (based on WebSocket availability or file system activity)
         const daemonRunning = this.isWebSocketAvailable || outboxWritable;
 
+        // Determine status
+        let status: 'healthy' | 'degraded' | 'unhealthy' | 'unknown' = 'unknown';
+        if (outboxWritable && notifierReady) {
+            status = 'healthy';
+        } else if (outboxWritable || notifierReady) {
+            status = 'degraded';
+        } else {
+            status = 'unhealthy';
+        }
+
         return {
+            status,
             daemonRunning,
             notifierReady,
             websocketConnected,
             outboxWritable,
-            config: { ...this.config }
+            uptime: Date.now() - this.startTime,
         };
+    }
+
+    /**
+     * Subscribe to health status change events.
+     * Allows monitoring of SDK health in real-time.
+     *
+     * @param event - Event type to subscribe to
+     * @param handler - Event handler function
+     * @returns Unsubscribe function
+     *
+     * @example
+     * ```typescript
+     * const unsubscribe = sdk.onHealthEvent('component_unhealthy', (event) => {
+     *   console.error('Component unhealthy:', event.component, event.message);
+     * });
+     *
+     * // Later: unsubscribe();
+     * ```
+     */
+    onHealthEvent(event: HealthEventType, handler: HealthEventHandler): () => void {
+        return this.health.on(event, handler);
+    }
+
+    /**
+     * Subscribe to all health events.
+     *
+     * @param handler - Event handler function
+     * @returns Unsubscribe function
+     *
+     * @example
+     * ```typescript
+     * const unsubscribe = sdk.onAnyHealthEvent((event) => {
+     *   console.log('Health event:', event.type, event.message);
+     * });
+     * ```
+     */
+    onAnyHealthEvent(handler: HealthEventHandler): () => void {
+        return this.health.onAny(handler);
+    }
+
+    /**
+     * Export monitoring data for external systems.
+     * Returns a JSON-serializable object with all metrics.
+     *
+     * @returns Exportable monitoring data
+     */
+    exportMetrics(): Record<string, unknown> {
+        return this.health.exportMetrics();
+    }
+
+    /**
+     * Export metrics in Prometheus-compatible format.
+     *
+     * @returns Prometheus-formatted metrics string
+     */
+    exportPrometheusMetrics(): string {
+        return this.health.exportPrometheusMetrics();
     }
 
     /**

@@ -70,10 +70,6 @@ export interface TMLMessage {
   snapshot?: string;
 }
 
-export interface TMLMessageRole {
-    // Redefining role because it's used in TMLMessage but might need more specific roles
-}
-
 export interface TMLPerceptionSnapshot {
   snapshot: string;
   timestamp: number;

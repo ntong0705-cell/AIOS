@@ -3,6 +3,7 @@
  * Tests for DrizzleSessionStore and database operations.
  */
 
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { DrizzleSessionStore } from '../../aios/kernel/stores/drizzle';
 import { createSession } from '../../aios/kernel/session/factory';
 import { createUserMessage, createAssistantMessage } from '../../aios/kernel/session/mutations';

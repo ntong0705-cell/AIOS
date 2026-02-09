@@ -3,6 +3,7 @@
  * Tests for session management functionality.
  */
 
+import { describe, it, expect, beforeEach } from 'vitest';
 import {
   createSession,
   generateSessionId,

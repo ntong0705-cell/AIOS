@@ -17,7 +17,7 @@ describe('TML End-to-End', () => {
       const session = createTMLSession();
       expect(session).toBeDefined();
       expect(session.id).toBeDefined();
-      expect(session.lastSnapshot).toBeDefined();
+      expect((session as { lastSnapshot?: string }).lastSnapshot).toBeDefined();
 
       // 2. Create messages and inject snapshot
       const messages = [
@@ -25,7 +25,7 @@ describe('TML End-to-End', () => {
         { role: 'user' as const, content: 'User message' },
       ];
 
-      const snapshot = session.lastSnapshot || 'Initial screen';
+      const snapshot = (session as { lastSnapshot?: string }).lastSnapshot || 'Initial screen';
       const result = injectSnapshot(messages, snapshot);
 
       // 3. Verify message history contains snapshot
@@ -282,7 +282,7 @@ describe('TML End-to-End', () => {
       const session = createTMLSession();
 
       expect(session.id).toBeDefined();
-      expect(session.lastSnapshot).toBeDefined();
+      expect((session as { lastSnapshot?: string }).lastSnapshot).toBeDefined();
       expect(session.turnCount).toBe(0);
       expect(session.history).toEqual([]);
     });

@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { TMLAgent } from './agent-tml';
 import type { ISession } from '../protocol/core';
+import { getVFSDispatcher } from './vfs/dispatcher';
 
 export interface Mail {
     id: string;
@@ -15,10 +16,22 @@ export interface Receipt {
     sessionId: string;
     success: boolean;
     snapshot?: string;
+    /** @deprecated Use `data` field for structured data instead */
     content?: string;
+    /** Structured data payload - preferred over content for new implementations */
+    data?: any;
     error?: string;
     status?: 'processing' | 'completed' | 'failed';
     timestamp: number;
+}
+
+/**
+ * Helper type to extract data from a receipt.
+ * Returns the structured data if available.
+ * Legacy content-based parsing is deprecated and removed.
+ */
+export function extractReceiptData<T = any>(receipt: Receipt): T | undefined {
+    return receipt.data as T;
 }
 
 /**
@@ -237,13 +250,93 @@ export class Courier {
 
             this.saveSession(mail.sessionId, output.session);
 
+            let content = output.tmlState?.content;
+            let snapshot = output.tmlState?.snapshot;
+
+            // Execute system actions if present
+            for (const action of output.actions) {
+                if (action.type === 'EXEC_SYS') {
+                    const dispatcher = getVFSDispatcher();
+                    let targetPath = action.payload.command;
+                    let operation: 'read' | 'write' | 'exec' = 'read';
+                    let execCmd: string | undefined;
+                    let execArgs: unknown[] = [];
+
+                    // Handle different command formats
+                    if (targetPath.startsWith('cat ')) {
+                        targetPath = targetPath.slice(4).trim();
+                        operation = 'read';
+                    } else if (action.payload.args && action.payload.args.length > 0) {
+                        // If args are provided separately, it's likely an EXEC
+                        operation = 'exec';
+                        execCmd = targetPath.split('/').pop();
+                        // If it's something like /sys/debug/dry_run, the path is /sys/debug
+                        targetPath = targetPath.split('/').slice(0, -1).join('/');
+                        execArgs = action.payload.args;
+                    } else if (targetPath.includes('/sys/debug/')) {
+                        // Default to read for debug nodes unless specified
+                        operation = 'read';
+                    }
+
+                    const result = await dispatcher.execute({
+                        path: targetPath,
+                        operation: operation,
+                        session: output.session,
+                        data: operation === 'exec' ? { cmd: execCmd, args: execArgs } : undefined
+                    });
+
+                    if (result.success) {
+                        // New format: Return structured data directly
+                        const { renderTML } = require('../tml/pipeline');
+                        const jsonResult = JSON.stringify(result.data, null, 2);
+                        // Keep content for backward compatibility, but also set data
+                        content = `<Box border="single" title="SYS_RESULT">\n\`\`\`json\n${jsonResult}\n\`\`\`\n</Box>`;
+                        snapshot = renderTML(content).snapshot;
+
+                        // Create receipt with both data (new) and content (legacy)
+                        const receipt: Receipt = {
+                            mailId: mail.id,
+                            sessionId: mail.sessionId,
+                            success: output.success,
+                            status: 'completed',
+                            snapshot: snapshot,
+                            data: result.data, // Structured data (new format)
+                            content: content,  // Legacy format for backward compatibility
+                            error: output.error,
+                            timestamp: Date.now()
+                        };
+
+                        fs.writeFileSync(outboxPath, JSON.stringify(receipt, null, 2));
+
+                        // Call onReceiptReady hook
+                        if (this.hooks.onReceiptReady) {
+                            try {
+                                await this.hooks.onReceiptReady(mailId, receipt);
+                            } catch (hookError) {
+                                console.error(`[Courier] onReceiptReady hook failed for ${mailId}:`, hookError);
+                            }
+                        }
+
+                        // Archive original mail
+                        const logPath = path.join(this.logsDir, `${Date.now()}_${fileName}`);
+                        fs.writeFileSync(logPath, mailRaw);
+                        return; // Skip the default receipt creation below
+                    } else {
+                        content = `<Box border="single" color="red" title="SYS_ERROR">\n${result.error}\n</Box>`;
+                        const { renderTML } = require('../tml/pipeline');
+                        snapshot = renderTML(content).snapshot;
+                    }
+                    break;
+                }
+            }
+
             const receipt: Receipt = {
                 mailId: mail.id,
                 sessionId: mail.sessionId,
                 success: output.success,
                 status: 'completed',
-                snapshot: output.tmlState?.snapshot,
-                content: output.tmlState?.content,
+                snapshot: snapshot,
+                content: content,
                 error: output.error,
                 timestamp: Date.now()
             };

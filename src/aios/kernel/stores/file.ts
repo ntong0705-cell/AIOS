@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { ISession } from '../protocol';
+import type { ISession } from '../../protocol';
 import type { ISessionStore } from './base';
 
 export class FileSessionStore implements ISessionStore {
@@ -38,5 +38,12 @@ export class FileSessionStore implements ISessionStore {
     return fs.readdirSync(this.sessionsDir)
       .filter(f => f.endsWith('.json'))
       .map(f => f.replace('.json', ''));
+  }
+
+  async clear(): Promise<void> {
+    const files = fs.readdirSync(this.sessionsDir).filter(f => f.endsWith('.json'));
+    for (const file of files) {
+      fs.unlinkSync(path.join(this.sessionsDir, file));
+    }
   }
 }

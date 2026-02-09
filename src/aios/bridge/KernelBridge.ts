@@ -16,15 +16,14 @@
  * ```
  */
 
-import type { ISession, IUIState } from '../protocol';
+import { StreamingTMLParser } from '../tml/parser';
+import type { ISession, IUIState } from '../protocol/core';
 import type { ToolResult } from '../kernel/types';
-import {
-  AIOSAgent,
-  createAgent,
-  InMemorySessionStore,
-  SessionManager,
-} from '../kernel';
-import type { StreamFrame } from '../kernel/streaming/types';
+import { cache } from 'react';
+import { AIOSAgent, createAgent } from '../kernel/agent';
+import { SessionManager } from '../kernel/session/manager';
+import { InMemorySessionStore } from '../kernel/stores/memory';
+import type { LLMTokenEvent } from '../kernel/streaming/types';
 import { isThinkingEvent, isToolCallEvent, isToolResultEvent, isFinalEvent, isErrorEvent } from '../kernel/streaming/guards';
 import { ServerRenderer, createServerRenderer, createMiniServerRenderer } from './ServerRenderer';
 import type { KernelBridgeConfig, ProcessInputOptions, ProcessInputResult, ProcessInputStreamResult } from './types';
@@ -35,21 +34,15 @@ import {
   buildErrorFrame,
 } from './frames';
 
-// ==========================================
-// KernelBridge Implementation
-// ==========================================
-
 /**
  * Main bridge class connecting Kernel output to Renderer.
- *
- * This class orchestrates the flow:
- * User Input -> Agent Processing -> VDOM Updates -> ANSI Rendering -> Stream Output
  */
 export class KernelBridge {
   private agent: AIOSAgent;
   private renderer: ServerRenderer;
   private sessionManager: SessionManager;
   private config: KernelBridgeConfig;
+  private tmlParser: StreamingTMLParser;
 
   /**
    * Create a new KernelBridge instance.
@@ -65,10 +58,21 @@ export class KernelBridge {
       ? createMiniServerRenderer()
       : createServerRenderer();
 
+    // Initialize TML Parser for streaming
+    this.tmlParser = new StreamingTMLParser();
+
     // Initialize session manager with store
     const store = config.sessionStore ?? new InMemorySessionStore(config.sessionTtlMs);
     this.sessionManager = new SessionManager(store);
   }
+
+  /**
+   * Cached session retrieval using React.cache()
+   * Prevents duplicate data fetching within the same request in Server Components
+   */
+  private getCachedSession = cache(async (sessionId: string): Promise<ISession | undefined> => {
+    return await this.sessionManager.getSession(sessionId);
+  });
 
   /**
    * Resolve a session from ID or create a new one.
@@ -77,7 +81,7 @@ export class KernelBridge {
     if (!sessionId) {
       return this.sessionManager.createSession();
     }
-    const existing = await this.sessionManager.getSession(sessionId);
+    const existing = await this.getCachedSession(sessionId);
     return existing ?? this.sessionManager.createSession();
   }
 
@@ -102,7 +106,7 @@ export class KernelBridge {
         try {
           // Send initial "thinking" frame
           if (options.streamFrames !== false) {
-            controller.enqueue(this.encode(this.renderFrame(buildThinkingFrame(session))));
+            controller.enqueue(this.encode(`A:${this.renderFrame(buildThinkingFrame(session))}`));
           }
 
           // Process through agent
@@ -118,7 +122,7 @@ export class KernelBridge {
 
           // Handle error case
           if (!result.success) {
-            controller.enqueue(this.encode(this.renderFrame(buildErrorFrame(result.error ?? 'Unknown error'))));
+            controller.enqueue(this.encode(`A:${this.renderFrame(buildErrorFrame(result.error ?? 'Unknown error'))}`));
             controller.close();
             return;
           }
@@ -127,13 +131,13 @@ export class KernelBridge {
           await this.sessionManager.getStore().save(result.session);
 
           // Render final frame
-          controller.enqueue(this.encode(this.renderFrame(result.session.ui)));
+          controller.enqueue(this.encode(`A:${this.renderFrame(result.session.ui)}`));
 
           controller.close();
         } catch (error) {
           // Handle unexpected errors
           const errorMessage = error instanceof Error ? error.message : String(error);
-          controller.enqueue(this.encode(this.renderFrame(buildErrorFrame(errorMessage))));
+          controller.enqueue(this.encode(`A:${this.renderFrame(buildErrorFrame(errorMessage))}`));
           controller.close();
         }
       },
@@ -194,37 +198,6 @@ export class KernelBridge {
 
   /**
    * Process user input with real-time streaming of intermediate frames.
-   *
-   * This method streams ANSI frames in real-time as the agent processes:
-   * - 'thinking' frame: Initial processing state
-   * - 'tool_call' frame: When a tool is invoked
-   * - 'tool_result' frame: When a tool execution completes
-   * - 'final' frame: Final UI state
-   * - 'error' frame: If an error occurs
-   *
-   * @param sessionId - Existing session ID (optional, creates new if not provided)
-   * @param message - User message to process
-   * @param options - Processing options
-   * @returns Object containing the stream, session info, and completion promise
-   *
-   * @example
-   * ```typescript
-   * const { stream, session, completed } = await bridge.processInputStream(
-   *   'sess_123',
-   *   'Show a welcome screen'
-   * );
-   *
-   * // Read from stream
-   * const reader = stream.getReader();
-   * while (true) {
-   *   const { done, value } = await reader.read();
-   *   if (done) break;
-   *   process.stdout.write(value);
-   * }
-   *
-   * // Wait for completion
-   * const finalSession = await completed;
-   * ```
    */
   async processInputStream(
     sessionId: string | undefined,
@@ -232,6 +205,7 @@ export class KernelBridge {
     options: ProcessInputOptions = {}
   ): Promise<ProcessInputStreamResult> {
     const session = await this.resolveSession(sessionId);
+    this.tmlParser.reset(); // Reset parser for new stream
 
     let finalSession = session;
     let resolveCompleted: (session: ISession) => void;
@@ -246,7 +220,6 @@ export class KernelBridge {
     const stream = new ReadableStream<Uint8Array>({
       start: async (controller) => {
         try {
-          // Get the streaming generator from the agent
           const eventStream = this.agent.processStream(
             {
               message,
@@ -258,76 +231,60 @@ export class KernelBridge {
               },
             },
             {
-              emitTokens: true, // Now we want tokens!
+              emitTokens: true,
               emitThinking: true,
               emitToolCalls: true,
               emitUIUpdates: true,
             }
           );
 
-          // Process events and emit frames
           for await (const event of eventStream) {
-            let frame: StreamFrame | null = null;
+            let frameAnsi: string | null = null;
 
             if (event.type === 'llm_token') {
-              // Only stream thoughts to the 'T:' (Chat) channel
-              // Actions (TML/JSON) are filtered out to avoid JSON clutter in chat history
               const tokenEvent = event as LLMTokenEvent;
+              
+              // Route content tokens to the text channel
               if (tokenEvent.isThought !== false) {
                 controller.enqueue(this.encode(`T:${tokenEvent.token}`));
+              }
+
+              // Update TML parser state and stream rendered ANSI frames
+              this.tmlParser.feed(tokenEvent.token);
+              const tmlFrame = this.tmlParser.getFrame();
+              
+              if (tmlFrame) {
+                controller.enqueue(this.encode(`A:${tmlFrame}`));
               }
               continue;
             }
 
             if (isThinkingEvent(event)) {
-              frame = {
-                ansi: this.renderFrame(buildThinkingFrame(session, event.thought)),
-                timestamp: event.timestamp,
-                type: 'thinking',
-              };
+              frameAnsi = this.renderFrame(buildThinkingFrame(session, event.thought));
             } else if (isToolCallEvent(event)) {
-              frame = {
-                ansi: this.renderFrame(buildToolCallFrame(session, event.toolName, event.parameters)),
-                timestamp: event.timestamp,
-                type: 'update',
-                metadata: { toolName: event.toolName },
-              };
+              frameAnsi = this.renderFrame(buildToolCallFrame(session, event.toolName, event.parameters));
             } else if (isToolResultEvent(event)) {
-              frame = {
-                ansi: this.renderFrame(buildToolResultFrame(session, event.toolName, event.result as ToolResult)),
-                timestamp: event.timestamp,
-                type: 'update',
-                metadata: { toolName: event.toolName },
-              };
+              frameAnsi = this.renderFrame(buildToolResultFrame(session, event.toolName, event.result as ToolResult));
             } else if (isFinalEvent(event)) {
               finalSession = event.session;
-              frame = {
-                ansi: this.renderFrame(event.session.ui),
-                timestamp: event.timestamp,
-                type: 'final',
-              };
+              // Final flush to ensure all tags are rendered in the final state
+              this.tmlParser.flush();
+              frameAnsi = this.tmlParser.getFrame() || this.renderFrame(event.session.ui);
             } else if (isErrorEvent(event)) {
-              frame = {
-                ansi: this.renderFrame(buildErrorFrame(event.error)),
-                timestamp: event.timestamp,
-                type: 'error',
-              };
+              frameAnsi = this.renderFrame(buildErrorFrame(event.error));
             }
 
-            if (frame) {
-              // Stream ANSI frames with 'A:' prefix
-              controller.enqueue(this.encode(`A:${frame.ansi}`));
+            if (frameAnsi) {
+              controller.enqueue(this.encode(`A:${frameAnsi}`));
             }
           }
 
-          // Save final session state
           await this.sessionManager.getStore().save(finalSession);
           resolveCompleted(finalSession);
           controller.close();
         } catch (error) {
-          // Handle unexpected errors
           const errorMessage = error instanceof Error ? error.message : String(error);
-          controller.enqueue(this.encode(this.renderFrame(buildErrorFrame(errorMessage))));
+          controller.enqueue(this.encode(`A:${this.renderFrame(buildErrorFrame(errorMessage))}`));
           rejectCompleted(error instanceof Error ? error : new Error(errorMessage));
           controller.close();
         }

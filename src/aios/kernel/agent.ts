@@ -11,7 +11,10 @@
  */
 
 import { OpenAI } from 'openai';
+import { createLogger } from '../../lib/logger';
 import type { ISession, IAgentAction, IVirtualNode, IUIState } from '../protocol/core';
+
+const logger = createLogger('agent');
 import type {
   AgentConfig,
   AgentInput,
@@ -615,7 +618,7 @@ export class AIOSAgent {
         success: true,
       };
     } catch (error) {
-      console.error('Agent processing error:', error);
+      logger.error({ error, sessionId: session.id }, 'Agent processing error');
       return createErrorOutput(error, session);
     }
   }

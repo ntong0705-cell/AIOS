@@ -9,7 +9,8 @@
 
 import { createOpenAI } from '@ai-sdk/openai';
 import { streamText, convertToModelMessages } from 'ai';
-import type { ISession, SystemMode } from '@/aios/protocol';
+import { cache } from 'react';
+import type { ISession, SystemMode } from '@/aios/protocol/core';
 import {
   consumeEnergy,
   increaseHeat,
@@ -60,10 +61,11 @@ interface MetabolismState {
 
 /**
  * Extract session from request or create new one
+ * Uses React.cache() to prevent duplicate data fetching in Server Components
  */
 async function getOrCreateSession(sessionId?: string): Promise<ISession> {
   if (sessionId) {
-    const session = await sessionStore.get(sessionId);
+    const session = await getCachedSession(sessionId);
     if (session) {
       return session;
     }
@@ -73,6 +75,14 @@ async function getOrCreateSession(sessionId?: string): Promise<ISession> {
   await sessionStore.save(newSession);
   return newSession;
 }
+
+/**
+ * Cached version of session retrieval using React.cache()
+ * Prevents duplicate data fetching within the same request
+ */
+const getCachedSession = cache(async (sessionId: string): Promise<ISession | undefined> => {
+  return await sessionStore.get(sessionId);
+});
 
 /**
  * Update session metabolism based on token usage

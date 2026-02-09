@@ -8,7 +8,7 @@
 
 import type { AnsiBuffer, AnsiStyle } from './ansi-buffer';
 import type { TMLNode, RenderContext, TMLTag, RenderBuffer } from './tags';
-import { cropString } from '../renderer/utils/text';
+import { cropString } from '../../lib/char-utils';
 import { getDiagnostics } from '../kernel/diagnostics';
 
 /**

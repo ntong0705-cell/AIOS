@@ -4,7 +4,7 @@
  */
 
 import type { ISession } from '../protocol';
-import type { InMemorySessionStore } from '../kernel';
+import type { ISessionStore } from '../kernel/stores/base';
 
 /**
  * Configuration options for KernelBridge.
@@ -15,7 +15,7 @@ export interface KernelBridgeConfig {
   /** Use mini renderer (30x20) instead of standard (80x24) */
   useMiniRenderer?: boolean;
   /** Custom session store (defaults to InMemorySessionStore) */
-  sessionStore?: InMemorySessionStore;
+  sessionStore?: ISessionStore;
   /** Session TTL in milliseconds (default: 1 hour) */
   sessionTtlMs?: number;
 }

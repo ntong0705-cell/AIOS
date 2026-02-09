@@ -10,7 +10,7 @@
  * All notifiers implement the INotifier interface from './base'.
  */
 
-export { INotifier, NotifierFactory, NotifierRegistry, NotifierManagerConfig } from './base';
+export type { INotifier, NotifierFactory, NotifierRegistry, NotifierManagerConfig } from './base';
 export { FileSystemNotifier } from './filesystem';
 export { WebSocketNotifier } from './websocket';
 export { WebSocketClientNotifier } from './websocket-client';

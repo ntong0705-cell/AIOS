@@ -632,7 +632,7 @@ export class StreamingTMLParser {
     getDiagnostics().logEvent(
       'TML_FLUSH',
       'Unclosed comment auto-closed during flush',
-      'DEBUG',
+      'INFO',
       { commentLength: this.commentBuffer.length }
     );
   }

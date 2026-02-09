@@ -286,5 +286,59 @@ program
         }
     });
 
+// Helper for debug commands
+async function handleDebugAction(
+    options: CLIOptions, 
+    action: (sdk: AIOSAgentSDK) => Promise<unknown>
+) {
+    const sdk = createSDK(options);
+    try {
+        const result = await action(sdk);
+        output(result, { json: options.json });
+        process.exit(0);
+    } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        if (options.json) {
+            output({ error: errorMessage }, { json: true });
+        } else {
+            console.error(`Debug Error: ${errorMessage}`);
+        }
+        process.exit(1);
+    } finally {
+        sdk.dispose();
+    }
+}
+
+// Command Group: debug
+const debug = program.command('debug').description('ANDT Debugging tools (Agent F12)');
+
+debug
+    .command('audit')
+    .description('Get context audit (cognitive load) for a session')
+    .argument('<sessionId>', 'Session ID to inspect')
+    .option('-j, --json', 'Output as JSON', false)
+    .action((sessionId, options) => handleDebugAction(options, sdk => sdk.devtools.inspect(sessionId).getPerformance()));
+
+debug
+    .command('trace')
+    .description('Get neural trace (causality) for a session')
+    .argument('<sessionId>', 'Session ID to inspect')
+    .option('-j, --json', 'Output as JSON', false)
+    .action((sessionId, options) => handleDebugAction(options, sdk => sdk.devtools.inspect(sessionId).getConsole()));
+
+debug
+    .command('roi')
+    .description('Get metabolic ROI (efficiency) for a session')
+    .argument('<sessionId>', 'Session ID to inspect')
+    .option('-j, --json', 'Output as JSON', false)
+    .action((sessionId, options) => handleDebugAction(options, sdk => sdk.devtools.inspect(sessionId).getMetabolicROI()));
+
+debug
+    .command('dry-run')
+    .description('Simulate TML rendering')
+    .argument('<tml>', 'TML code to simulate')
+    .option('-j, --json', 'Output as JSON', false)
+    .action((tml, options) => handleDebugAction(options, sdk => sdk.devtools.simulate(tml)));
+
 export { program };
 export default program;

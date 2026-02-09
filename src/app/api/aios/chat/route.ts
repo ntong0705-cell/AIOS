@@ -20,7 +20,9 @@
  */
 
 import { KernelBridge } from '@/aios/bridge';
-import { FileSessionStore } from '@/aios/kernel';
+import { FileSessionStore } from '@/aios/kernel/stores/file';
+import type { ISession } from '@/aios/protocol/core';
+import { cache } from 'react';
 
 // Global bridge instance using FileSessionStore for persistence and shared memory
 const bridge = new KernelBridge({
@@ -29,6 +31,14 @@ const bridge = new KernelBridge({
 
 // Constants for input validation
 const MAX_MESSAGE_LENGTH = 4000;
+
+/**
+ * Cached session retrieval using React.cache()
+ * Prevents duplicate data fetching within the same request in Server Components
+ */
+const getCachedSession = cache(async (sessionId: string): Promise<ISession | undefined> => {
+  return await bridge.getSession(sessionId);
+});
 
 /**
  * POST handler for AIOS chat endpoint.
@@ -130,7 +140,7 @@ export async function GET(request: Request): Promise<Response> {
 
   if (sessionId) {
     try {
-      const session = await bridge.getSession(sessionId);
+      const session = await getCachedSession(sessionId);
       if (!session) {
         return new Response(JSON.stringify({ error: 'Session not found' }), {
           status: 404,
@@ -152,26 +162,33 @@ export async function GET(request: Request): Promise<Response> {
     }
   }
 
-  const sessionCount = await bridge.getSessionCount();
-  
-  // Get all available sessions with metadata
+  // Parallelize independent async operations
+  const [sessionCount, ids] = await Promise.all([
+    bridge.getSessionCount(),
+    bridge.getSessionManager().listSessionIds().catch(() => [] as string[])
+  ]);
+
+  // Get all available sessions with metadata using async file operations
   let availableSessions: Array<{ id: string, mtime: number }> = [];
   try {
-    const ids = await bridge.getSessionManager().listSessionIds();
-    const fs = require('fs');
-    const path = require('path');
-    
-    availableSessions = ids.map(id => {
-      try {
-        return {
-          id,
-          mtime: fs.statSync(path.join('aios_bus/sessions', `${id}.json`)).mtimeMs
-        };
-      } catch (e) {
-        return { id, mtime: 0 };
-      }
-    }).sort((a, b) => b.mtime - a.mtime);
-  } catch (e) {}
+    const fs = await import('fs/promises');
+    const path = await import('path');
+
+    const sessionStats = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const stats = await fs.stat(path.join('aios_bus/sessions', `${id}.json`));
+          return { id, mtime: stats.mtimeMs };
+        } catch (e) {
+          return { id, mtime: 0 };
+        }
+      })
+    );
+
+    availableSessions = sessionStats.sort((a, b) => b.mtime - a.mtime);
+  } catch (e) {
+    // Silently handle errors and return empty sessions list
+  }
 
   return new Response(
     JSON.stringify({

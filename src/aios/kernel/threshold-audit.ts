@@ -7,9 +7,9 @@
  * 3. Latency Test - TML rendering performance
  */
 
-import { KernelDiagnostics, logSystemEvent, getDiagnostics } from './diagnostics.js';
-import { ContextScanner, getContextScanner, DEFAULT_MAX_CONTEXT_TOKENS } from './context-audit.js';
-import { StreamingTMLParser } from '../tml/parser.js';
+import { KernelDiagnostics, logSystemEvent, getDiagnostics } from './diagnostics';
+import { ContextScanner, getContextScanner, DEFAULT_MAX_CONTEXT_TOKENS } from './context-audit';
+import { StreamingTMLParser } from '../tml/parser';
 
 // ==========================================
 // Test Results
@@ -44,7 +44,7 @@ function runGhostingTest(): ThresholdResult {
       'TML_CLIP',
       `Content clipped at boundary (30,${10 + turn})`,
       'WARN',
-      { x: 30, y: 10 + turn, turn }
+      { x: 30, y: 10 + turn, turnId: turn }
     );
 
     // Read /sys/log via getFormattedLogs()
@@ -67,7 +67,7 @@ function runGhostingTest(): ThresholdResult {
 
   // Verify warnings persist across turns (not ghosted)
   const warningsPersist = tmlClipEvents.length === 3;
-  const allHaveTurnMetadata = tmlClipEvents.every(e => e.metadata?.turn !== undefined);
+  const allHaveTurnMetadata = tmlClipEvents.every(e => e.metadata?.turnId !== undefined);
 
   console.log(`All warnings have turn metadata: ${allHaveTurnMetadata}`);
 
@@ -92,7 +92,7 @@ function runGhostingTest(): ThresholdResult {
     measured: {
       tmlClipEvents: tmlClipEvents.length,
       totalEvents: snapshot.totalEvents,
-      eventsWithMetadata: tmlClipEvents.filter(e => e.metadata?.turn !== undefined).length,
+      eventsWithMetadata: tmlClipEvents.filter(e => e.metadata?.turnId !== undefined).length,
     },
     threshold: {
       requiredEvents: 3,
@@ -321,6 +321,6 @@ export function runThresholdAudit(): ThresholdResult[] {
 }
 
 // Run if executed directly
-if (import.meta.main) {
+if (require.main === module) {
   runThresholdAudit();
 }

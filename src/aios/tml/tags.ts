@@ -6,7 +6,7 @@
 import type { AnsiBuffer, AnsiStyle } from './ansi-buffer';
 import type { SimulationBuffer } from './simulation-buffer';
 import { BORDER_CHARS, type BorderStyle } from '../protocol';
-import { cropString, getStringWidth } from '../renderer/utils/text';
+import { cropString, getStringWidth } from '../../lib/char-utils';
 import type { RefRegistry } from './ref-registry';
 import type { StyleTracker } from './style-tracker';
 import { BaseRenderer } from './base-renderer';
@@ -16,7 +16,7 @@ export type RenderBuffer = AnsiBuffer | SimulationBuffer;
 
 /** TML Tag interface */
 export interface TMLTag {
-  name: 'Box' | 'Stack' | 'Ref' | 'Color' | 'Effect';
+  name: 'Box' | 'Stack' | 'Ref' | 'Color' | 'Effect' | 'Text' | 'List' | 'Input';
   attributes: Record<string, string>;
   children: TMLNode[];
 }

@@ -4,11 +4,13 @@
  */
 
 // ==========================================
-// 1. Virtual DOM (The UI Contract)
+// 1. Virtual DOM (The UI Contract) - @deprecated In favor of TML (src/aios/protocol/tml.ts)
 // ==========================================
 
+/** @deprecated Use TML tags instead */
 export type UIComponentType = 'box' | 'text' | 'list' | 'input';
 
+/** @deprecated Use ITMLNode instead */
 export interface IVirtualNode {
     id?: string; // Semantic ID (e.g., "submit-btn")
     type: UIComponentType;
@@ -19,6 +21,7 @@ export interface IVirtualNode {
     semanticRole?: string; // Role-based context (e.g., "status", "nav", "alert")
 }
 
+/** @deprecated Use TML tags instead */
 export interface IBox extends IVirtualNode {
     type: 'box';
     props: {
@@ -35,6 +38,7 @@ export interface IBox extends IVirtualNode {
     };
 }
 
+/** @deprecated Use TML tags instead */
 export interface IText extends IVirtualNode {
     type: 'text';
     props: {
@@ -47,6 +51,7 @@ export interface IText extends IVirtualNode {
     };
 }
 
+/** @deprecated Use TML tags instead */
 export interface IList extends IVirtualNode {
     type: 'list';
     props: {
@@ -58,6 +63,7 @@ export interface IList extends IVirtualNode {
     };
 }
 
+/** @deprecated Use TML tags instead */
 export interface IInput extends IVirtualNode {
     type: 'input';
     props: {
@@ -71,6 +77,7 @@ export interface IInput extends IVirtualNode {
 }
 
 // Root state object
+/** @deprecated Use ITMLState instead */
 export interface IUIState {
     root: IVirtualNode;
     focusedId?: string;
@@ -170,6 +177,8 @@ export interface SystemLogEvent {
         available?: number;
         overflow?: number;
         id?: string;
+        // TML parser fields
+        commentLength?: number;
     };
 }
 
@@ -196,6 +205,47 @@ export interface SystemLogSnapshot {
 // ==========================================
 // 5. ANDT Protocol Types
 // ==========================================
+
+/**
+ * Structured receipt data for type-safe receipt handling.
+ * This is the new format for receipts that contains structured data
+ * instead of Markdown-wrapped content.
+ */
+export interface StructuredReceipt {
+    /** Unique identifier for the mail this receipt is for */
+    mailId: string;
+    /** Session ID associated with this receipt */
+    sessionId: string;
+    /** Whether the processing was successful */
+    success: boolean;
+    /** Structured data payload - the primary way to return data */
+    data?: any;
+    /** Legacy content field for backward compatibility */
+    content?: string;
+    /** Visual snapshot/rendering of the output */
+    snapshot?: string;
+    /** Error message if processing failed */
+    error?: string;
+    /** Processing status */
+    status?: 'processing' | 'completed' | 'failed';
+    /** Timestamp when the receipt was generated */
+    timestamp: number;
+}
+
+/**
+ * Type guard to check if a receipt is in the new structured format.
+ */
+export function isStructuredReceipt(receipt: unknown): receipt is StructuredReceipt {
+    if (!receipt || typeof receipt !== 'object') return false;
+    const r = receipt as Record<string, unknown>;
+    return (
+        typeof r.mailId === 'string' &&
+        typeof r.sessionId === 'string' &&
+        typeof r.success === 'boolean' &&
+        typeof r.timestamp === 'number' &&
+        ('data' in r || 'content' in r) // Must have either data (new) or content (legacy)
+    );
+}
 
 /**
  * Dry-run simulation report for TML validation.

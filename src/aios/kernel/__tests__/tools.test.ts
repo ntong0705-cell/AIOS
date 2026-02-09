@@ -3,6 +3,7 @@
  * Tests for tool definitions and execution.
  */
 
+import { describe, it, expect } from 'vitest';
 import {
   TOOL_REGISTRY,
   ALL_TOOLS,

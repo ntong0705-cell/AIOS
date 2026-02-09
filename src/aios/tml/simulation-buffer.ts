@@ -7,7 +7,7 @@
  */
 
 import type { AnsiStyle } from './ansi-buffer';
-import { getStringWidth } from '../renderer/utils/text';
+import { getStringWidth } from '../../lib/char-utils';
 import { TERMINAL } from '../protocol';
 
 // ==========================================

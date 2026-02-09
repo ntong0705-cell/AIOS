@@ -1,17 +1,51 @@
 'use client';
 
-import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { 
-  Conversation, 
-  ConversationContent, 
-  ConversationScrollButton 
-} from '@/components/ai-elements/conversation';
-import { 
-  Message, 
-  MessageContent, 
-  MessageResponse 
-} from '@/components/ai-elements/message';
-import { Terminal } from '@/components/ai-elements/terminal';
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import useSWR from 'swr';
+import dynamic from 'next/dynamic';
+import { storage } from '@/lib/storage';
+
+// Dynamic imports for code splitting
+const Terminal = dynamic(
+  () => import('@/components/ai-elements/terminal').then(mod => mod.Terminal),
+  {
+    loading: () => (
+      <div className="w-full h-full flex items-center justify-center bg-zinc-100/50">
+        <div className="text-xs text-zinc-400 font-mono">INITIALIZING TERMINAL...</div>
+      </div>
+    )
+  }
+);
+
+const Conversation = dynamic(
+  () => import('@/components/ai-elements/conversation').then(mod => mod.Conversation),
+  { ssr: false }
+);
+
+const ConversationContent = dynamic(
+  () => import('@/components/ai-elements/conversation').then(mod => mod.ConversationContent),
+  { ssr: false }
+);
+
+const ConversationScrollButton = dynamic(
+  () => import('@/components/ai-elements/conversation').then(mod => mod.ConversationScrollButton),
+  { ssr: false }
+);
+
+const Message = dynamic(
+  () => import('@/components/ai-elements/message').then(mod => mod.Message),
+  { ssr: false }
+);
+
+const MessageContent = dynamic(
+  () => import('@/components/ai-elements/message').then(mod => mod.MessageContent),
+  { ssr: false }
+);
+
+const MessageResponse = dynamic(
+  () => import('@/components/ai-elements/message').then(mod => mod.MessageResponse),
+  { ssr: false }
+);
 
 // ==========================================
 // Types
@@ -63,72 +97,119 @@ export default function AIOSPage(): React.ReactElement {
   // Refs
   const abortControllerRef = useRef<AbortController | null>(null);
 
+  // SWR fetcher
+  const fetcher = useCallback(async (url: string) => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return response.json();
+  }, []);
+
+  // SWR: Fetch available sessions
+  const { data: sessionsData, mutate: mutateSessions } = useSWR(
+    '/api/aios/chat',
+    fetcher,
+    {
+      revalidateOnFocus: false,
+      errorRetryCount: 3,
+      dedupingInterval: 5000,
+    }
+  );
+
+  // Update available sessions when SWR data changes
+  useEffect(() => {
+    if (sessionsData?.sessions) {
+      setAvailableSessions(sessionsData.sessions);
+    }
+  }, [sessionsData]);
+
+  // SWR: Fetch history for selected session
+  const [historySessionId, setHistorySessionId] = useState<string | null>(null);
+
+  const { data: historyData, error: historyError, isLoading: historyLoading } = useSWR(
+    historySessionId ? `/api/aios/chat?sessionId=${historySessionId}` : null,
+    fetcher,
+    {
+      revalidateOnFocus: false,
+      errorRetryCount: 3,
+      dedupingInterval: 5000,
+    }
+  );
+
+  // Process history data when it changes
+  useEffect(() => {
+    if (historyData && historySessionId) {
+      const now = Date.now();
+      const historyMessages: ChatMessage[] = historyData.history
+        .filter((msg: APIHistoryMessage) => msg.role === 'user' || msg.role === 'assistant')
+        .map((msg: APIHistoryMessage, index: number) => ({
+          id: `msg_hist_${index}_${now}`,
+          role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
+          content: msg.content,
+          timestamp: msg.timestamp || now
+        }));
+
+      setMessages(historyMessages);
+      setSession({ id: historySessionId, created: false });
+      storage.set('aios_session_id', historySessionId);
+
+      if (historyData.lastSnapshot) {
+        setCurrentTerminalOutput(historyData.lastSnapshot);
+      } else {
+        setCurrentTerminalOutput("SESSION LOADED\nREADY.");
+      }
+    }
+  }, [historyData, historySessionId]);
+
+  // Handle history fetch errors
+  useEffect(() => {
+    if (historyError) {
+      console.error('Failed to load history:', historyError);
+    }
+  }, [historyError]);
+
   /**
    * Fetch history for an existing session.
    */
-  const fetchHistory = useCallback(async (sessionId: string) => {
-    try {
-      const response = await fetch(`/api/aios/chat?sessionId=${sessionId}`);
-      if (response.ok) {
-        const data: APIHistoryResponse = await response.json();
-        const historyMessages: ChatMessage[] = data.history.map((msg, index: number) => ({
-          id: `msg_hist_${index}_${Date.now()}`,
-          role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
-          content: msg.content,
-          timestamp: msg.timestamp || Date.now()
-        })).filter(msg => msg.role === 'user' || msg.role === 'assistant');
-        
-        setMessages(historyMessages);
-        setSession({ id: sessionId, created: false });
-        localStorage.setItem('aios_session_id', sessionId);
-        
-        if (data.lastSnapshot) {
-          setCurrentTerminalOutput(data.lastSnapshot);
-        } else {
-          setCurrentTerminalOutput("SESSION LOADED\nREADY.");
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load history:', err);
-    }
+  const fetchHistory = useCallback((sessionId: string) => {
+    setHistorySessionId(sessionId);
   }, []);
 
   /**
    * Refresh the list of available sessions from the server.
    */
   const refreshSessions = useCallback(async (targetId?: string | null) => {
-    try {
-      const response = await fetch('/api/aios/chat');
-      if (response.ok) {
-        const data = await response.json();
-        const sessions = data.sessions || [];
-        setAvailableSessions(sessions);
-        
-        // If no target provided, use the latest one from server if we don't have one in state
-        const idToLoad = targetId || localStorage.getItem('aios_session_id') || data.lastActiveSessionId;
-        if (idToLoad && !session) {
-          fetchHistory(idToLoad);
-        }
+    // Trigger SWR revalidation
+    const data = await mutateSessions();
+
+    if (data) {
+      const sessions = data.sessions || [];
+      setAvailableSessions(sessions);
+
+      // If no target provided, use the latest one from server if we don't have one in state
+      const idToLoad = targetId || storage.get('aios_session_id') || data.lastActiveSessionId;
+      if (idToLoad && !session) {
+        fetchHistory(idToLoad);
       }
-    } catch (err) {
-      console.error('Failed to refresh sessions:', err);
     }
-  }, [session, fetchHistory]);
+  }, [session, fetchHistory, mutateSessions]);
 
   // Load available sessions and last session on mount
   useEffect(() => {
     refreshSessions();
-  }, [refreshSessions]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /**
    * Create a completely new session.
    */
-  const handleNewSession = () => {
-    localStorage.removeItem('aios_session_id');
+  const handleNewSession = useCallback(() => {
+    storage.remove('aios_session_id');
     setSession(null);
     setMessages([]);
     setCurrentTerminalOutput("NEW SESSION INITIALIZED\nWAITING FOR INPUT...");
-  };
+  }, []);
 
   /**
    * Handle form submission.
@@ -182,7 +263,7 @@ export default function AIOSPage(): React.ReactElement {
       const newSessionId = response.headers.get('X-Session-ID');
       if (newSessionId && (!session || session.id !== newSessionId)) {
         setSession({ id: newSessionId, created: !session });
-        localStorage.setItem('aios_session_id', newSessionId);
+        storage.set('aios_session_id', newSessionId);
         refreshSessions(newSessionId);
       }
 
@@ -232,6 +313,29 @@ export default function AIOSPage(): React.ReactElement {
     }
   }, [inputValue, isLoading, session, refreshSessions]);
 
+  // Optimized event handlers with useCallback
+  const handleSessionSelect = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
+    fetchHistory(e.target.value);
+  }, [fetchHistory]);
+
+  const handlePurgeView = useCallback(() => {
+    setMessages([]);
+    setSession(null);
+    setCurrentTerminalOutput('');
+    storage.remove('aios_session_id');
+    refreshSessions();
+  }, [refreshSessions]);
+
+  const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setInputValue(e.target.value);
+  }, []);
+
+  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      handleSubmit();
+    }
+  }, [handleSubmit]);
+
   return (
     <div className="flex flex-col h-screen bg-zinc-50 text-zinc-900 font-sans">
       {/* Top Header */}
@@ -245,8 +349,9 @@ export default function AIOSPage(): React.ReactElement {
               <h1 className="text-sm font-semibold">AIOS Terminal v1.0</h1>
               <select
                 value={session?.id || ''}
-                onChange={(e) => fetchHistory(e.target.value)}
-                className="bg-white border border-zinc-300 rounded text-[10px] px-2 py-0.5 outline-none focus:border-green-500 font-mono cursor-pointer hover:bg-zinc-50 transition-colors">
+                onChange={handleSessionSelect}
+                disabled={historyLoading}
+                className="bg-white border border-zinc-300 rounded text-[10px] px-2 py-0.5 outline-none focus:border-green-500 font-mono cursor-pointer hover:bg-zinc-50 transition-colors disabled:opacity-50">
                 <option value="" disabled>SELECT_SESSION</option>
                 {availableSessions.map(s => (
                   <option key={s.id} value={s.id}>
@@ -269,7 +374,7 @@ export default function AIOSPage(): React.ReactElement {
             NEW_SESSION
           </button>
           <button
-            onClick={() => { setMessages([]); setSession(null); setCurrentTerminalOutput(''); localStorage.removeItem('aios_session_id'); refreshSessions(); }}
+            onClick={handlePurgeView}
             className="text-[10px] px-2 py-1 hover:bg-red-50 hover:text-red-600 rounded border border-zinc-300 transition-colors"
           >
             PURGE_VIEW
@@ -334,8 +439,8 @@ export default function AIOSPage(): React.ReactElement {
               <input
                 type="text"
                 value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+                onChange={handleInputChange}
+                onKeyDown={handleKeyDown}
                 disabled={isLoading}
                 placeholder={isLoading ? "THINKING..." : "EXECUTE COMMAND..."}
                 className="w-full bg-white border border-zinc-300 rounded-lg py-3 px-4 pl-10 text-sm focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500 transition-all placeholder:text-zinc-400 disabled:opacity-50"

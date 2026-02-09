@@ -4,8 +4,12 @@
  * Session state update functions (pure functions).
  */
 
+import { produce } from 'immer';
 import type { ISession, IVirtualNode, SystemMode } from '../../protocol/core';
 import type { Message, UserMessage, AssistantMessage, ToolMessage } from '../types';
+import { createLogger } from '../../../lib/logger';
+
+const logger = createLogger('session-mutations');
 
 // ==========================================
 // Security Utilities
@@ -35,15 +39,11 @@ export function sanitizeContextUpdates(updates: Record<string, any>): Record<str
 // ==========================================
 
 /**
- * Helper to update session with new lastActivity timestamp.
- * Ensures monotonic timestamps (never decreases).
+ * Updates session activity timestamp within an Immer draft.
  */
-function withUpdatedActivity(session: ISession, timestamp?: number): ISession['context'] {
+function updateActivity(draft: ISession, timestamp?: number): void {
   const now = timestamp ?? Date.now();
-  return {
-    ...session.context,
-    lastActivity: Math.max(now, session.context.lastActivity + 1),
-  };
+  draft.context.lastActivity = Math.max(now, (draft.context.lastActivity || 0) + 1);
 }
 
 // ==========================================
@@ -58,39 +58,39 @@ export function updateSessionUI(
   root: IVirtualNode,
   focusedId?: string
 ): ISession {
-  const now = Math.max(Date.now(), session.ui.lastUpdated + 1);
-  return {
-    ...session,
-    ui: {
-      root,
-      focusedId: focusedId ?? session.ui.focusedId,
-      theme: session.ui.theme,
-      lastUpdated: now,
-    },
-    context: withUpdatedActivity(session, now),
-  };
+  return produce(session, (draft) => {
+    const now = Math.max(Date.now(), (draft.ui.lastUpdated || 0) + 1);
+    draft.ui.root = root as any;
+    if (focusedId !== undefined) {
+      draft.ui.focusedId = focusedId;
+    }
+    draft.ui.lastUpdated = now;
+    updateActivity(draft, now);
+    
+    logger.debug({ sessionId: draft.id, now }, 'UI updated');
+  });
 }
 
 /**
  * Adds a message to the session history.
  */
 export function addMessageToHistory(session: ISession, message: Message): ISession {
-  return {
-    ...session,
-    history: [...session.history, message],
-    context: withUpdatedActivity(session),
-  };
+  return produce(session, (draft) => {
+    draft.history.push(message as any);
+    updateActivity(draft);
+    
+    logger.debug({ sessionId: draft.id, role: message.role }, 'Message added to history');
+  });
 }
 
 /**
  * Increments the turn counter in session.
  */
 export function incrementTurn(session: ISession): ISession {
-  return {
-    ...session,
-    turnCount: session.turnCount + 1,
-    context: withUpdatedActivity(session),
-  };
+  return produce(session, (draft) => {
+    draft.turnCount = (draft.turnCount || 0) + 1;
+    updateActivity(draft);
+  });
 }
 
 // ==========================================
@@ -147,26 +147,23 @@ export function updateSessionContext(
   session: ISession,
   updates: Record<string, any>
 ): ISession {
-  // Sanitize updates to prevent prototype pollution
-  const sanitizedUpdates = sanitizeContextUpdates(updates);
-
-  return {
-    ...session,
-    context: {
-      ...session.context,
-      ...sanitizedUpdates,
-      lastActivity: Date.now(),
-    },
-  };
+  return produce(session, (draft) => {
+    const sanitizedUpdates = sanitizeContextUpdates(updates);
+    Object.assign(draft.context, sanitizedUpdates);
+    draft.context.lastActivity = Date.now();
+    
+    logger.debug({ sessionId: draft.id, keys: Object.keys(sanitizedUpdates) }, 'Context updated');
+  });
 }
 
 /**
  * Updates the system mode.
  */
 export function updateSystemMode(session: ISession, mode: SystemMode): ISession {
-  return {
-    ...session,
-    mode,
-    context: withUpdatedActivity(session),
-  };
+  return produce(session, (draft) => {
+    draft.mode = mode as any;
+    updateActivity(draft);
+    
+    logger.info({ sessionId: draft.id, mode: mode.type }, 'System mode changed');
+  });
 }

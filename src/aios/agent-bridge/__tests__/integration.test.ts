@@ -544,7 +544,7 @@ describe('AIOS Agent Bridge Integration Tests', () => {
             expect(wsNotification.type).toBe('receipt_ready');
 
             // Verify both have the same receipt
-            expect(fsNotification.receipt.mailId).toBe(wsNotification.receipt.mailId);
+            expect(fsNotification.receipt?.mailId).toBe(wsNotification.receipt?.mailId);
 
             ws.close();
         });

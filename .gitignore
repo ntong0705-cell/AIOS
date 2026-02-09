@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# AIOS Bus & Logs
+/aios_bus/
+/aios_bus_demo/
+/aios_bus_reflection/
+*.log
+nul

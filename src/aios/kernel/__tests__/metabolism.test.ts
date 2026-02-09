@@ -3,6 +3,7 @@
  * Tests for energy consumption, heat accumulation, and INTERRUPT mode.
  */
 
+import { describe, it, expect, beforeEach } from 'vitest';
 import { createSession } from '../session/factory';
 import {
   consumeEnergy,

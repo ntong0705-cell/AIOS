@@ -38,3 +38,104 @@ export function isWideChar(char: string): boolean {
     (code >= 0x2700 && code <= 0x27bf)
   );
 }
+
+/**
+ * Calculates the total visual width of a string in a terminal grid.
+ * Accounts for ANSI escape codes (0 width) and wide characters (2 width).
+ */
+export function getStringWidth(text: string): number {
+  if (!text) return 0;
+
+  // Remove ANSI escape codes before calculating width
+  const cleanText = text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+
+  let width = 0;
+  for (const char of cleanText) {
+    width += isWideChar(char) ? 2 : 1;
+  }
+  return width;
+}
+
+/**
+ * Crops a string to a specific visual width.
+ * Correctly handles multi-byte and wide characters.
+ */
+export function cropString(text: string, maxWidth: number): string {
+  if (!text || maxWidth <= 0) return '';
+  if (getStringWidth(text) <= maxWidth) return text;
+
+  let result = '';
+  let currentWidth = 0;
+
+  for (const char of text) {
+    const charWidth = isWideChar(char) ? 2 : 1;
+    if (currentWidth + charWidth > maxWidth) break;
+    result += char;
+    currentWidth += charWidth;
+  }
+
+  return result;
+}
+
+/**
+ * Wraps text into lines based on a maximum visual width.
+ */
+export function wrapText(text: string, maxWidth: number): string[] {
+  if (!text) return [''];
+  if (maxWidth <= 0) return [text];
+
+  const lines: string[] = [];
+  const words = text.split(/(\s+)/);
+  let currentLine = '';
+
+  for (const word of words) {
+    const wordWidth = getStringWidth(word);
+    const lineWidth = getStringWidth(currentLine);
+
+    if (lineWidth + wordWidth <= maxWidth) {
+      currentLine += word;
+    } else {
+      if (currentLine) lines.push(currentLine);
+      
+      // If a single word is wider than maxWidth, force-split it
+      if (wordWidth > maxWidth) {
+        let remaining = word;
+        while (getStringWidth(remaining) > maxWidth) {
+          const chunk = cropString(remaining, maxWidth);
+          lines.push(chunk);
+          remaining = remaining.slice(chunk.length);
+        }
+        currentLine = remaining;
+      } else {
+        currentLine = word.trimStart();
+      }
+    }
+  }
+
+  if (currentLine) lines.push(currentLine);
+  return lines;
+}
+
+/**
+ * Pads a string to a target visual width.
+ */
+export function padToWidth(
+  text: string,
+  width: number,
+  align: 'left' | 'right' | 'center' = 'left',
+  char: string = ' '
+): string {
+  const currentWidth = getStringWidth(text);
+  if (currentWidth >= width) return text;
+
+  const totalPadding = width - currentWidth;
+  if (align === 'left') {
+    return text + char.repeat(totalPadding);
+  } else if (align === 'right') {
+    return char.repeat(totalPadding) + text;
+  } else {
+    const leftPadding = Math.floor(totalPadding / 2);
+    const rightPadding = totalPadding - leftPadding;
+    return char.repeat(leftPadding) + text + char.repeat(rightPadding);
+  }
+}

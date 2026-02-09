@@ -245,7 +245,7 @@ Line 2
     it('should complete full perception cycle', () => {
       // 1. Create session with initial UI
       const session = createTMLSession();
-      expect(session.lastSnapshot).toBeDefined();
+      expect((session as { lastSnapshot?: string }).lastSnapshot).toBeDefined();
 
       // 2. Parse some TML to update the snapshot
       const parser = new StreamingTMLParser();

@@ -11,97 +11,13 @@ import { createNavigateAction } from './action-builders';
 
 /**
  * Tool definition for UPDATE_UI.
+ * @deprecated Use TML tags (<box>, <text>, etc.) directly in response stream.
  */
 export const updateUITool: ToolDefinition = {
   name: 'UPDATE_UI',
-  description: `Update the terminal UI with a new VDOM tree.
-
-This is the PRIMARY tool for ALL UI rendering. Use this to display any content, create interactive forms, menus, or layouts. The VDOM supports four component types:
-
-1. **box** - Container component with optional borders, padding, and layout direction
-   - Use for: grouping elements, creating panels, defining layouts
-   - Props: borderStyle ('single'|'double'|'round'|'classic'), title, padding, flexDirection ('row'|'column')
-
-2. **text** - Static text display with formatting options
-   - Use for: labels, messages, headers, content display
-   - Props: content (required), color, bold, wrap
-
-3. **list** - Interactive menu or selection list
-   - Use for: menus, option selectors, navigation lists
-   - Props: items (array of {id, label, metadata?}), selectedIndex, title
-
-4. **input** - Text input field for user data entry
-   - Use for: forms, text entry, password fields
-   - Props: label, placeholder, value, type ('text'|'password'|'number'), focused
-
----
-
-**List Component Examples:**
-
-Basic menu:
-{ type: "list", props: { title: "Main Menu", items: [{id: "1", label: "Option 1"}, {id: "2", label: "Option 2"}], selectedIndex: 0 } }
-
-Selection list with metadata:
-{ type: "list", props: { title: "Files", items: [{id: "file1", label: "document.txt", metadata: {size: "2KB", modified: "2024-01-01"}}, {id: "file2", label: "image.png", metadata: {size: "1.5MB", modified: "2024-01-02"}}], selectedIndex: 0 } }
-
----
-
-**Input Component Examples:**
-
-Text input with label:
-{ type: "input", props: { label: "Username", placeholder: "Enter username...", value: "", focused: true } }
-
-Password input:
-{ type: "input", props: { label: "Password", type: "password", value: "", focused: false } }
-
-Number input:
-{ type: "input", props: { label: "Age", type: "number", placeholder: "Enter your age", value: "" } }
-
----
-
-**Box Component Examples:**
-
-Container with border:
-{ type: "box", props: { borderStyle: "single", title: "My App", padding: 1 }, children: [...] }
-
-Row layout (horizontal):
-{ type: "box", props: { flexDirection: "row" }, children: [...] }
-
-Column layout (vertical):
-{ type: "box", props: { flexDirection: "column" }, children: [...] }
-
----
-
-**Text Component Examples:**
-
-Colored text:
-{ type: "text", props: { content: "Hello!", color: "green", bold: true } }
-
-Plain text:
-{ type: "text", props: { content: "Welcome to the system." } }
-
----
-
-**Complete Complex Example (Login Form):**
-
-{
-  type: "box",
-  props: { borderStyle: "round", title: "Login Form", padding: 1 },
-  children: [
-    { type: "text", props: { content: "Please enter your credentials:" } },
-    { type: "input", props: { label: "Username", placeholder: "Enter username...", focused: true } },
-    { type: "input", props: { label: "Password", type: "password" } },
-    { type: "list", props: { items: [{id: "login", label: "Login"}, {id: "cancel", label: "Cancel"}], selectedIndex: 0 } }
-  ]
-}
-
----
-
-**Important Notes:**
-- Always set 'focused: true' on the input the user should interact with first
-- Use 'selectedIndex' to highlight the current menu option (0-based indexing)
-- Box children are rendered in order (top-to-bottom for column, left-to-right for row)
-- Nested boxes can create complex layouts`,
+  description: `[DEPRECATED] DO NOT USE THIS TOOL. 
+Emit TML tags (<box>, <text>, <list>, <input>) directly in your response text stream instead.
+TML is 10x more token-efficient and supports real-time streaming.`,
   parameters: {
     type: 'object',
     properties: {

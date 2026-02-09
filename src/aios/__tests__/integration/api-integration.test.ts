@@ -49,7 +49,7 @@ describe('API Integration Test Suite', () => {
       // Verify session was created properly
       expect(session).toBeDefined();
       expect(session.id).toBeDefined();
-      expect(session.lastSnapshot).toBeDefined();
+      expect((session as { lastSnapshot?: string }).lastSnapshot).toBeDefined();
 
       // Verify snapshot contains expected rendering
       expect(snapshot).toContain('Status');
@@ -119,7 +119,7 @@ describe('API Integration Test Suite', () => {
     it('should inject snapshot into context for second turn', () => {
       // Create initial session
       const session = createTMLSession();
-      const initialSnapshot = session.lastSnapshot || 'Initial screen';
+      const initialSnapshot = (session as { lastSnapshot?: string }).lastSnapshot || 'Initial screen';
 
       // Create messages simulating first turn
       const messages = [
@@ -130,7 +130,7 @@ describe('API Integration Test Suite', () => {
       ];
 
       // Inject snapshot for second turn
-      const result = injectSnapshot(messages, initialSnapshot);
+      const result = injectSnapshot(messages, initialSnapshot || 'Initial screen');
 
       // Verify snapshot is injected after system prompt
       expect(result.length).toBe(messages.length + 1);
@@ -326,9 +326,9 @@ describe('API Integration Test Suite', () => {
   describe('Diagnostics System Validation', () => {
     it('should record system events in debug mode', () => {
       // Log various system events
-      diagnostics.logEvent('TML_PARSE_ERR', 'Failed to parse tag', 'ERROR', { tag: 'Boxx' });
+      diagnostics.logEvent('TML_PARSE_ERR', 'Failed to parse tag', 'ERROR', { tagName: 'Boxx' });
       diagnostics.logEvent('TML_CLIP', 'Content clipped at boundary', 'WARN', { x: 30, y: 20 });
-      diagnostics.logEvent('METABOLIC_SPIKE', 'High visual heat detected', 'WARN', { heat: 85 });
+      diagnostics.logEvent('METABOLIC_SPIKE', 'High visual heat detected', 'WARN', { currentHeat: 85 });
 
       const events = diagnostics.getAllEvents();
 
@@ -341,7 +341,7 @@ describe('API Integration Test Suite', () => {
     it('should include context audit data in session when debug mode is enabled', () => {
       // Create session with debug mode
       const session = createTMLSession({ debug: true });
-      (session as ISession & { mode: { debug: boolean } }).mode = { debug: true };
+      (session as ISession & { mode: { type: 'BOOT'; debug: boolean } }).mode = { type: 'BOOT', debug: true };
 
       // Start a context audit cycle
       contextScanner.startCycle(session.id, 1, 1500);
@@ -374,7 +374,7 @@ describe('API Integration Test Suite', () => {
 
     it('should generate formatted logs for system console', () => {
       diagnostics.logEvent('VFS_DENIED', 'Access denied to /sys/config', 'ERROR', { path: '/sys/config' });
-      diagnostics.logEvent('CONTEXT_CRITICAL', 'Context window pressure high', 'ERROR', { pressure: 0.85 });
+      diagnostics.logEvent('CONTEXT_CRITICAL', 'Context window pressure high', 'ERROR', { value: 0.85 });
 
       const formattedLogs = diagnostics.getFormattedLogs();
 
@@ -455,7 +455,7 @@ describe('API Integration Test Suite', () => {
         { role: 'system' as const, content: 'System prompt' },
         { role: 'user' as const, content: 'Show status' },
       ];
-      const snapshot = session.lastSnapshot || 'Initial';
+      const snapshot = (session as { lastSnapshot?: string }).lastSnapshot || 'Initial';
       // Don't pass session to avoid debug mode path with require issues
       const messagesWithSnapshot = injectSnapshot(messages, snapshot);
 

@@ -4,7 +4,7 @@
  */
 
 import { ANSI_COLORS, ANSI_RESET } from '../bridge/ansi';
-import { getStringWidth, cropString } from '../renderer/utils/text';
+import { getStringWidth, cropString } from '../../lib/char-utils';
 import { getDiagnostics } from '../kernel/diagnostics';
 
 /** ANSI style attributes */

@@ -19,7 +19,10 @@ import {
   getCompactBorderStyle,
 } from '../utils';
 import { RefIndexer } from '../layout';
-import { Spinner, ProgressBar, GlitchOverlay, Typewriter } from '../components';
+import { Spinner } from '../components/spinner';
+import { ProgressBar } from '../components/progress-bar';
+import { GlitchOverlay } from '../components/glitch';
+import { Typewriter } from '../components/typewriter';
 import type { IVirtualNode, IBox, ISession } from '../../protocol/core';
 
 describe('getStringWidth', () => {

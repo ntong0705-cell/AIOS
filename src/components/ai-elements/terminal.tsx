@@ -10,6 +10,7 @@ import {
   type HTMLAttributes,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -43,9 +44,17 @@ export const Terminal = ({
   className,
   children,
   ...props
-}: TerminalProps) => (
+}: TerminalProps) => {
+  const contextValue = useMemo(() => ({
+    output,
+    isStreaming,
+    autoScroll,
+    onClear
+  }), [output, isStreaming, autoScroll, onClear]);
+
+  return (
   <TerminalContext.Provider
-    value={{ output, isStreaming, autoScroll, onClear }}
+    value={contextValue}
   >
     <div
       className={cn(
@@ -71,7 +80,8 @@ export const Terminal = ({
       )}
     </div>
   </TerminalContext.Provider>
-);
+  );
+};
 
 export type TerminalHeaderProps = HTMLAttributes<HTMLDivElement>;
 

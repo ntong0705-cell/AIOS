@@ -148,6 +148,7 @@ export class KernelDiagnostics {
     const eventCounts: Record<SystemLogEventType, number> = {
       TML_CLIP: 0,
       TML_PARSE_ERR: 0,
+      TML_FLUSH: 0,
       VFS_DENIED: 0,
       METABOLIC_SPIKE: 0,
       CONTEXT_CRITICAL: 0,
