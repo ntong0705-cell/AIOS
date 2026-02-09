@@ -54,7 +54,7 @@
 ### Step 1: Environment Check
 
 ```bash
-python skills/aios-communication/scripts/check-env.py
+python .claude/skills/aios-communication/scripts/check-env.py
 ```
 
 **Result:** All 5 checks passed after Windows fix.
@@ -62,7 +62,7 @@ python skills/aios-communication/scripts/check-env.py
 ### Step 2: Quick Send Test
 
 ```bash
-npx tsx skills/aios-communication/scripts/quick-send.ts "Draw a box with HELLO"
+npx tsx .claude/skills/aios-communication/scripts/quick-send.ts "Draw a box with HELLO"
 ```
 
 **Result:** Message sent successfully in 4096ms. ASCII preview rendered correctly.
@@ -72,7 +72,7 @@ npx tsx skills/aios-communication/scripts/quick-send.ts "Draw a box with HELLO"
 ### Step 3: Session Continuation Test
 
 ```bash
-npx tsx skills/aios-communication/scripts/quick-send.ts "Add a red warning text below the box" --session sess_06c8b4bc
+npx tsx .claude/skills/aios-communication/scripts/quick-send.ts "Add a red warning text below the box" --session sess_06c8b4bc
 ```
 
 **Result:** Session continuation works correctly. AI maintained context.
@@ -80,7 +80,7 @@ npx tsx skills/aios-communication/scripts/quick-send.ts "Add a red warning text 
 ### Step 4: Diagnose Script Test
 
 ```bash
-npx tsx skills/aios-communication/scripts/diagnose.ts
+npx tsx .claude/skills/aios-communication/scripts/diagnose.ts
 ```
 
 **Result:** All checks passed after Windows compatibility fixes.

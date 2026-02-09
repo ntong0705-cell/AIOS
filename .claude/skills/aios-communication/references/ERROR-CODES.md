@@ -183,7 +183,7 @@ mv aios_bus/processing/*.mail aios_bus/inbox/
 
 Or use the diagnose script:
 ```bash
-npx tsx skills/aios-communication/scripts/diagnose.ts --fix
+npx tsx .claude/skills/aios-communication/scripts/diagnose.ts --fix
 ```
 
 ---
@@ -372,5 +372,5 @@ Is it a processing error?
     ↓ YES → Check API key and provider status
     ↓ NO
 Run diagnose script:
-    npx tsx skills/aios-communication/scripts/diagnose.ts --fix
+    npx tsx .claude/skills/aios-communication/scripts/diagnose.ts --fix
 ```

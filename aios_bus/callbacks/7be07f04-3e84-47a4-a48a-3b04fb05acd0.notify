@@ -1,0 +1,14 @@
+{
+  "mailId": "7be07f04-3e84-47a4-a48a-3b04fb05acd0",
+  "receipt": {
+    "mailId": "7be07f04-3e84-47a4-a48a-3b04fb05acd0",
+    "sessionId": "sess_a028d2b4",
+    "success": true,
+    "status": "completed",
+    "snapshot": "┌      Welcome         ┐      \n│                      │      \n│    ╔═════════════════│      \n│    ║                 │      \n│    ║    HELLO WORLD  │      \n│    ║                 │      \n│    ║    Welcome to   │      \n│    ║    AI Terminal  │      \n└──────────────────────┘      \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              ",
+    "content": "<Box border=\"single\" title=\"Welcome\" width=24 height=9>\n  <Text color=\"cyan\" bold=true>\n    ╔══════════════════╗\n    ║                  ║\n    ║    HELLO WORLD   ║\n    ║                  ║\n    ║    Welcome to    ║\n    ║    AI Terminal   ║\n    ║                  ║\n    ╚══════════════════╝\n  </Text>\n</Box>",
+    "timestamp": 1770616594184
+  },
+  "timestamp": 1770616594187,
+  "type": "receipt_ready"
+}

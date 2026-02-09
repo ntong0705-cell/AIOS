@@ -202,7 +202,7 @@ def main():
         print(f"{Colors.GREEN}{Colors.BOLD}✓ All checks passed! AIOS is ready to use.{Colors.RESET}")
         print()
         print("Quick start:")
-        print("  npx tsx skills/aios-communication/scripts/quick-send.ts \"Hello AIOS\"")
+        print("  npx tsx .claude/skills/aios-communication/scripts/quick-send.ts \"Hello AIOS\"")
         return 0
     else:
         print(f"{Colors.YELLOW}{Colors.BOLD}! Some checks failed. See issues above.{Colors.RESET}")

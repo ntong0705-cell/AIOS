@@ -1,0 +1,63 @@
+{
+  "id": "sess_a028d2b4",
+  "mode": {
+    "type": "BOOT"
+  },
+  "metabolism": {
+    "energy": 100,
+    "heat": 0,
+    "load": 0
+  },
+  "ui": {
+    "root": {
+      "type": "box",
+      "id": "tml-root",
+      "props": {
+        "borderStyle": "single",
+        "flexDirection": "column"
+      },
+      "children": [
+        {
+          "type": "text",
+          "id": "tml-content",
+          "props": {
+            "content": "<Box border=\"single\" title=\"Welcome\" width=24 height=9>\n  <Text color=\"cyan\" bold=true>\n    ╔══════════════════╗\n    ║                  ║\n    ║    HELLO WORLD   ║\n    ║                  ║\n    ║    Welcome to    ║\n    ║    AI Terminal   ║\n    ║                  ║\n    ╚══════════════════╝\n  </Text>\n</Box>"
+          }
+        }
+      ]
+    },
+    "focusedId": "tml-root",
+    "theme": "dark",
+    "lastUpdated": 1770616594182
+  },
+  "history": [
+    {
+      "role": "user",
+      "content": "画一个带有 HELLO WORLD 的 ASCII 边框盒子",
+      "timestamp": 1770616590979
+    },
+    {
+      "role": "assistant",
+      "content": "\n\n```json\n{\n  \"type\": \"RENDER_TML\",\n  \"payload\": {\n    \"tml\": \"<Box border=\\\"single\\\" title=\\\"Welcome\\\" width=24 height=9>\\n  <Text color=\\\"cyan\\\" bold=true>\\n    ╔══════════════════╗\\n    ║                  ║\\n    ║    HELLO WORLD   ║\\n    ║                  ║\\n    ║    Welcome to    ║\\n    ║    AI Terminal   ║\\n    ║                  ║\\n    ╚══════════════════╝\\n  </Text>\\n</Box>\"\n  }\n}\n```",
+      "timestamp": 1770616594182
+    }
+  ],
+  "context": {
+    "debug": true,
+    "lastActivity": null
+  },
+  "turnCount": 1,
+  "tml": {
+    "type": "tml",
+    "content": "<Box border=\"single\" title=\"Welcome\" width=24 height=9>\n  <Text color=\"cyan\" bold=true>\n    ╔══════════════════╗\n    ║                  ║\n    ║    HELLO WORLD   ║\n    ║                  ║\n    ║    Welcome to    ║\n    ║    AI Terminal   ║\n    ║                  ║\n    ╚══════════════════╝\n  </Text>\n</Box>",
+    "snapshot": "┌      Welcome         ┐      \n│                      │      \n│    ╔═════════════════│      \n│    ║                 │      \n│    ║    HELLO WORLD  │      \n│    ║                 │      \n│    ║    Welcome to   │      \n│    ║    AI Terminal  │      \n└──────────────────────┘      \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              ",
+    "ansi": "┌      Welcome         ┐      \n│                      │      \n│\u001b[1m\u001b[36m    ╔═════════════════\u001b[0m│      \n│\u001b[1m\u001b[36m    ║                 \u001b[0m│      \n│\u001b[1m\u001b[36m    ║    HELLO WORLD  \u001b[0m│      \n│\u001b[1m\u001b[36m    ║                 \u001b[0m│      \n│\u001b[1m\u001b[36m    ║    Welcome to   \u001b[0m│      \n│\u001b[1m\u001b[36m    ║    AI Terminal  \u001b[0m│      \n└──────────────────────┘      \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              ",
+    "metadata": {
+      "pixelDensity": 0.165,
+      "visualHeat": 8.825,
+      "lastUpdated": 1770616594182,
+      "traceId": "turn-0-step-2-render"
+    }
+  },
+  "lastSnapshot": "┌      Welcome         ┐      \n│                      │      \n│    ╔═════════════════│      \n│    ║                 │      \n│    ║    HELLO WORLD  │      \n│    ║                 │      \n│    ║    Welcome to   │      \n│    ║    AI Terminal  │      \n└──────────────────────┘      \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              "
+}

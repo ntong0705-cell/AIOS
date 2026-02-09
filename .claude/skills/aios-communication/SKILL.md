@@ -15,19 +15,19 @@ Use this skill when you need to:
 ### 1. Check Environment
 
 ```bash
-python skills/aios-communication/scripts/check-env.py
+python .claude/skills/aios-communication/scripts/check-env.py
 ```
 
 ### 2. Send a Quick Message
 
 ```bash
-npx tsx skills/aios-communication/scripts/quick-send.ts "Draw a box with HELLO"
+npx tsx .claude/skills/aios-communication/scripts/quick-send.ts "Draw a box with HELLO"
 ```
 
 ### 3. Start Interactive Session
 
 ```bash
-npx tsx skills/aios-communication/scripts/interactive-session.ts
+npx tsx .claude/skills/aios-communication/scripts/interactive-session.ts
 ```
 
 ## Core Concepts
@@ -219,7 +219,7 @@ async function withRetry(operation, maxRetries = 3) {
 Checks if AIOS environment is ready.
 
 ```bash
-python skills/aios-communication/scripts/check-env.py
+python .claude/skills/aios-communication/scripts/check-env.py
 ```
 
 Checks:
@@ -247,7 +247,7 @@ Options:
 Interactive multi-turn conversation.
 
 ```bash
-npx tsx skills/aios-communication/scripts/interactive-session.ts [options]
+npx tsx .claude/skills/aios-communication/scripts/interactive-session.ts [options]
 
 Options:
   -s, --session <id>   Use specific session
@@ -267,7 +267,7 @@ Commands:
 Diagnose and fix common issues.
 
 ```bash
-npx tsx skills/aios-communication/scripts/diagnose.ts [options]
+npx tsx .claude/skills/aios-communication/scripts/diagnose.ts [options]
 
 Options:
   -f, --fix       Auto-fix issues
