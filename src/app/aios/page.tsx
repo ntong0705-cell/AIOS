@@ -7,7 +7,7 @@ import { storage } from '@/lib/storage';
 
 // Dynamic imports for code splitting
 const Terminal = dynamic(
-  () => import('@/components/ai-elements/terminal').then(mod => mod.Terminal),
+  () => import('@/components/terminal/terminal').then(mod => mod.Terminal),
   {
     loading: () => (
       <div className="w-full h-full flex items-center justify-center bg-zinc-100/50">
@@ -18,32 +18,32 @@ const Terminal = dynamic(
 );
 
 const Conversation = dynamic(
-  () => import('@/components/ai-elements/conversation').then(mod => mod.Conversation),
+  () => import('@/components/chat/conversation').then(mod => mod.Conversation),
   { ssr: false }
 );
 
 const ConversationContent = dynamic(
-  () => import('@/components/ai-elements/conversation').then(mod => mod.ConversationContent),
+  () => import('@/components/chat/conversation').then(mod => mod.ConversationContent),
   { ssr: false }
 );
 
 const ConversationScrollButton = dynamic(
-  () => import('@/components/ai-elements/conversation').then(mod => mod.ConversationScrollButton),
+  () => import('@/components/chat/conversation').then(mod => mod.ConversationScrollButton),
   { ssr: false }
 );
 
 const Message = dynamic(
-  () => import('@/components/ai-elements/message').then(mod => mod.Message),
+  () => import('@/components/chat/message').then(mod => mod.Message),
   { ssr: false }
 );
 
 const MessageContent = dynamic(
-  () => import('@/components/ai-elements/message').then(mod => mod.MessageContent),
+  () => import('@/components/chat/message').then(mod => mod.MessageContent),
   { ssr: false }
 );
 
 const MessageResponse = dynamic(
-  () => import('@/components/ai-elements/message').then(mod => mod.MessageResponse),
+  () => import('@/components/chat/message').then(mod => mod.MessageResponse),
   { ssr: false }
 );
 

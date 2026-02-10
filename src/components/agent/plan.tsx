@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { ChevronsUpDownIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { createContext, useContext } from 'react';
-import { Shimmer } from './shimmer';
+import { Shimmer } from '@/components/utility/shimmer';
 
 interface PlanContextValue {
   isStreaming: boolean;

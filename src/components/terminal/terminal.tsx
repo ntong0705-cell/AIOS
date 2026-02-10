@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Shimmer } from './shimmer';
+import { Shimmer } from '@/components/utility/shimmer';
 
 interface TerminalContextType {
   output: string;

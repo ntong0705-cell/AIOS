@@ -12,7 +12,7 @@ import type { Tool } from 'ai';
 import { BotIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { memo } from 'react';
-import { CodeBlock } from './code-block';
+import { CodeBlock } from '@/components/code/code-block';
 
 export type AgentProps = ComponentProps<'div'>;
 
