@@ -1,10 +1,14 @@
 # Communication CLI
 
-## 启动守护进程
+## 守护进程
+
+SDK 在 `send()` 时自动启动守护进程（通过心跳检测），通常无需手动启动。如需手动启动：
 
 ```bash
 npx tsx scripts/aios-enhanced-daemon.ts
 ```
+
+守护进程通过心跳文件（`aios_bus/.daemon.heartbeat`）暴露存活状态，每秒更新一次。
 
 ## AIOS Agent Bridge CLI (Recommended)
 

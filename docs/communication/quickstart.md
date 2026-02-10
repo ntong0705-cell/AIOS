@@ -10,22 +10,22 @@ const sdk = new AIOSAgentSDK({
 });
 
 try {
-  // Send message and wait for structured response
+  // send() 会自动检测守护进程，未运行时自动启动（首次 ~4s，后续 ~0ms）
   const result = await sdk.send('Draw a box', {
     waitForCompletion: true,
     sessionId: 'sess_demo',
   });
-  
-  // New: Type-safe receipt parsing
+
+  // Type-safe receipt parsing
   const { success, data } = sdk.parseReceipt<{ status: string }>(result.receipt!);
   if (success) {
     console.log('Result:', data.status);
     console.log('Snapshot:', result.receipt?.snapshot);
   }
 } finally {
-  // Always dispose to clean up file watchers and health monitors
-  sdk.dispose();
+  // dispose() 是 async，必须 await 以确保干净退出
+  await sdk.dispose();
 }
 ```
 
-前置条件：启动守护进程，确保 `aios_bus/inbox` 与 `aios_bus/outbox` 可读写。推荐优先使用 `auto` 模式以利用低延迟 WebSocket 通信。
+无需手动启动守护进程。SDK 在 `send()` 时通过心跳文件（`aios_bus/.daemon.heartbeat`）自动检测守护进程状态，未运行时自动拉起。确保 `aios_bus/` 目录可读写即可。

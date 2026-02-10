@@ -20,6 +20,8 @@
  *   NVIDIA_API_KEY   - API key for NVIDIA AI integration
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
 import { EnhancedCourier } from '../src/services/bridge/enhanced-courier';
 import { FileSystemNotifier, WebSocketNotifier, HTTPCallbackNotifier } from '../src/services/bridge/notifiers';
 import { config } from 'dotenv';
@@ -60,6 +62,25 @@ function getConfig(): DaemonConfig {
     };
 }
 
+function writeHeartbeat(busRoot: string): void {
+    const heartbeatFile = path.join(busRoot, '.daemon.heartbeat');
+    const tmpFile = heartbeatFile + '.tmp';
+    const data = JSON.stringify({ pid: process.pid, timestamp: Date.now() });
+    fs.writeFileSync(tmpFile, data);
+    fs.renameSync(tmpFile, heartbeatFile);
+}
+
+function deleteHeartbeat(busRoot: string): void {
+    const heartbeatFile = path.join(busRoot, '.daemon.heartbeat');
+    try {
+        if (fs.existsSync(heartbeatFile)) {
+            fs.unlinkSync(heartbeatFile);
+        }
+    } catch {
+        // Ignore errors during cleanup
+    }
+}
+
 async function main(): Promise<void> {
     const config = getConfig();
 
@@ -87,6 +108,10 @@ async function main(): Promise<void> {
         notifiers
     });
 
+    // Write initial heartbeat before initialization so the daemon-manager
+    // can detect the daemon is starting (courier.initialize() may be slow)
+    writeHeartbeat(config.busRoot);
+
     // Initialize notifiers
     try {
         await courier.initialize();
@@ -96,11 +121,12 @@ async function main(): Promise<void> {
         process.exit(1);
     }
 
-    // Add shutdown callback to log stats
+    // Add shutdown callback to log stats and clean up heartbeat
     let processedCount = 0;
     let errorCount = 0;
 
     courier.onShutdown(async () => {
+        deleteHeartbeat(config.busRoot);
         console.log('');
         console.log('═══════════════════════════════════════════════════════════════');
         console.log('Daemon Statistics:');
@@ -122,6 +148,9 @@ async function main(): Promise<void> {
             console.error('[Daemon] Error in processing loop:', error);
         }
 
+        // Update heartbeat every iteration
+        writeHeartbeat(config.busRoot);
+
         // Wait before next iteration
         await new Promise(resolve => setTimeout(resolve, config.intervalMs));
     }
@@ -130,5 +159,8 @@ async function main(): Promise<void> {
 // Run the daemon
 main().catch(async (error) => {
     console.error('Fatal error:', error);
+    // Clean up heartbeat on fatal error
+    const config = getConfig();
+    deleteHeartbeat(config.busRoot);
     process.exit(1);
 });

@@ -94,16 +94,8 @@ async function main() {
   });
 
   try {
-    // Health check
-    if (options.debug) {
-      console.log('Checking AIOS health...');
-      const health = await sdk.healthCheck();
-      console.log('  Daemon:', health.daemonRunning ? '✓ Running' : '✗ Not running');
-      console.log('  Notifier:', health.notifierReady ? '✓ Ready' : '✗ Not ready');
-      console.log();
-    }
-
-    // Send message
+    // Send message (SDK auto-starts daemon if needed)
+    console.log('Checking daemon...');
     console.log('📤 Sending:', options.message);
     printDivider();
 
@@ -192,8 +184,8 @@ async function main() {
 
     process.exit(1);
   } finally {
-    sdk.dispose();
+    await sdk.dispose();
   }
 }
 
-main();
+main().then(() => process.exit(0));

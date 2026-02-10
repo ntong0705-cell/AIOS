@@ -10,6 +10,8 @@
 
 ## `send(message, options?)`
 
+发送消息前自动检测守护进程（通过心跳文件），未运行时自动拉起（首次 ~4s，后续 ~0ms）。
+
 - `sessionId`: 会话 ID
 - `waitForCompletion` / `sync`: 是否等待回执（二者等效）
 - `timeout`: 本次调用超时
@@ -21,6 +23,14 @@
 - **新格式**: 自动提取 `receipt.data` 中的结构化 JSON
 - **旧格式**: 自动从 Markdown 代码块中提取并解析 JSON
 - **类型安全**: 支持范型 `T` 约束返回数据
+
+## `dispose()`
+
+异步清理所有资源（文件监听器、WebSocket 连接、健康监控定时器）。**必须 `await`**，否则进程可能无法退出。
+
+```ts
+await sdk.dispose();
+```
 
 ## `healthCheck()`
 

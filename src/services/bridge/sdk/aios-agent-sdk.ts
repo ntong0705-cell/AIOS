@@ -13,6 +13,7 @@ import {
     AIOSAgentProcessingError,
     AIOSAgentInitializationError
 } from '../errors';
+import { ensureDaemon } from '../daemon-manager';
 import { AIOSDevTools } from './devtools';
 import { HealthMonitor, getHealthMonitor } from '../health';
 import type { HealthCheckResult, HealthEvent, HealthEventHandler, HealthEventType } from '../health';
@@ -203,6 +204,18 @@ export class AIOSAgentSDK {
         this.sessionCount++;
         this.health.updateSessionCount(this.sessionCount, this.sessionCount);
 
+        // Ensure daemon is running before sending (auto-starts if needed)
+        try {
+            await ensureDaemon(this.config.busRoot);
+        } catch (error) {
+            this.messageQueueSize--;
+            this.health.updateMessageQueueSize(this.messageQueueSize);
+            throw new AIOSAgentNetworkError(
+                `Daemon not available: ${error instanceof Error ? error.message : String(error)}`,
+                error instanceof Error ? error : undefined
+            );
+        }
+
         // 1. Write mail to inbox
         const mail: Mail = {
             id: mailId,
@@ -258,9 +271,6 @@ export class AIOSAgentSDK {
                 options.onProgress(receipt.success ? 'completed' : 'failed');
             }
 
-            this.messageQueueSize--;
-            this.health.updateMessageQueueSize(this.messageQueueSize);
-
             // Check if AIOS processing failed
             if (!receipt.success) {
                 this.health.recordRequest(latencyMs, false);
@@ -287,10 +297,11 @@ export class AIOSAgentSDK {
                 options.onProgress('failed');
             }
 
-            this.messageQueueSize--;
-            this.health.updateMessageQueueSize(this.messageQueueSize);
-            this.health.recordRequest(Date.now() - requestStartTime, false);
-            this.health.recordMessageProcessed(false);
+            // Record failure metrics if not already recorded above
+            if (!(error instanceof AIOSAgentProcessingError)) {
+                this.health.recordRequest(Date.now() - requestStartTime, false);
+                this.health.recordMessageProcessed(false);
+            }
 
             // Re-throw if already an AIOSAgentError
             if (error instanceof AIOSAgentTimeoutError ||
@@ -304,6 +315,9 @@ export class AIOSAgentSDK {
                 `Unexpected error during send: ${error instanceof Error ? error.message : String(error)}`,
                 error instanceof Error ? error : undefined
             );
+        } finally {
+            this.messageQueueSize--;
+            this.health.updateMessageQueueSize(this.messageQueueSize);
         }
     }
 
@@ -578,8 +592,8 @@ export class AIOSAgentSDK {
     /**
      * Dispose of resources
      */
-    dispose(): void {
-        this.notifier.dispose();
+    async dispose(): Promise<void> {
+        await this.notifier.dispose();
         this.health.dispose();
     }
 
@@ -865,7 +879,7 @@ export class AIOSAgentSDK {
      * ```
      */
     async [Symbol.asyncDispose](): Promise<void> {
-        this.dispose();
+        await this.dispose();
     }
 }
 
