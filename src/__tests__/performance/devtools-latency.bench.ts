@@ -99,18 +99,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = calculateStats(latencies);
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP1: Direct Channel - simulate() Performance               ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Iterations:        ${iterations.toString().padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(stats.avg).padStart(40)} ║`);
-      console.log(`║  Min Latency:       ${formatMs(stats.min).padStart(40)} ║`);
-      console.log(`║  Max Latency:       ${formatMs(stats.max).padStart(40)} ║`);
-      console.log(`║  P95 Latency:       ${formatMs(stats.p95).padStart(40)} ║`);
-      console.log(`║  P99 Latency:       ${formatMs(stats.p99).padStart(40)} ║`);
-      console.log(`║  Target:            ${'<100ms'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(stats.avg < 100 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP1: simulate() - avg: ${formatMs(stats.avg)}, p95: ${formatMs(stats.p95)}, status: ${stats.avg < 100 ? 'PASS' : 'FAIL'}`);
 
       expect(stats.avg).toBeLessThan(PERFORMANCE_TARGETS.simulateDirectChannel.maxLatencyMs);
       expect(stats.p95).toBeLessThan(PERFORMANCE_TARGETS.simulateDirectChannel.maxLatencyMs);
@@ -134,17 +123,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = calculateStats(latencies);
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP1: Direct Channel - render() Performance                 ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Iterations:        ${iterations.toString().padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(stats.avg).padStart(40)} ║`);
-      console.log(`║  Min Latency:       ${formatMs(stats.min).padStart(40)} ║`);
-      console.log(`║  Max Latency:       ${formatMs(stats.max).padStart(40)} ║`);
-      console.log(`║  P95 Latency:       ${formatMs(stats.p95).padStart(40)} ║`);
-      console.log(`║  Target:            ${'<100ms'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(stats.avg < 100 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP1: render() - avg: ${formatMs(stats.avg)}, p95: ${formatMs(stats.p95)}, status: ${stats.avg < 100 ? 'PASS' : 'FAIL'}`);
 
       expect(stats.avg).toBeLessThan(100);
     });
@@ -168,15 +147,11 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = calculateStats(latencies);
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP1: Direct Channel - VFS read() Performance               ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Iterations:        ${iterations.toString().padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(stats.avg).padStart(40)} ║`);
-      console.log(`║  P95 Latency:       ${formatMs(stats.p95).padStart(40)} ║`);
-      console.log(`║  Target:            ${'<50ms'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(stats.avg < 50 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP1: VFS read() - avg: ${formatMs(stats.avg)}, p95: ${formatMs(stats.p95)}, status: ${stats.avg < 50 ? 'PASS' : 'FAIL'}`);
+
+      expect(stats.avg).toBeLessThan(50);
+    });
+  });
 
       expect(stats.avg).toBeLessThan(50);
     });

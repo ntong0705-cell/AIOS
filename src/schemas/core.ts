@@ -131,146 +131,22 @@ export interface IRenderer {
 }
 
 // ==========================================
-// 4. Diagnostic System Types
+// 4. Diagnostic System Types (re-exported from diagnostics.ts)
 // ==========================================
 
-export type SystemLogEventType =
-    | 'TML_CLIP'
-    | 'TML_PARSE_ERR'
-    | 'TML_FLUSH'
-    | 'VFS_DENIED'
-    | 'METABOLIC_SPIKE'
-    | 'CONTEXT_CRITICAL'       // Window pressure > 80%
-    | 'HIGH_REASONING_DENSITY' // Density > 3.0
-    | 'HIGH_TAG_ENTROPY';      // Entropy > 0.5
-
-export interface SystemLogEvent {
-    id: string;
-    type: SystemLogEventType;
-    timestamp: number;
-    severity: 'INFO' | 'WARN' | 'ERROR';
-    message: string;
-    metadata?: {
-        x?: number;
-        y?: number;
-        char?: string;
-        tagName?: string;
-        path?: string;
-        operation?: string;
-        heatDelta?: number;
-        previousHeat?: number;
-        currentHeat?: number;
-        // Neural Trace ID fields (ANDT Protocol)
-        traceId?: string;           // e.g., "turn-42-step-2"
-        causality?: string;         // e.g., "ToolCall:UPDATE_UI -> TML_CLIP at (28,0)"
-        impact?: string;            // e.g., "Partial visibility of status-bar"
-        stepType?: 'analyze' | 'generate' | 'render' | 'vfs';
-        // Context audit fields
-        metric?: string;
-        value?: number;
-        threshold?: number;
-        turnId?: number;
-        // TML layout fields
-        component?: string;
-        dimension?: 'width' | 'height';
-        requested?: number;
-        available?: number;
-        overflow?: number;
-        id?: string;
-        // TML parser fields
-        commentLength?: number;
-    };
-}
-
-export interface TelemetryMetrics {
-    executionEntropy: {
-        tagCount: number;
-        asciiCount: number;
-        ratio: number;
-    };
-    pixelDensityHistory: number[];
-    latencyTrace: {
-        tokenInTime: number;
-        ansiOutTime: number;
-        latencyMs: number;
-    } | null;
-}
-
-export interface SystemLogSnapshot {
-    events: SystemLogEvent[];
-    totalEvents: number;
-    eventCounts: Record<SystemLogEventType, number>;
-}
+export type { SystemLogEventType, SystemLogEvent, TelemetryMetrics, SystemLogSnapshot } from './diagnostics';
 
 // ==========================================
-// 5. ANDT Protocol Types
+// 5. ANDT Protocol Types (re-exported from receipt.ts)
 // ==========================================
 
-/**
- * Structured receipt data for type-safe receipt handling.
- * This is the new format for receipts that contains structured data
- * instead of Markdown-wrapped content.
- */
-export interface StructuredReceipt {
-    /** Unique identifier for the mail this receipt is for */
-    mailId: string;
-    /** Session ID associated with this receipt */
-    sessionId: string;
-    /** Whether the processing was successful */
-    success: boolean;
-    /** Structured data payload - the primary way to return data */
-    data?: any;
-    /** Legacy content field for backward compatibility */
-    content?: string;
-    /** Visual snapshot/rendering of the output */
-    snapshot?: string;
-    /** Error message if processing failed */
-    error?: string;
-    /** Processing status */
-    status?: 'processing' | 'completed' | 'failed';
-    /** Timestamp when the receipt was generated */
-    timestamp: number;
-}
-
-/**
- * Type guard to check if a receipt is in the new structured format.
- */
-export function isStructuredReceipt(receipt: unknown): receipt is StructuredReceipt {
-    if (!receipt || typeof receipt !== 'object') return false;
-    const r = receipt as Record<string, unknown>;
-    return (
-        typeof r.mailId === 'string' &&
-        typeof r.sessionId === 'string' &&
-        typeof r.success === 'boolean' &&
-        typeof r.timestamp === 'number' &&
-        ('data' in r || 'content' in r) // Must have either data (new) or content (legacy)
-    );
-}
+export { StructuredReceipt, isStructuredReceipt } from './receipt';
 
 /**
  * Dry-run simulation report for TML validation.
- * Returned by EXEC_SYS(debug, dry_run, tml_string).
+ * Re-exported from render.ts.
  */
-export interface DryRunReport {
-    /** Whether the TML would render without clipping */
-    valid: boolean;
-    /** Detected clip points during simulation */
-    clipPoints: Array<{
-        location: string;
-        type: string;
-        message: string;
-        severity: 'ERROR' | 'WARN';
-    }>;
-    /** Estimated metrics */
-    metrics: {
-        estimatedTokenCost: number;
-        visualHeat: number;
-        pixelDensity: number;
-        wouldBeWrites: number;
-    };
-    /** Human-readable summary */
-    summary: string;
-}
+export type { DryRunReport } from './render';
 
 /**
  * Trace context for causality tracking.

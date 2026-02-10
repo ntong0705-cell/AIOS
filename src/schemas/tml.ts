@@ -4,41 +4,11 @@
  * Type definitions and runtime guards for the Terminal Markup Language (TML).
  */
 
-import { z } from 'zod';
-
 // ==========================================
-// TML State Types
+// Metabolism Types (re-exported from metabolism.ts)
 // ==========================================
 
-/**
- * Visual heat calculation result
- */
-export interface IVisualHeat {
-  tokenCost: number;
-  densityCost: number;
-  totalCost: number;
-  pixelDensity: number;
-  isHighDensity: boolean;
-}
-
-/**
- * Metabolic impact data from TML rendering
- * Contains energy costs and heat metrics calculated during rendering
- */
-export interface IMetabolicImpact {
-  /** Visual heat score (0 - 100) */
-  visualHeat: number;
-  /** Energy cost based on token count and pixel density */
-  energyCost: number;
-  /** Token count that contributed to energy calculation */
-  tokenCount: number;
-  /** Pixel density ratio (0.0 - 1.0) */
-  pixelDensity: number;
-  /** Whether density exceeds high-density threshold */
-  isHighDensity: boolean;
-  /** Heat penalty applied if high density (0 if not) */
-  densityHeatPenalty: number;
-}
+export type { IVisualHeat, IMetabolicImpact } from './metabolism';
 
 /**
  * TML-based state container

@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
 import { ChevronDownIcon, Code } from 'lucide-react';
 import type { ComponentProps } from 'react';
-import { getStatusBadge } from '@/components/agent/tool';
+import { getStatusBadge } from '@/components/code/tool';
 
 export type SandboxRootProps = ComponentProps<typeof Collapsible>;
 

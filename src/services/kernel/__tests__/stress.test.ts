@@ -536,9 +536,17 @@ describe('Health Report Integration', () => {
 // ==========================================
 
 describe('Memory Stability', () => {
-  it('should not accumulate memory during 100 consecutive Jungle renders', () => {
-    // Simple memory check - run many renders and verify no crash
+  it('should not accumulate excessive memory during 100 consecutive Jungle renders', () => {
     const tml = generateTagJungle(4, 2);
+
+    // Warm up to stabilize initial heap
+    renderTMLWithDimensions(tml, 30, 20);
+    
+    // Request GC if available (requires --expose-gc flag)
+    const gc = (global as any).gc;
+    if (gc) gc();
+
+    const startMemory = process.memoryUsage().heapUsed;
 
     // Run 100 renders
     for (let i = 0; i < 100; i++) {
@@ -546,7 +554,16 @@ describe('Memory Stability', () => {
       renderTMLWithDimensions(tml, 30, 20);
     }
 
-    // If we get here without OOM or excessive slowdown, we pass
-    expect(true).toBe(true);
+    if (gc) gc();
+    const endMemory = process.memoryUsage().heapUsed;
+    
+    // Check growth. 10MB is a safe threshold for 100 renders of this complexity
+    // Significant leaks will easily exceed this.
+    const growthMB = (endMemory - startMemory) / 1024 / 1024;
+    
+    // We expect the growth to be minimal. If it's > 10MB, there might be a leak.
+    // Note: Without explicit GC, this test might be slightly flaky but still
+    // much better than a trivial assertion.
+    expect(growthMB).toBeLessThan(10);
   });
 });

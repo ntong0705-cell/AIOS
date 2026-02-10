@@ -134,82 +134,16 @@ export interface ToolCall {
 }
 
 // ==========================================
-// Session Management Types
+// Session Management Types (re-exported from session.ts)
 // ==========================================
 
-/**
- * Options for creating a new session
- */
-export interface SessionOptions {
-  /** Optional session ID (generated if not provided) */
-  id?: string;
-  /** Initial UI state */
-  initialUI?: IUIState;
-  /** Initial context values */
-  context?: Record<string, any>;
-  /** Initial system mode */
-  mode?: import('./core').SystemMode;
-  /** Initial metabolism state */
-  metabolism?: {
-    energy: number;
-    heat: number;
-    load: number;
-  };
-}
+export type { SessionOptions } from './session';
 
 // ==========================================
-// Message Types for History
+// Message Types for History (re-exported from message.ts)
 // ==========================================
 
-/**
- * Base message interface
- */
-export interface BaseMessage {
-  /** Message role */
-  role: 'system' | 'user' | 'assistant' | 'tool';
-  /** Timestamp */
-  timestamp: number;
-}
-
-/**
- * User message
- */
-export interface UserMessage extends BaseMessage {
-  role: 'user';
-  content: string;
-}
-
-/**
- * Assistant message (thinking/response)
- */
-export interface AssistantMessage extends BaseMessage {
-  role: 'assistant';
-  content: string;
-  /** Tool calls made by the assistant */
-  toolCalls?: ToolCall[];
-}
-
-/**
- * Tool result message
- */
-export interface ToolMessage extends BaseMessage {
-  role: 'tool';
-  /** Name of the tool that was called */
-  toolName: string;
-  /** Result of the tool execution */
-  result: ToolResult;
-}
-
-/**
- * System message
- */
-export interface SystemMessage extends BaseMessage {
-  role: 'system';
-  content: string;
-}
-
-/** Union type for all message types */
-export type Message = UserMessage | AssistantMessage | ToolMessage | SystemMessage;
+export type { BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage, Message } from './message';
 
 // ==========================================
 // Kernel Event Types

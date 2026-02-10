@@ -144,3 +144,50 @@ export type {
   KernelEvents,
   EventHandler,
 } from './agent';
+
+// ==========================================
+// New fine-grained module exports
+// ==========================================
+
+// Receipt types
+export type { Receipt } from './receipt';
+
+// Message types (additional exports)
+export type { LLMMessage } from './message';
+
+// Session types (additional exports)
+export type { ISessionStore } from './session';
+
+// Streaming types
+export type {
+  StreamEventType,
+  BaseStreamEvent,
+  StreamEvent,
+  StreamFrame,
+  StreamFrameType,
+  StreamingInput,
+  StreamingOptions,
+} from './streaming';
+
+// VFS types
+export type {
+  VFSNodeType,
+  VFSPermission,
+  VFSNode,
+  VFSOperation,
+  VFSRequest,
+  VFSResponse,
+  VFSHandler,
+} from './vfs';
+
+// Bridge types
+export type {
+  BridgeConfig,
+  SendOptions,
+  SendResult,
+  NotificationType,
+  NotificationEvent,
+  NotificationCallback,
+  SubscriptionHandle,
+} from './bridge';
+

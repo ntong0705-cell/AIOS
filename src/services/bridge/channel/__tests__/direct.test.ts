@@ -16,7 +16,17 @@ import { resetVFSDispatcher, getVFSDispatcher } from '@/services/vfs/dispatcher'
 // Mock WebSocket for testing
 vi.mock('ws', () => {
     const WebSocket = vi.fn();
-    const WebSocketServer = vi.fn();
+    const WebSocketServer = vi.fn().mockImplementation(function (this: any) {
+        this.on = vi.fn((event, cb) => {
+            if (event === 'listening') {
+                setTimeout(() => cb(), 0);
+            }
+        });
+        this.close = vi.fn((cb) => cb?.());
+        this.address = vi.fn(() => ({ port: 1234 }));
+        this.clients = new Set();
+        return this;
+    });
     return { WebSocket, WebSocketServer };
 });
 
@@ -51,9 +61,15 @@ describe('DirectChannelServer', () => {
     });
 
     describe('stats', () => {
-        it('should return zero stats for new server', () => {
-            // Stats require initialization, so we skip this test
-            // In real implementation, we'd mock the WebSocketServer
+        it('should return zero stats for new server', async () => {
+            await server.initialize();
+            const stats = server.getStats();
+            
+            expect(stats.totalRequests).toBe(0);
+            expect(stats.failedRequests).toBe(0);
+            expect(stats.connectedClients).toBe(0);
+            expect(stats.averageLatencyMs).toBe(0);
+            expect(stats.startedAt).toBeGreaterThan(0);
         });
     });
 });
