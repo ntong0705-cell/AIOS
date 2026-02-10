@@ -1,4 +1,6 @@
-// Protocol exports - selectively exported for tree-shaking optimization
+// Protocol exports - re-export shim
+// All types now live in @/schemas/
+// This file maintains backward compatibility during migration.
 
 // Core types
 export type {
@@ -19,9 +21,9 @@ export type {
   StructuredReceipt,
   DryRunReport,
   ITraceContext,
-} from './core';
+} from '@/schemas/core';
 
-export { isStructuredReceipt } from './core';
+export { isStructuredReceipt } from '@/schemas/core';
 
 // Constants and border characters
 export {
@@ -44,7 +46,7 @@ export {
   isHighDensity,
   calculatePixelDensity,
   validateDimensions,
-} from './constants';
+} from '@/schemas/constants';
 
 export type {
   TerminalDimensions,
@@ -55,7 +57,7 @@ export type {
   ActionType,
   RootView,
   RefFormat,
-} from './constants';
+} from '@/schemas/constants';
 
 // VDOM Zod schemas (legacy)
 export {
@@ -75,32 +77,32 @@ export {
   SystemOpActionSchema,
   NavigateActionSchema,
   AgentActionSchema,
-} from './vdom-schema';
+} from '@/schemas/vdom-schema';
 
 export type {
   UIComponent,
   UIState,
   AgentAction,
-} from './vdom-schema';
+} from '@/schemas/vdom-schema';
 
 // Direct Channel JSON-RPC schemas
 export {
   DirectChannelMethodSchema,
   DirectChannelRequestSchema,
   DirectChannelResponseSchema,
-} from './direct-channel-schema';
+} from '@/schemas/direct-channel-schema';
 
 export type {
   DirectChannelRequest,
   DirectChannelResponse,
-} from './direct-channel-schema';
+} from '@/schemas/direct-channel-schema';
 
 // TML types, guards, and constants
 export {
   isTMLState,
   isTMLAction,
   TML_PROMPT_MINIMAL,
-} from './tml';
+} from '@/schemas/tml';
 
 export type {
   IVisualHeat,
@@ -123,4 +125,4 @@ export type {
   ITMLNode,
   ANSIFrameType,
   ANSIFrame,
-} from './tml';
+} from '@/schemas/tml';
