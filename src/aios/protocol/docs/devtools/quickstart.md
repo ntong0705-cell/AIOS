@@ -9,7 +9,7 @@ const inspector = sdk.devtools.inspect('sess_001');
 const perf = await inspector.getPerformance();
 const traces = await inspector.getConsole();
 
-await sdk.devtools.initializeDirectChannel({ port: 8081 });
+await sdk.devtools.initializeDirectChannel('ws://localhost:8081');
 const sim = await sdk.devtools.simulateFast('<Box>Hello</Box>');
 ```
 

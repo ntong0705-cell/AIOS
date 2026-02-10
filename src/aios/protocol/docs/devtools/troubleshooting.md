@@ -3,7 +3,7 @@
 ## 常见问题
 
 1. `simulateFast` 不可用
-- 确认已调用 `initializeDirectChannel()`。
+- 确认已调用 `initializeDirectChannel(url?)`。
 - 检查端口与服务占用。
 
 2. 指标为空

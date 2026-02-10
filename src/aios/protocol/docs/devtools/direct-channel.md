@@ -5,14 +5,16 @@ Direct Channel 通过 WebSocket 直连本地能力，绕过慢速链路。
 ## 初始化
 
 ```ts
-await sdk.devtools.initializeDirectChannel({ port: 8081 });
+await sdk.devtools.initializeDirectChannel('ws://localhost:8081');
+// 或者不传参数，走自动探测
+// await sdk.devtools.initializeDirectChannel();
 ```
 
 ## 能力
 
 - `simulateFast(tml, options?)`
 - `renderFast(tml, options?)`
-- `vfsExec(path, cmd, args?)`
+- `vfsExec(path, operation, data?)`
 
 ## 延迟预期
 

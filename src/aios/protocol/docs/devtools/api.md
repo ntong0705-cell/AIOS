@@ -16,9 +16,9 @@
 
 ## 通道与缓存
 
-- `initializeDirectChannel(config?)`
+- `initializeDirectChannel(url?)`
 - `getCacheStats()`
-- `invalidateCache(sessionId?)`
+- `invalidateCache(sessionId)`
 
 ## 健康检查
 
