@@ -108,6 +108,15 @@ export class AIOSAgentSDK {
             errorCount: 0,
             lastCheck: Date.now(),
         });
+
+        // Register direct channel component
+        this.health.registerComponent('directChannel', {
+            name: 'directChannel',
+            status: 'unknown',
+            operational: false,
+            errorCount: 0,
+            lastCheck: Date.now(),
+        });
     }
 
     /**
@@ -215,6 +224,9 @@ export class AIOSAgentSDK {
                 error instanceof Error ? error : undefined
             );
         }
+
+        // Fire-and-forget: try to auto-connect Direct Channel for devtools
+        this.devtools.tryAutoConnect().catch(() => {});
 
         // 1. Write mail to inbox
         const mail: Mail = {
@@ -593,6 +605,7 @@ export class AIOSAgentSDK {
      * Dispose of resources
      */
     async dispose(): Promise<void> {
+        this.devtools.dispose();
         await this.notifier.dispose();
         this.health.dispose();
     }
@@ -743,6 +756,15 @@ export class AIOSAgentSDK {
                 notifierType: this.config.notifierType,
                 uptime: Date.now() - this.startTime,
             },
+        });
+
+        // Update Direct Channel component status
+        const directConnected = this.devtools.isDirectChannelConnected();
+        this.health.updateComponent('directChannel', {
+            status: directConnected ? 'healthy' : 'unhealthy',
+            operational: directConnected,
+            errorCount: directConnected ? 0 : 1,
+            lastCheck: Date.now(),
         });
 
         // Get comprehensive health check from HealthMonitor

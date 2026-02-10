@@ -24,6 +24,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { EnhancedCourier } from '../src/services/bridge/enhanced-courier';
 import { FileSystemNotifier, WebSocketNotifier, HTTPCallbackNotifier } from '../src/services/bridge/notifiers';
+import { getDirectChannelServer } from '../src/services/bridge/channel/direct';
 import { config } from 'dotenv';
 
 // Load environment variables
@@ -62,11 +63,14 @@ function getConfig(): DaemonConfig {
     };
 }
 
-function writeHeartbeat(busRoot: string): void {
+function writeHeartbeat(busRoot: string, directChannelPort?: number): void {
     const heartbeatFile = path.join(busRoot, '.daemon.heartbeat');
     const tmpFile = heartbeatFile + '.tmp';
-    const data = JSON.stringify({ pid: process.pid, timestamp: Date.now() });
-    fs.writeFileSync(tmpFile, data);
+    const data: Record<string, unknown> = { pid: process.pid, timestamp: Date.now() };
+    if (directChannelPort !== undefined) {
+        data.directChannelPort = directChannelPort;
+    }
+    fs.writeFileSync(tmpFile, JSON.stringify(data));
     fs.renameSync(tmpFile, heartbeatFile);
 }
 
@@ -108,9 +112,25 @@ async function main(): Promise<void> {
         notifiers
     });
 
+    // Initialize Direct Channel server (non-fatal if it fails)
+    let directChannelPort: number | undefined;
+    try {
+        const directChannel = getDirectChannelServer({ port: 0, debug: false });
+        await directChannel.initialize();
+        directChannelPort = directChannel.getPort();
+        console.log(`Direct Channel: port ${directChannelPort}`);
+
+        // Dispose on shutdown
+        courier.onShutdown(async () => {
+            await directChannel.dispose();
+        });
+    } catch (error) {
+        console.warn('Direct Channel failed to start (non-fatal):', error instanceof Error ? error.message : String(error));
+    }
+
     // Write initial heartbeat before initialization so the daemon-manager
     // can detect the daemon is starting (courier.initialize() may be slow)
-    writeHeartbeat(config.busRoot);
+    writeHeartbeat(config.busRoot, directChannelPort);
 
     // Initialize notifiers
     try {
@@ -149,7 +169,7 @@ async function main(): Promise<void> {
         }
 
         // Update heartbeat every iteration
-        writeHeartbeat(config.busRoot);
+        writeHeartbeat(config.busRoot, directChannelPort);
 
         // Wait before next iteration
         await new Promise(resolve => setTimeout(resolve, config.intervalMs));

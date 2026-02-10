@@ -55,7 +55,9 @@
       "Bash(then echo \"✓ BARREL: $dir/index.ts\")",
       "Bash(fi)",
       "Bash(done)",
-      "Bash(test:*)"
+      "Bash(test:*)",
+      "Bash(tasklist)",
+      "Bash(tasklist:*)"
     ]
   }
 }

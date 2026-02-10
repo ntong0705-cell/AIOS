@@ -22,9 +22,10 @@ const SPAWN_POLL_INTERVAL_MS = 500;
 /** Maximum time (ms) to wait for daemon to start */
 const SPAWN_TIMEOUT_MS = 10_000;
 
-interface HeartbeatData {
+export interface HeartbeatData {
     pid: number;
     timestamp: number;
+    directChannelPort?: number;
 }
 
 /**
@@ -41,27 +42,40 @@ function heartbeatPath(busRoot: string): string {
 }
 
 /**
- * Check whether the daemon is alive by reading the heartbeat file.
+ * Read and validate the heartbeat file.
  *
- * Returns true if the heartbeat file exists and its timestamp is
- * less than HEARTBEAT_MAX_AGE_MS old.
+ * Returns the parsed HeartbeatData if the file exists and its timestamp
+ * is less than HEARTBEAT_MAX_AGE_MS old. Returns null otherwise.
  */
-export function isDaemonAlive(busRoot: string): boolean {
+export function readHeartbeat(busRoot: string): HeartbeatData | null {
     const hbPath = heartbeatPath(busRoot);
 
     try {
         if (!fs.existsSync(hbPath)) {
-            return false;
+            return null;
         }
 
         const content = fs.readFileSync(hbPath, 'utf-8');
         const data: HeartbeatData = JSON.parse(content);
         const age = Date.now() - data.timestamp;
 
-        return age >= 0 && age < HEARTBEAT_MAX_AGE_MS;
+        if (age >= 0 && age < HEARTBEAT_MAX_AGE_MS) {
+            return data;
+        }
+        return null;
     } catch {
-        return false;
+        return null;
     }
+}
+
+/**
+ * Check whether the daemon is alive by reading the heartbeat file.
+ *
+ * Returns true if the heartbeat file exists and its timestamp is
+ * less than HEARTBEAT_MAX_AGE_MS old.
+ */
+export function isDaemonAlive(busRoot: string): boolean {
+    return readHeartbeat(busRoot) !== null;
 }
 
 /**

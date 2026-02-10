@@ -1,6 +1,7 @@
 import { AIOSAgentSDK } from '../aios-agent-sdk';
 import type { SendResult } from '../../types';
 import { DirectChannelClient, DirectChannelClientConfig } from '../../channel/direct';
+import { readHeartbeat } from '../../daemon-manager';
 import type { DryRunReport } from '@/schemas/core';
 import type { RenderResult } from '@/services/tml/pipeline';
 import { ContextAudit, NeuralTrace, MetabolicROI, SimulationReport } from './types';
@@ -62,7 +63,7 @@ export class AIOSDevTools {
     }
 
     // Auto-detect URL if not provided
-    const channelUrl = url || this.directConfig.url || await this.detectDirectChannelUrl();
+    const channelUrl = url || this.directConfig.url || this.detectDirectChannelUrl();
 
     if (!channelUrl) {
       throw new Error('Direct Channel URL not available. Ensure AIOS daemon is running with Direct Channel enabled.');
@@ -219,36 +220,32 @@ export class AIOSDevTools {
   /**
    * Fast TML simulation using Direct Channel.
    * Bypasses LLM completely, achieving <100ms latency.
+   * Falls back to legacy simulate() if Direct Channel is unavailable.
    *
    * @param tml The TML code to simulate
    * @param options Optional width/height for simulation
    * @returns Dry-run report with clip points and metrics
-   * @throws Error if Direct Channel is not initialized
    *
    * @example
    * ```typescript
    * const devtools = new AIOSDevTools(sdk);
-   * await devtools.initializeDirectChannel();
    *
    * const report = await devtools.simulateFast('<Box>Hello</Box>');
    * console.log(report.valid); // true if no clipping
-   * console.log(report.latencyMs); // ~10-50ms
+   * console.log(report.latencyMs); // ~10-50ms (direct) or ~45s (legacy fallback)
    * ```
    */
   async simulateFast(
     tml: string,
     options?: { width?: number; height?: number }
   ): Promise<DryRunReport & { latencyMs?: number }> {
-    if (!this.directClient) {
-      throw new Error(
-        'Direct Channel not initialized. Call initializeDirectChannel() first.'
-      );
-    }
+    await this.tryAutoConnect();
 
-    if (!this.directClient.isConnected()) {
-      throw new Error(
-        'Direct Channel not connected. Check connection or call initializeDirectChannel().'
-      );
+    if (!this.directClient?.isConnected()) {
+      // Graceful fallback to legacy LLM channel
+      const startTime = Date.now();
+      const report = await this.simulate(tml);
+      return { ...report, latencyMs: Date.now() - startTime } as DryRunReport & { latencyMs?: number };
     }
 
     const startTime = Date.now();
@@ -268,15 +265,17 @@ export class AIOSDevTools {
    * @param tml The TML code to render
    * @param options Optional rendering options
    * @returns Render result with ANSI output and metrics
-   * @throws Error if Direct Channel is not initialized
+   * @throws Error if Direct Channel is unavailable (no legacy fallback for render)
    */
   async renderFast(
     tml: string,
     options?: { width?: number; height?: number; dryRun?: boolean }
   ): Promise<RenderResult & { latencyMs?: number }> {
-    if (!this.directClient) {
+    await this.tryAutoConnect();
+
+    if (!this.directClient?.isConnected()) {
       throw new Error(
-        'Direct Channel not initialized. Call initializeDirectChannel() first.'
+        'Direct Channel not available. Ensure the AIOS daemon is running with Direct Channel enabled.'
       );
     }
 
@@ -304,9 +303,11 @@ export class AIOSDevTools {
     operation: 'read' | 'write' | 'exec',
     data?: unknown
   ): Promise<T> {
-    if (!this.directClient) {
+    await this.tryAutoConnect();
+
+    if (!this.directClient?.isConnected()) {
       throw new Error(
-        'Direct Channel not initialized. Call initializeDirectChannel() first.'
+        'Direct Channel not available. Ensure the AIOS daemon is running with Direct Channel enabled.'
       );
     }
 
@@ -349,30 +350,50 @@ export class AIOSDevTools {
   }
 
   /**
-   * Auto-detect Direct Channel URL from environment or SDK config.
+   * Auto-detect Direct Channel URL from environment or daemon heartbeat.
    */
-  private async detectDirectChannelUrl(): Promise<string | null> {
-    // Check environment variable
+  private detectDirectChannelUrl(): string | null {
+    // 1. Check environment variable
     if (process.env.AIOS_DIRECT_CHANNEL_URL) {
       return process.env.AIOS_DIRECT_CHANNEL_URL;
     }
 
-    // Try to get from SDK health check
-    const health = await this.sdk.healthCheck();
-    if (health.websocketConnected) {
-      // Direct Channel typically runs on the same host as the WebSocket notifier
-      // but on a different port. We'll try common ports.
-      const baseUrl = (this.sdk as unknown as { config?: { websocketUrl?: string } }).config?.websocketUrl || 'ws://localhost:8080';
-      const match = baseUrl.match(/ws:\/\/([^:]+):(\d+)/);
-      if (match) {
-        const [, host] = match;
-        // Direct Channel typically runs on port + 1
-        return `ws://${host}:${parseInt(match[2]) + 1}`;
-      }
+    // 2. Discover from daemon heartbeat
+    const busRoot = (this.sdk as unknown as { config: { busRoot: string } }).config.busRoot || 'aios_bus';
+    const heartbeat = readHeartbeat(busRoot);
+    if (heartbeat?.directChannelPort) {
+      return `ws://localhost:${heartbeat.directChannelPort}`;
     }
 
-    // Default fallback
-    return 'ws://localhost:8081';
+    return null;
+  }
+
+  /**
+   * Attempt to auto-connect to Direct Channel without throwing.
+   * If already connected or disabled, returns immediately.
+   * Any errors are silently swallowed (graceful degradation).
+   */
+  async tryAutoConnect(): Promise<void> {
+    if (this.directClient?.isConnected() || !this.directConfig.enabled) {
+      return;
+    }
+
+    try {
+      const url = this.directConfig.url || this.detectDirectChannelUrl();
+      if (!url) return;
+
+      this.directClient = new DirectChannelClient({
+        url,
+        debug: this.directConfig.debug,
+        requestTimeoutMs: this.directConfig.requestTimeoutMs,
+        reconnectIntervalMs: 5000,
+        maxReconnectAttempts: 3,
+      });
+
+      await this.directClient.connect();
+    } catch {
+      // Silently swallow — callers degrade gracefully
+    }
   }
 
   private parseResult<T>(result: SendResult): T {
