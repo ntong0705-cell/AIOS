@@ -1,0 +1,63 @@
+{
+  "id": "sess_b0fb44be",
+  "mode": {
+    "type": "BOOT"
+  },
+  "metabolism": {
+    "energy": 100,
+    "heat": 0,
+    "load": 0
+  },
+  "ui": {
+    "root": {
+      "type": "box",
+      "id": "tml-root",
+      "props": {
+        "borderStyle": "single",
+        "flexDirection": "column"
+      },
+      "children": [
+        {
+          "type": "text",
+          "id": "tml-content",
+          "props": {
+            "content": "<Box>Test</Box>"
+          }
+        }
+      ]
+    },
+    "focusedId": "tml-root",
+    "theme": "dark",
+    "lastUpdated": 1770740788960
+  },
+  "history": [
+    {
+      "role": "user",
+      "content": "{\"type\":\"EXEC_SYS\",\"payload\":{\"command\":\"/sys/debug\",\"args\":[\"dry_run\",\"<Box>Test</Box>\"]}}",
+      "timestamp": 1770740785499
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI'll execute the debug command to test the Box rendering in dry_run mode.\n\n```json\n{\n  \"type\": \"EXEC_SYS\",\n  \"payload\": {\n    \"command\": \"/sys/debug\",\n    \"args\": [\"dry_run\", \"<Box>Test</Box>\"]\n  }\n}\n```",
+      "timestamp": 1770740788960
+    }
+  ],
+  "context": {
+    "debug": true,
+    "lastActivity": 1770740788961
+  },
+  "turnCount": 1,
+  "tml": {
+    "type": "tml",
+    "content": "<Box>Test</Box>",
+    "snapshot": "┌────────────────────────────┐\n│Test                        │\n└────────────────────────────┘\n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              ",
+    "ansi": "┌────────────────────────────┐\n│Test                        │\n└────────────────────────────┘\n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              ",
+    "metadata": {
+      "pixelDensity": 0.11,
+      "visualHeat": 1.1500000000000001,
+      "lastUpdated": 1770740788960,
+      "traceId": "turn-0-step-2-render"
+    }
+  },
+  "lastSnapshot": "┌────────────────────────────┐\n│Test                        │\n└────────────────────────────┘\n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              \n                              "
+}
