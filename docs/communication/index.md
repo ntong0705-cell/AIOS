@@ -12,5 +12,6 @@
 ## 核心结论
 
 - AIOS 使用异步 Mail/Receipt 总线。
-- `filesystem` 通知器可靠，但任务执行仍依赖守护进程处理 `inbox` 并生成 `outbox` 回执。
-- 推荐显式设置 `sessionId` 保持多轮上下文。
+- **Auto 通知器**: 优先使用 WebSocket 低延迟通知，自动回退至 `filesystem` 轮询。
+- **结构化回执**: 推荐使用 `sdk.parseReceipt()` 以兼容旧版 Markdown 与新版 JSON 数据格式。
+- **健康监控**: SDK 实时自检（`healthCheck`），支持针对延迟或错误的响应式处理。

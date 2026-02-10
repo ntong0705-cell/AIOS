@@ -73,7 +73,7 @@ await sdk.send('Continue', { sessionId: 'sess_abc123' });
 ### Pattern 1: Quick One-Off Task
 
 ```typescript
-import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk';
+import { AIOSAgentSDK } from '@/services/bridge/sdk';
 
 const sdk = new AIOSAgentSDK();
 try {
@@ -178,7 +178,7 @@ import {
   AIOSAgentNetworkError,
   AIOSAgentProcessingError,
   isAIOSAgentTimeoutError
-} from '@/aios/agent-bridge/errors';
+} from '@/services/bridge/errors';
 
 try {
   await sdk.send('Task', { waitForCompletion: true });

@@ -5,14 +5,14 @@
  * Comprehensive error handling patterns for AIOS communication.
  */
 
-import { AIOSAgentSDK } from '../../../src/aios/agent-bridge/sdk';
+import { AIOSAgentSDK } from '../../../../src/services/bridge/sdk';
 import {
   AIOSAgentTimeoutError,
   AIOSAgentNetworkError,
   AIOSAgentProcessingError,
   isAIOSAgentTimeoutError,
   isAIOSAgentNetworkError
-} from '../../../src/aios/agent-bridge/errors';
+} from '../../../../src/services/bridge/errors';
 
 // Configuration
 const CONFIG = {

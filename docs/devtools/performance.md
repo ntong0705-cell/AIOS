@@ -2,9 +2,11 @@
 
 ## 目标
 
-- Direct Channel 模拟：<100ms
-- 会话复用率：>90%
-- 缓存命中率：>70%
+- **Direct Channel 模拟 (Simulate)**: <100ms
+- **Direct Channel 渲染 (Render)**: <50ms
+- **VFS 操作 (Read/Write)**: <10ms
+- **会话复用率**: >90%
+- **缓存命中率**: >70%
 
 ## 观测点
 

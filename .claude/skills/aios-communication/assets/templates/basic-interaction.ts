@@ -6,7 +6,7 @@
  * This is the minimal code needed to interact with AIOS.
  */
 
-import { AIOSAgentSDK } from '../../../src/aios/agent-bridge/sdk';
+import { AIOSAgentSDK } from '../../../../src/services/bridge/sdk';
 
 async function main() {
   // 1. Create SDK instance

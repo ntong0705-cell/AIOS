@@ -5,11 +5,15 @@ AIOS 是一个"服务器即计算机"的虚拟终端环境。它将大语言模�
 ## SDK 快速开始
 
 ```typescript
-import { AIOSAgentSDK } from '@aios/agent-bridge/sdk';
+import { AIOSAgentSDK } from '@/services/bridge/sdk/aios-agent-sdk';
 
 const sdk = new AIOSAgentSDK();
 const result = await sdk.send('Draw a box', { waitForCompletion: true });
+
+// 结构化回执解析
+const { success, data } = sdk.parseReceipt(result.receipt!);
 console.log(result.receipt?.snapshot);
+
 sdk.dispose();
 ```
 
@@ -92,27 +96,22 @@ NVIDIA_API_KEY=your_key_here
 
 ## 战略地图 (Strategic Map)
 
-### 1. 协议层 (The Constitution) - `src/aios/protocol/`
-- `README.md`: 协议层入口与分层阅读说明。
+### 1. 协议层 (The Constitution) - `src/schemas/` & `docs/`
 - `docs/index.md`: 协议文档总索引（L1）。
-- `docs/communication/index.md`: 通信 SDK 索引（L2）。
-- `docs/devtools/index.md`: DevTools SDK 索引（L2）。
-- `docs/version.md`: 协议版本与迁移说明。
+- `src/schemas/tml.ts`: TML 语法定义。
+- `src/schemas/core.ts`: 内核核心数据结构。
 
-### 2. 内核层 (The Brain) - `src/aios/kernel/`
+### 2. 内核层 (The Brain) - `src/services/kernel/`
 - `courier.ts`: **[信使]** 负责总线任务的分发、Session 载入与回执生成。
 - `agent-tml.ts`: **[内核]** 处理推理逻辑、TML 生成与感知注入。
-- `diagnostics.ts`: **[诊断]** 实时采集 TML_CLIP、热量突变等内核级事件。
 
-### 3. Agent Bridge - `src/aios/agent-bridge/`
-- `sdk/AIOSAgentSDK.ts`: **[SDK]** 外部 Agent 通信接口。
-- `sdk/devtools/`: **[DevTools]** AI 原生开发工具 SDK。
-- `notifiers/`: 文件系统与 WebSocket 通知器。
-- `errors.ts`: SDK 错误类型定义。
+### 3. Agent Bridge - `src/services/bridge/`
+- `sdk/aios-agent-sdk.ts`: **[SDK]** 外部 Agent 通信接口。
+- `sdk/devtools/`: **[DevTools]** 具备低延迟快速路径的调试工具集。
+- `health/`: **[健康监控]** 实时采集 10+ 项 SDK 运行指标。
 
-### 4. 渲染层 (The Body) - `src/aios/tml/`
-- `parser.ts`: 流式状态机解析器，具备“断流自愈”能力。
-- `ansi-buffer.ts`: 30x20 虚拟显存，执行透明裁切逻辑。
+### 4. 渲染层 (The Body) - `src/services/tml/`
+- `pipeline.ts`: TML 解析、布局计算与 ANSI 渲染流水线。
 - `renderers/`: `Box`, `Stack`, `Ref` 等标签的物理渲染实现。
 
 ---
@@ -124,21 +123,24 @@ Agent 开发者可通过 SDK DevTools 访问：
 ```typescript
 const sdk = new AIOSAgentSDK();
 
-// 健康检查
-const health = await sdk.healthCheck();
-console.log(health.daemonRunning, health.notifierReady);
+// 1. 初始化 Direct Channel (推荐，开启 <100ms 快速路径)
+await sdk.devtools.initializeDirectChannel();
 
-// DevTools 接口
+// 2. 健康检查
+const health = await sdk.healthCheck();
+console.log(health.status, health.daemonRunning);
+
+// 3. DevTools 接口
 const inspector = sdk.devtools.inspect(sessionId);
-const perf = await inspector.getPerformance();
-const traces = await inspector.getConsole();
-const sim = await sdk.devtools.simulate('<Box>Hello</Box>');
+const metrics = await inspector.getAllMetrics(); // 批量获取性能、追踪与 ROI
+const sim = await sdk.devtools.simulateFast('<Box>Hello</Box>');
 ```
 
 ### DevTools 功能
-- `inspect(sessionId).getPerformance()`: 实时监控 Token 压力与推理密度。
-- `inspect(sessionId).getConsole()`: 追踪"思考 -> 动作 -> 裁剪"的物理因果。
-- `simulate()/simulateFast()`: 零副作用预演 TML 布局（`simulateFast` 为快速链路）。
+- `inspect(sessionId).getAllMetrics()`: 批量获取 Token 压力、推理密度与神经链路追踪。
+- `simulateFast()`: 零副作用、亚秒级（<100ms）预演 TML 布局，通过 WebSocket 直连内核。
+- `renderFast()`: 本地实时渲染 ANSI 内容，用于 UI 调试。
+- `vfsExec()`: 直接操作 AIOS 虚拟文件系统进行底层调试。
 
 ---
 

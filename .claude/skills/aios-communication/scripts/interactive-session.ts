@@ -8,7 +8,7 @@
  * Usage: npx tsx scripts/interactive-session.ts [--session <id>] [--resume]
  */
 
-import { AIOSAgentSDK } from '../../../src/aios/agent-bridge/sdk';
+import { AIOSAgentSDK } from '../../../../src/services/bridge/sdk';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';

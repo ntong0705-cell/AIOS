@@ -16,13 +16,13 @@ Complete API documentation for the AIOS Agent Bridge SDK.
 The SDK is included in the AIOS project. Import it from the agent-bridge module:
 
 ```typescript
-import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk';
+import { AIOSAgentSDK } from '@/services/bridge/sdk';
 ```
 
 ## Quick Start
 
 ```typescript
-import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk';
+import { AIOSAgentSDK } from '@/services/bridge/sdk';
 
 const sdk = new AIOSAgentSDK();
 
@@ -316,7 +316,7 @@ import {
   AIOSAgentInitializationError,
   isAIOSAgentError,
   isAIOSAgentTimeoutError
-} from '@/aios/agent-bridge/errors';
+} from '@/services/bridge/errors';
 ```
 
 ### Error Types
@@ -354,7 +354,7 @@ try {
 ### Basic Interaction
 
 ```typescript
-import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk';
+import { AIOSAgentSDK } from '@/services/bridge/sdk';
 
 async function basicInteraction() {
   const sdk = new AIOSAgentSDK();

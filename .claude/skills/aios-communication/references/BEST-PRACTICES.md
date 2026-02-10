@@ -373,7 +373,7 @@ export class MockAIOSAgentSDK {
 // In test
 import { MockAIOSAgentSDK } from './mocks/aios-sdk';
 
-jest.mock('@/aios/agent-bridge/sdk', () => ({
+jest.mock('@/services/bridge/sdk', () => ({
   AIOSAgentSDK: MockAIOSAgentSDK
 }));
 ```

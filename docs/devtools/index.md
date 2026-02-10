@@ -12,5 +12,6 @@
 ## 核心结论
 
 - `inspect(sessionId)` 是诊断入口。
-- `simulateFast()` 为推荐模拟路径（<100ms，需 direct channel）。
-- `simulate()` 保留 legacy 回退路径（更慢）。
+- **Direct Channel**: 必须初始化的快速路径（<100ms），支持 `simulateFast` 与 `renderFast`。
+- **批量指标**: 优先使用 `getAllMetrics()` 减少往返开销并利用内部缓存。
+- **VFS 访问**: 支持直接读写 AIOS 虚拟文件系统进行底层调试。

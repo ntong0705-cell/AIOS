@@ -141,9 +141,9 @@ def check_sdk_import() -> Tuple[bool, List[str]]:
         return False, issues
 
     # Check SDK source file exists
-    sdk_path = Path("src/aios/agent-bridge/sdk/index.ts")
+    sdk_path = Path("src/services/bridge/sdk/index.ts")
     if not sdk_path.exists():
-        issues.append("SDK source not found at src/aios/agent-bridge/sdk/index.ts")
+        issues.append("SDK source not found at src/services/bridge/sdk/index.ts")
         return False, issues
 
     return True, issues

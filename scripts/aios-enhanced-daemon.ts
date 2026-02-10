@@ -55,7 +55,7 @@ function getConfig(): DaemonConfig {
         intervalMs: args.intervalMs || parseInt(process.env.AIOS_INTERVAL || '1000', 10),
         agentConfig: {
             temperature: 0.7,
-            apiKey: process.env.NVIDIA_API_KEY
+            apiKey: process.env.SILICONFLOW_API_KEY || process.env.NVIDIA_API_KEY || undefined
         }
     };
 }
