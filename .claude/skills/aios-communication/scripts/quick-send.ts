@@ -6,7 +6,7 @@
  * Usage: npx tsx scripts/quick-send.ts "Your message here" [--session <id>]
  */
 
-import { AIOSAgentSDK } from '../../../../src/aios/agent-bridge/sdk';
+import { AIOSAgentSDK } from '../../../../src/services/bridge/sdk';
 
 interface QuickSendOptions {
   message: string;

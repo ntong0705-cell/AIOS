@@ -266,11 +266,7 @@ describe('TML-02: Perception Loop (ASCII Cat)', () => {
 
 describe('Chaos Test Summary', () => {
   it('should complete all validation tests', () => {
-    // This test serves as a summary marker
-    console.log('\n╔════════════════════════════════════════════════════════════╗');
-    console.log('║     CHAOS AGENT - AIOS PHYSICAL BOUNDARY TESTS             ║');
-    console.log('╚════════════════════════════════════════════════════════════╝');
-    console.log('\nTests completed: TML-01, TML-02');
+    console.log('[SUMMARY] Chaos Agent - AIOS Physical Boundary Tests Completed');
     expect(true).toBe(true);
   });
 });

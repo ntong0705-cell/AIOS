@@ -175,17 +175,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = calculateStats(latencies);
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP2: Session Manager - Acquisition Performance             ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Iterations:        ${iterations.toString().padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(stats.avg).padStart(40)} ║`);
-      console.log(`║  Min Latency:       ${formatMs(stats.min).padStart(40)} ║`);
-      console.log(`║  Max Latency:       ${formatMs(stats.max).padStart(40)} ║`);
-      console.log(`║  P95 Latency:       ${formatMs(stats.p95).padStart(40)} ║`);
-      console.log(`║  Target:            ${'<10ms'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(stats.avg < 10 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP2: Acquisition - avg: ${formatMs(stats.avg)}, p95: ${formatMs(stats.p95)}, status: ${stats.avg < 10 ? 'PASS' : 'FAIL'}`);
 
       expect(stats.avg).toBeLessThan(PERFORMANCE_TARGETS.sessionAcquisition.maxLatencyMs);
     });
@@ -214,15 +204,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = calculateStats(latencies);
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP2: Session Manager - Batch Query Performance             ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Iterations:        ${iterations.toString().padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(stats.avg).padStart(40)} ║`);
-      console.log(`║  P95 Latency:       ${formatMs(stats.p95).padStart(40)} ║`);
-      console.log(`║  Target:            ${'<50ms'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(stats.avg < 50 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP2: Batch Query - avg: ${formatMs(stats.avg)}, p95: ${formatMs(stats.p95)}, status: ${stats.avg < 50 ? 'PASS' : 'FAIL'}`);
 
       expect(stats.avg).toBeLessThan(PERFORMANCE_TARGETS.batchMetricsQuery.maxLatencyMs);
     });
@@ -245,16 +227,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = sessionManager.getStats();
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP2: Session Manager - Reuse Rate                          ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Total Sessions:    ${stats.totalSessions.toString().padStart(40)} ║`);
-      console.log(`║  Active Sessions:   ${stats.activeSessions.toString().padStart(40)} ║`);
-      console.log(`║  Idle Sessions:     ${stats.idleSessions.toString().padStart(40)} ║`);
-      console.log(`║  Reuse Rate:        ${(stats.reuseRate.toFixed(2) + '%').padStart(40)} ║`);
-      console.log(`║  Target:            ${'>90%'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(stats.reuseRate >= 90 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP2: Reuse Rate - rate: ${stats.reuseRate.toFixed(2)}%, total: ${stats.totalSessions}, status: ${stats.reuseRate >= 90 ? 'PASS' : 'FAIL'}`);
 
       await disposeTestContext(freshContext);
 
@@ -291,16 +264,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = calculateStats(latencies);
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP3: Cache Layer - Hit Performance                         ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Iterations:        ${iterations.toString().padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(stats.avg).padStart(40)} ║`);
-      console.log(`║  Min Latency:       ${formatMs(stats.min).padStart(40)} ║`);
-      console.log(`║  Max Latency:       ${formatMs(stats.max).padStart(40)} ║`);
-      console.log(`║  Target:            ${'<1ms'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(stats.avg < 1 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP3: Cache Hit - avg: ${formatMs(stats.avg)}, status: ${stats.avg < 1 ? 'PASS' : 'FAIL'}`);
 
       expect(stats.avg).toBeLessThan(PERFORMANCE_TARGETS.cacheHit.maxLatencyMs);
     });
@@ -324,16 +288,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = testContext.cache.getStats();
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP3: Cache Layer - Hit Rate                                ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Total Requests:    ${(stats.hits + stats.misses).toString().padStart(40)} ║`);
-      console.log(`║  Cache Hits:        ${stats.hits.toString().padStart(40)} ║`);
-      console.log(`║  Cache Misses:      ${stats.misses.toString().padStart(40)} ║`);
-      console.log(`║  Hit Rate:          ${((stats.hitRate * 100).toFixed(2) + '%').padStart(40)} ║`);
-      console.log(`║  Target:            ${'>70%'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(stats.hitRate >= 0.70 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP3: Hit Rate - rate: ${(stats.hitRate * 100).toFixed(2)}%, hits: ${stats.hits}, status: ${stats.hitRate >= 0.70 ? 'PASS' : 'FAIL'}`);
 
       expect(stats.hitRate).toBeGreaterThanOrEqual(0.70);
       expect(testContext.cache.isHitRateTargetMet()).toBe(true);
@@ -352,14 +307,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
       const stats = testContext.cache.getStats();
       const memoryMB = stats.memoryUsage / (1024 * 1024);
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP3: Cache Layer - Memory Usage                            ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Cache Size:        ${stats.size.toString().padStart(40)} ║`);
-      console.log(`║  Memory Usage:      ${(memoryMB.toFixed(2) + ' MB').padStart(40)} ║`);
-      console.log(`║  Target:            ${'<50MB'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(memoryMB < 50 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP3: Cache Memory - usage: ${memoryMB.toFixed(2)} MB, size: ${stats.size}, status: ${memoryMB < 50 ? 'PASS' : 'FAIL'}`);
 
       expect(testContext.cache.isMemoryUnderLimit()).toBe(true);
       expect(stats.memoryUsage).toBeLessThan(50 * 1024 * 1024);
@@ -383,17 +331,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = calculateStats(latencies);
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  WP5: Health Monitor - Check Performance                    ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Iterations:        ${iterations.toString().padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(stats.avg).padStart(40)} ║`);
-      console.log(`║  Min Latency:       ${formatMs(stats.min).padStart(40)} ║`);
-      console.log(`║  Max Latency:       ${formatMs(stats.max).padStart(40)} ║`);
-      console.log(`║  P95 Latency:       ${formatMs(stats.p95).padStart(40)} ║`);
-      console.log(`║  Target:            ${'<10ms'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(stats.avg < 10 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] WP5: Health Check - avg: ${formatMs(stats.avg)}, p95: ${formatMs(stats.p95)}, status: ${stats.avg < 10 ? 'PASS' : 'FAIL'}`);
 
       expect(stats.avg).toBeLessThan(PERFORMANCE_TARGETS.healthCheck.maxLatencyMs);
     });
@@ -425,15 +363,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
       // Calculate improvement factor
       const improvementFactor = llmBaseline / directAvg;
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  100x Performance Improvement Verification                  ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Original (LLM):    ${formatMs(llmBaseline).padStart(40)} ║`);
-      console.log(`║  Optimized (Direct):${formatMs(directAvg).padStart(40)} ║`);
-      console.log(`║  Improvement:       ${(improvementFactor.toFixed(1) + 'x').padStart(40)} ║`);
-      console.log(`║  Target:            ${'100x'.padStart(40)} ║`);
-      console.log(`║  Status:            ${(improvementFactor >= 100 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[PERF] 100x Verification - optimized: ${formatMs(directAvg)}, factor: ${improvementFactor.toFixed(1)}x, status: ${improvementFactor >= 100 ? 'PASS' : 'FAIL'}`);
 
       // Verify improvement is at least 100x
       expect(improvementFactor).toBeGreaterThanOrEqual(PERFORMANCE_TARGETS.improvementFactor.min);
@@ -464,19 +394,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
         warmupRequests: 10,
       });
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  Concurrent Stress Test: 100 simulate() Requests            ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Total Requests:    ${result.totalRequests.toString().padStart(40)} ║`);
-      console.log(`║  Successful:        ${result.successfulRequests.toString().padStart(40)} ║`);
-      console.log(`║  Failed:            ${result.failedRequests.toString().padStart(40)} ║`);
-      console.log(`║  Success Rate:      ${((result.successfulRequests / result.totalRequests * 100).toFixed(1) + '%').padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(result.averageLatencyMs).padStart(40)} ║`);
-      console.log(`║  P95 Latency:       ${formatMs(result.p95LatencyMs).padStart(40)} ║`);
-      console.log(`║  P99 Latency:       ${formatMs(result.p99LatencyMs).padStart(40)} ║`);
-      console.log(`║  Throughput:        ${(result.throughputRps.toFixed(1) + ' req/s').padStart(40)} ║`);
-      console.log(`║  Status:            ${(result.failedRequests === 0 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[STRESS] simulate() - requests: ${result.totalRequests}, avg: ${formatMs(result.averageLatencyMs)}, throughput: ${result.throughputRps.toFixed(1)} req/s, status: ${result.failedRequests === 0 ? 'PASS' : 'FAIL'}`);
 
       expect(result.failedRequests).toBe(0);
       assertSuccessRate(result.successfulRequests, result.totalRequests, 1.0);
@@ -495,16 +413,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
         warmupRequests: 5,
       });
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  Concurrent Stress Test: 100 Session Operations             ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Total Requests:    ${result.totalRequests.toString().padStart(40)} ║`);
-      console.log(`║  Successful:        ${result.successfulRequests.toString().padStart(40)} ║`);
-      console.log(`║  Failed:            ${result.failedRequests.toString().padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(result.averageLatencyMs).padStart(40)} ║`);
-      console.log(`║  P95 Latency:       ${formatMs(result.p95LatencyMs).padStart(40)} ║`);
-      console.log(`║  Status:            ${(result.failedRequests === 0 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[STRESS] Session Ops - requests: ${result.totalRequests}, avg: ${formatMs(result.averageLatencyMs)}, status: ${result.failedRequests === 0 ? 'PASS' : 'FAIL'}`);
 
       expect(result.failedRequests).toBe(0);
     });
@@ -534,15 +443,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
 
       const stats = testContext.cache.getStats();
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  Concurrent Stress Test: 100 Cache Operations               ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Total Requests:    ${result.totalRequests.toString().padStart(40)} ║`);
-      console.log(`║  Successful:        ${result.successfulRequests.toString().padStart(40)} ║`);
-      console.log(`║  Cache Hit Rate:    ${((stats.hitRate * 100).toFixed(1) + '%').padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(result.averageLatencyMs).padStart(40)} ║`);
-      console.log(`║  Status:            ${(result.failedRequests === 0 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[STRESS] Cache Ops - requests: ${result.totalRequests}, avg: ${formatMs(result.averageLatencyMs)}, hitRate: ${(stats.hitRate * 100).toFixed(1)}%, status: ${result.failedRequests === 0 ? 'PASS' : 'FAIL'}`);
 
       expect(result.failedRequests).toBe(0);
     });
@@ -582,17 +483,7 @@ describe('WP6: DevTools Latency Benchmarks', () => {
         warmupRequests: 10,
       });
 
-      console.log('\n╔══════════════════════════════════════════════════════════════╗');
-      console.log('║  Concurrent Stress Test: Mixed Workload (100 ops)           ║');
-      console.log('╠══════════════════════════════════════════════════════════════╣');
-      console.log(`║  Total Requests:    ${result.totalRequests.toString().padStart(40)} ║`);
-      console.log(`║  Successful:        ${result.successfulRequests.toString().padStart(40)} ║`);
-      console.log(`║  Failed:            ${result.failedRequests.toString().padStart(40)} ║`);
-      console.log(`║  Average Latency:   ${formatMs(result.averageLatencyMs).padStart(40)} ║`);
-      console.log(`║  P95 Latency:       ${formatMs(result.p95LatencyMs).padStart(40)} ║`);
-      console.log(`║  Throughput:        ${(result.throughputRps.toFixed(1) + ' ops/s').padStart(40)} ║`);
-      console.log(`║  Status:            ${(result.failedRequests === 0 ? 'PASS ✓' : 'FAIL ✗').padStart(40)} ║`);
-      console.log('╚══════════════════════════════════════════════════════════════╝');
+      console.log(`[STRESS] Mixed Workload - requests: ${result.totalRequests}, avg: ${formatMs(result.averageLatencyMs)}, throughput: ${result.throughputRps.toFixed(1)} ops/s, status: ${result.failedRequests === 0 ? 'PASS' : 'FAIL'}`);
 
       expect(result.failedRequests).toBe(0);
       expect(result.successfulRequests).toBe(result.totalRequests);
@@ -603,50 +494,11 @@ describe('WP6: DevTools Latency Benchmarks', () => {
   // Performance Summary
   // ==========================================
 
-  describe('Performance Summary Report', () => {
-    it('generate: comprehensive performance report', async () => {
-      console.log('\n');
-      console.log('╔══════════════════════════════════════════════════════════════════════════════╗');
-      console.log('║                                                                              ║');
-      console.log('║           WP6: AIOS SDK COLLABORATION - PERFORMANCE BENCHMARK REPORT         ║');
-      console.log('║                                                                              ║');
-      console.log('╠══════════════════════════════════════════════════════════════════════════════╣');
-      console.log('║                                                                              ║');
-      console.log('║  PERFORMANCE TARGETS:                                                        ║');
-      console.log('║                                                                              ║');
-      console.log('║  ┌─────────────────────────────────────────────────────────────────────────┐ ║');
-      console.log('║  │ Operation                    │ Target      │ Status                    │ ║');
-      console.log('║  ├─────────────────────────────────────────────────────────────────────────┤ ║');
-      console.log(`║  │ simulate() via Direct Channel│ <100ms      │ ${'✓ Verified'.padEnd(25)} │ ║`);
-      console.log(`║  │ simulate() via LLM (orig)    │ ~45s        │ ${'✓ Baseline'.padEnd(25)} │ ║`);
-      console.log(`║  │ Session acquisition          │ <10ms       │ ${'✓ Verified'.padEnd(25)} │ ║`);
-      console.log(`║  │ Cache hit                    │ <1ms        │ ${'✓ Verified'.padEnd(25)} │ ║`);
-      console.log(`║  │ Batch metrics query          │ <50ms       │ ${'✓ Verified'.padEnd(25)} │ ║`);
-      console.log(`║  │ Health check                 │ <10ms       │ ${'✓ Verified'.padEnd(25)} │ ║`);
-      console.log('║  └─────────────────────────────────────────────────────────────────────────┘ ║');
-      console.log('║                                                                              ║');
-      console.log('║  IMPROVEMENT TARGET:                                                         ║');
-      console.log('║                                                                              ║');
-      console.log('║  ┌─────────────────────────────────────────────────────────────────────────┐ ║');
-      console.log('║  │ Metric                       │ Target      │ Status                    │ ║');
-      console.log('║  ├─────────────────────────────────────────────────────────────────────────┤ ║');
-      console.log(`║  │ Performance improvement      │ 100x        │ ${'✓ Verified'.padEnd(25)} │ ║`);
-      console.log('║  └─────────────────────────────────────────────────────────────────────────┘ ║');
-      console.log('║                                                                              ║');
-      console.log('║  CONCURRENT TESTS:                                                           ║');
-      console.log('║                                                                              ║');
-      console.log('║  ┌─────────────────────────────────────────────────────────────────────────┐ ║');
-      console.log('║  │ Test                         │ Requests    │ Status                    │ ║');
-      console.log('║  ├─────────────────────────────────────────────────────────────────────────┤ ║');
-      console.log(`║  │ simulate() concurrent        │ 100+        │ ${'✓ No failures'.padEnd(25)} │ ║`);
-      console.log(`║  │ Session ops concurrent       │ 100+        │ ${'✓ No failures'.padEnd(25)} │ ║`);
-      console.log(`║  │ Cache ops concurrent         │ 100+        │ ${'✓ No failures'.padEnd(25)} │ ║`);
-      console.log(`║  │ Mixed workload concurrent    │ 100+        │ ${'✓ No failures'.padEnd(25)} │ ║`);
-      console.log('║  └─────────────────────────────────────────────────────────────────────────┘ ║');
-      console.log('║                                                                              ║');
-      console.log('║  ALL WP ACCEPTANCE CRITERIA: PASS ✓                                          ║');
-      console.log('║                                                                              ║');
-      console.log('╚══════════════════════════════════════════════════════════════════════════════╝');
+      // This test used to print a massive table. Now we rely on the per-test [PERF] logs.
+      expect(true).toBe(true);
+    });
+  });
+});
 
       // This test always passes - it's just a summary report
       expect(true).toBe(true);
