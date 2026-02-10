@@ -11,16 +11,16 @@
  * Tests verify all components work together correctly.
  */
 
-import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk/aios-agent-sdk';
-import { SessionManager } from '@/aios/agent-bridge/session/manager';
-import { DevToolsCache, SMART_TTL } from '@/aios/agent-bridge/cache/devtools';
-import { HealthMonitor } from '@/aios/agent-bridge/health/monitor';
+import { AIOSAgentSDK } from '@/services/bridge/sdk/aios-agent-sdk';
+import { SessionPoolManager as SessionManager } from '@/services/bridge/session/manager';
+import { DevToolsCache, SMART_TTL } from '@/services/bridge/cache/devtools';
+import { HealthMonitor } from '@/services/bridge/health/monitor';
 import {
   DirectChannelServer,
   DirectChannelClient,
-} from '@/aios/agent-bridge/channel/direct';
-import { isStructuredReceipt, type StructuredReceipt } from '@/aios/protocol/core';
-import type { ContextAudit, NeuralTrace, MetabolicROI } from '@/aios/agent-bridge/sdk/devtools/types';
+} from '@/services/bridge/channel/direct';
+import { isStructuredReceipt, type StructuredReceipt } from '@/schemas/core';
+import type { ContextAudit, NeuralTrace, MetabolicROI } from '@/services/bridge/sdk/devtools/types';
 import {
   createTestContext,
   disposeTestContext,

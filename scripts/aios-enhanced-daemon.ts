@@ -20,8 +20,8 @@
  *   NVIDIA_API_KEY   - API key for NVIDIA AI integration
  */
 
-import { EnhancedCourier } from '../src/aios/agent-bridge/enhanced-courier';
-import { FileSystemNotifier, WebSocketNotifier, HTTPCallbackNotifier } from '../src/aios/agent-bridge/notifiers';
+import { EnhancedCourier } from '../src/services/bridge/enhanced-courier';
+import { FileSystemNotifier, WebSocketNotifier, HTTPCallbackNotifier } from '../src/services/bridge/notifiers';
 import { config } from 'dotenv';
 
 // Load environment variables

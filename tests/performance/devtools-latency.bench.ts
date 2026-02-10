@@ -12,11 +12,11 @@
  * Run with: npm run test -- tests/performance/devtools-latency.bench.ts
  */
 
-import { DirectChannelServer, DirectChannelClient } from '@/aios/agent-bridge/channel/direct';
-import { SessionPoolManager as SessionManager } from '@/aios/agent-bridge/session/manager';
-import { DevToolsCache } from '@/aios/agent-bridge/cache/devtools';
-import { HealthMonitor } from '@/aios/agent-bridge/health/monitor';
-import { AIOSAgentSDK } from '@/aios/agent-bridge/sdk/aios-agent-sdk';
+import { DirectChannelServer, DirectChannelClient } from '@/services/bridge/channel/direct';
+import { SessionPoolManager as SessionManager } from '@/services/bridge/session/manager';
+import { DevToolsCache } from '@/services/bridge/cache/devtools';
+import { HealthMonitor } from '@/services/bridge/health/monitor';
+import { AIOSAgentSDK } from '@/services/bridge/sdk/aios-agent-sdk';
 import {
   DirectChannelTestEnvironment,
   MockSessionFactory,

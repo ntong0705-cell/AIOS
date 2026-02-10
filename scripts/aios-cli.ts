@@ -15,7 +15,7 @@
  *   aios-cli send "Hello AIOS" --wait
  */
 
-import { program } from '../src/aios/agent-bridge/sdk/cli';
+import { program } from '../src/services/bridge/sdk/cli';
 
 // Parse command line arguments
 program.parse();

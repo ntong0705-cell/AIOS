@@ -3,11 +3,11 @@
  * Tests for DrizzleSessionStore and database operations.
  */
 
-import { DrizzleSessionStore } from '@/aios/kernel/stores/drizzle';
-import { createSession } from '@/aios/kernel/session/factory';
-import { createUserMessage, createAssistantMessage } from '@/aios/kernel/session/mutations';
+import { DrizzleSessionStore } from '@/services/stores/drizzle';
+import { createSession } from '@/services/session/factory';
+import { createUserMessage, createAssistantMessage } from '@/services/session/mutations';
 import { initializeDatabase, closeDatabase, runMigrations } from '../index';
-import type { ISession, SystemMode } from '@/aios/protocol/core';
+import type { ISession, SystemMode } from '@/schemas/core';
 
 // Use in-memory database for tests
 const TEST_DB_PATH = ':memory:';
@@ -422,7 +422,7 @@ describe('DrizzleSessionStore', () => {
 
 describe('Session Store Backward Compatibility', () => {
   it('should work with InMemorySessionStore interface', async () => {
-    const { InMemorySessionStore } = await import('../../aios/kernel/stores/memory');
+    const { InMemorySessionStore } = await import('@/services/stores/memory');
     const memoryStore = new InMemorySessionStore();
 
     const session = createSession();
