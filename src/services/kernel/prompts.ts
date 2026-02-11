@@ -68,8 +68,8 @@ export const VDOM_SCHEMA_REFERENCE =
   "\nVDOM Schema:\n- box: { id, title, borderStyle, flexDirection, padding, children }\n" +
   "- text: { id, content, color, bold, wrap }\n";
 
-export const COMPACT_SYSTEM_PROMPT = 
-  "\nAIOS Kernel (30x20).\nTags: B[id,title,border,dir,w,h], T[color,bold,wrap], L[items,sel], I[label,val,ph,foc].\n" +
+export const COMPACT_SYSTEM_PROMPT =
+  "\nAIOS Kernel (80x40).\nTags: B[id,title,border,dir,w,h], T[color,bold,wrap], L[items,sel], I[label,val,ph,foc].\n" +
   "VFS: /sys/energy, /sys/heat, /proc/mode.\nModes: BOOT, ROOT, APP, INTERRUPT.\nActions: UPDATE_UI, EXEC_SYS.\n";
 
 // ==========================================

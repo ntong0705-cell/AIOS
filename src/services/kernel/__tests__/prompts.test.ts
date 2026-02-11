@@ -25,10 +25,8 @@ describe('SYSTEM_PROMPT', () => {
 
   it('should contain TML information', () => {
     expect(SYSTEM_PROMPT).toContain('TML');
-    // It still mentions VDOM as the rendered output in some places for legacy reasons
-    expect(SYSTEM_PROMPT).toContain('VDOM');
-    expect(SYSTEM_PROMPT).toContain('box');
-    expect(SYSTEM_PROMPT).toContain('text');
+    expect(SYSTEM_PROMPT).toContain('Box');
+    expect(SYSTEM_PROMPT).toContain('Text');
   });
 
   it('should contain tool information', () => {
@@ -36,10 +34,10 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toContain('EXEC_SYS');
   });
 
-  it('should contain ReAct loop explanation', () => {
-    expect(SYSTEM_PROMPT).toContain('Thinking');
-    expect(SYSTEM_PROMPT).toContain('Action');
-    expect(SYSTEM_PROMPT).toContain('Observation');
+  it('should contain operational protocol', () => {
+    expect(SYSTEM_PROMPT).toContain('UI:');
+    expect(SYSTEM_PROMPT).toContain('Tools:');
+    expect(SYSTEM_PROMPT).toContain('Efficiency:');
   });
 });
 
@@ -190,7 +188,6 @@ describe('COMPACT_SYSTEM_PROMPT', () => {
   it('should contain action formats', () => {
     expect(COMPACT_SYSTEM_PROMPT).toContain('UPDATE_UI');
     expect(COMPACT_SYSTEM_PROMPT).toContain('EXEC_SYS');
-    expect(COMPACT_SYSTEM_PROMPT).toContain('NAVIGATE');
   });
 });
 
