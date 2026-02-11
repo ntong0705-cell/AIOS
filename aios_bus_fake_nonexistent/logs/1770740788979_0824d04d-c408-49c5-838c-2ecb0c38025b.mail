@@ -1,6 +1,0 @@
-{
-  "id": "0824d04d-c408-49c5-838c-2ecb0c38025b",
-  "sessionId": "sess_b0fb44be",
-  "message": "{\"type\":\"EXEC_SYS\",\"payload\":{\"command\":\"/sys/debug\",\"args\":[\"dry_run\",\"<Box>Test</Box>\"]}}",
-  "timestamp": 1770740781001
-}

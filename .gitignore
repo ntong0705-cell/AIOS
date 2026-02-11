@@ -46,3 +46,4 @@ next-env.d.ts
 /aios_bus_reflection/
 *.log
 nul
+/aios_bus_fake_nonexistent
