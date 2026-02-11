@@ -130,51 +130,40 @@ export async function POST(req: Request) {
     // Get or create session
     let session = await getOrCreateSession(sessionId);
 
-    // Check if already in INTERRUPT mode
-    if (session.mode.type === 'INTERRUPT') {
-      return new Response(
-        JSON.stringify({
-          error: 'System interrupted: Energy depleted',
-          mode: session.mode,
-          metabolism: session.metabolism,
-        }),
-        {
-          status: 503,
-          headers: {
-            'Content-Type': 'application/json',
-            'X-AIOS-Mode': 'INTERRUPT',
-            'X-AIOS-Energy': String(session.metabolism.energy),
-            'X-AIOS-Heat': String(session.metabolism.heat),
-          },
-        }
-      );
-    }
-
-    // FORCE CHAT MODE explicitly for SiliconFlow
-    const model = siliconflow.chat(
-      process.env.AIOS_MODEL || process.env.MODEL_NAME || 'Pro/MiniMaxAI/MiniMax-M2.1'
-    );
+    // Get current terminal snapshot if available
+    const currentSnapshot = (session as any).lastSnapshot || (session as any).tml?.snapshot;
 
     // Handle both 'messages' (full history) and 'message' (single prompt)
     const inputMessages = messages || (message ? [{ role: 'user', content: message }] : []);
-    const modelMessages = await convertToModelMessages(inputMessages);
     
-    if (modelMessages.length === 0) {
-      return new Response(JSON.stringify({ error: 'No messages provided' }), { status: 400 });
+    // Construct optimized message list for KV Cache
+    const optimizedMessages: any[] = [
+      { role: 'system', content: "You are the AIOS Kernel. Output JSON with {thought, chat, ui}." }
+    ];
+
+    // Build history with snapshots
+    const history = inputMessages.slice(0, -1);
+    for (const msg of history) {
+      optimizedMessages.push(msg);
+      if (msg.snapshot) {
+        optimizedMessages.push({
+          role: 'system',
+          content: `\n\n[PERCEPTION_LOOP_CONTEXT]\n[SNAPSHOT]\n${msg.snapshot}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`
+        });
+      }
     }
 
-    const lastMessage = modelMessages[modelMessages.length - 1];
-    const history = modelMessages.slice(0, -1);
+    // Add current user message
+    const lastUserMsg = inputMessages[inputMessages.length - 1];
+    optimizedMessages.push(lastUserMsg);
 
-    const prompt =
-      typeof lastMessage.content === 'string'
-        ? lastMessage.content
-        : Array.isArray(lastMessage.content) 
-            ? lastMessage.content
-                .filter((p) => p.type === 'text')
-                .map((p) => (p as any).text)
-                .join('\n')
-            : '';
+    // Append CURRENT snapshot at the very end (Optimization: Append mode)
+    if (currentSnapshot) {
+      optimizedMessages.push({
+        role: 'system',
+        content: `\n\n[PERCEPTION_LOOP_CONTEXT]\n[SNAPSHOT]\n${currentSnapshot}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`
+      });
+    }
 
     // Track token consumption for metabolism
     let totalTokens = 0;
@@ -182,7 +171,7 @@ export async function POST(req: Request) {
 
     const result = streamText({
       model,
-      messages: [...history, { role: 'user', content: prompt }],
+      messages: optimizedMessages,
       onStepFinish: async (step) => {
         // Track token usage from step
         const stepTokens = step.usage?.totalTokens ?? 0;

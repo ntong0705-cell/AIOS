@@ -51,6 +51,7 @@ import { injectSnapshot } from './snapshot-inject';
 import {
   extractTMLFromResponse,
   extractExecSysFromResponse,
+  extractSystemFrameFromResponse,
   renderTML,
 } from '@/services/tml/pipeline';
 
@@ -182,6 +183,12 @@ function buildResponseFormat(config: AgentConfig) {
 
   return undefined;
 }
+
+const JSON_MODE_INSTRUCTION = [
+  'Output a single JSON object only.',
+  'Use this schema: {"thought":"","chat":"","ui":"","action":{}}.',
+  'Do not include any extra text outside the JSON.',
+].join(' ');
 
 function buildMaxTokenParams(
   config: AgentConfig,
@@ -360,6 +367,15 @@ function buildMessages(
         });
       }
     }
+
+    // Optimization: Inject historic snapshot after the message it belongs to
+    // This maintains causal consistency in the stable prefix.
+    if (msg.snapshot) {
+      messages.push({
+        role: 'system',
+        content: `\n\n[PERCEPTION_LOOP_CONTEXT]\n[SNAPSHOT]\n${msg.snapshot}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`,
+      });
+    }
   }
 
   // Current input (if not already in history)
@@ -378,9 +394,9 @@ function buildMessages(
     }
   }
 
-  // Inject snapshot for perception loop
+  // Inject snapshot for perception loop at the END for KV Cache optimization
   const metabolicImpact = extractMetabolicImpact(session);
-  return injectSnapshot(messages, snapshot, undefined, session, metabolicImpact, 'start');
+  return injectSnapshot(messages, snapshot, undefined, session, metabolicImpact, 'end');
 }
 
 // ==========================================
@@ -525,6 +541,16 @@ function estimateMessageTokens(messages: LLMMessage[]): number {
       .join('');
   }).join('');
   return Math.ceil(text.length / 4);
+}
+
+function normalizeSystemFrameResponse(raw: string): { json: string; frame: { thought: string; chat: string; ui: string; action: Record<string, unknown> } } {
+  const parsed = extractSystemFrameFromResponse(raw);
+  const thought = parsed?.thought ?? '';
+  const chat = parsed?.chat ?? raw;
+  const ui = parsed?.ui ?? extractTMLFromResponse(parsed?.chat ?? raw);
+  const action = (parsed?.action && typeof parsed.action === 'object') ? (parsed.action as Record<string, unknown>) : {};
+  const frame = { thought, chat, ui, action };
+  return { json: JSON.stringify(frame), frame };
 }
 
 // ==========================================
@@ -690,20 +716,27 @@ export class TMLAgent {
   }
 
   private async executeTurn(ctx: TurnContext): Promise<TMLOutput> {
-    // 1. Add user message to history
+    // 1. Get current snapshot for causal persistence
+    const snapshot = getSessionSnapshot(ctx.session);
+
+    // 2. Add user message to history with attached snapshot
     const userContent = ctx.contentParts && ctx.contentParts.length > 0
       ? ctx.contentParts
       : ctx.message;
+    const userMessage = createUserMessage(userContent);
+    if (snapshot) {
+      (userMessage as any).snapshot = snapshot;
+    }
+
     let session: SessionWithTML = addMessageToHistory(
       ctx.session,
-      createUserMessage(userContent)
+      userMessage
     ) as SessionWithTML;
 
-    // 2. Build messages with snapshot injection
-    const snapshot = getSessionSnapshot(session);
+    // 3. Build messages with snapshot injection (now using 'end' position via buildMessages)
     const responseFormat = buildResponseFormat(this.config);
     const extraInstruction = responseFormat?.type === 'json_object'
-      ? 'Output must be valid JSON.'
+      ? JSON_MODE_INSTRUCTION
       : undefined;
     const messages = buildMessages(
       session,
@@ -722,9 +755,10 @@ export class TMLAgent {
 
     // 4. Call LLM
     const response = await this.llmClient.complete(messages);
+    const normalized = normalizeSystemFrameResponse(response);
 
     // 5. Extract TML and actions
-    const tmlContent = extractTMLFromResponse(response);
+    const tmlContent = normalized.frame.ui;
     const execSysAction = extractExecSysFromResponse(response);
 
     // 6. Record output for audit
@@ -745,7 +779,7 @@ export class TMLAgent {
     // 9. Update session
     session = updateSessionWithTML(session, tmlState);
     session = this.attachAuditMetrics(session);
-    session = addMessageToHistory(session, createAssistantMessage(response));
+    session = addMessageToHistory(session, createAssistantMessage(normalized.json));
     session = incrementTurn(session);
 
     // 10. Apply Base Metabolic Rate (BMR) - deduct energy per turn
@@ -834,12 +868,19 @@ export class TMLAgent {
     } = options;
 
     // 1. Add user message
+    const snapshot = getSessionSnapshot(ctx.session);
     const userContent = ctx.contentParts && ctx.contentParts.length > 0
       ? ctx.contentParts
       : ctx.message;
+
+    const userMessage = createUserMessage(userContent);
+    if (snapshot) {
+      (userMessage as any).snapshot = snapshot;
+    }
+
     let session: SessionWithTML = addMessageToHistory(
       ctx.session,
-      createUserMessage(userContent)
+      userMessage
     ) as SessionWithTML;
 
     // 2. Emit thinking event
@@ -853,10 +894,9 @@ export class TMLAgent {
     }
 
     // 4. Build messages
-    const snapshot = getSessionSnapshot(session);
     const responseFormat = buildResponseFormat(this.config);
     const extraInstruction = responseFormat?.type === 'json_object'
-      ? 'Output must be valid JSON.'
+      ? JSON_MODE_INSTRUCTION
       : undefined;
     const messages = buildMessages(
       session,
@@ -963,23 +1003,18 @@ export class TMLAgent {
     }
 
     // 7. Finalize session with parsed JSON
-    let tmlContent = '';
-    let chatContent = '';
-    try {
-      const frame = JSON.parse(accumulatedContent);
-      tmlContent = frame.ui || '';
-      chatContent = frame.chat || accumulatedContent;
-    } catch (e) {
-      // Fallback: try to extract if model failed strict JSON
-      tmlContent = extractTMLFromResponse(accumulatedContent);
-      chatContent = accumulatedContent;
-    }
+    const normalizedFinal = normalizeSystemFrameResponse(accumulatedContent);
+    const tmlContent = normalizedFinal.frame.ui;
 
     const tmlState = renderTMLWithDiagnostics(tmlContent);
 
     // 7. Update session
     session = updateSessionWithTML(session, tmlState);
-    session = addMessageToHistory(session, createAssistantMessage(chatContent)) as SessionWithTML;
+    
+    // CRITICAL FIX: Save the FULL accumulatedContent (JSON) to history, 
+    // not just chatContent. This allows the model to see its own past 
+    // thoughts and UI markup in the next turn's context.
+    session = addMessageToHistory(session, createAssistantMessage(normalizedFinal.json)) as SessionWithTML;
     session = incrementTurn(session) as SessionWithTML;
 
     // 7.5. Apply Base Metabolic Rate (BMR) - deduct energy per turn
@@ -998,7 +1033,7 @@ export class TMLAgent {
     }
 
     // 9. Emit final event
-    const finalEvent = this.createFinalEvent(session as ISession, accumulatedContent);
+    const finalEvent = this.createFinalEvent(session as ISession, normalizedFinal.json);
     if (finalUsage) {
       finalEvent.usage = finalUsage;
     }

@@ -382,6 +382,54 @@ function generateSimulationSummary(
 // TML Response Extraction
 // ==========================================
 
+interface SystemFrame {
+  thought?: string;
+  chat?: string;
+  ui?: string;
+  action?: unknown;
+}
+
+function tryParseJsonObject(response: string): unknown | undefined {
+  const trimmed = response.trim();
+  if (!trimmed) return undefined;
+
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+
+  const match = trimmed.match(/\{[\s\S]*\}/);
+  if (!match) return undefined;
+
+  try {
+    return JSON.parse(match[0]);
+  } catch {
+    return undefined;
+  }
+}
+
+export function extractSystemFrameFromResponse(response: string): SystemFrame | undefined {
+  const parsed = tryParseJsonObject(response);
+  if (!parsed || typeof parsed !== 'object') return undefined;
+
+  const frame = parsed as Record<string, unknown>;
+  const ui = typeof frame.ui === 'string' ? frame.ui : undefined;
+  const chat = typeof frame.chat === 'string' ? frame.chat : undefined;
+  const thought = typeof frame.thought === 'string' ? frame.thought : undefined;
+
+  if (!ui && !chat && !thought) return undefined;
+
+  return {
+    ui,
+    chat,
+    thought,
+    action: frame.action,
+  };
+}
+
 /**
  * Extracts TML markup from an LLM response.
  * Handles various formats:
@@ -393,6 +441,11 @@ function generateSimulationSummary(
  * @returns Extracted TML markup
  */
 export function extractTMLFromResponse(response: string): string {
+  const systemFrame = extractSystemFrameFromResponse(response);
+  if (systemFrame?.ui) {
+    return systemFrame.ui;
+  }
+
   // Try to extract JSON action format first
   const jsonMatch = response.match(/\{[\s\S]*"type"\s*:\s*"RENDER_TML"[\s\S]*\}/);
   if (jsonMatch) {
