@@ -451,7 +451,7 @@ ${formatted}
 ---
 
 Use these patterns as reference when designing your own TML layouts.
-Remember: All output must fit within 30 columns × 20 rows.`;
+Remember: All output must fit within 80 columns × 40 rows.`;
 }
 
 /**

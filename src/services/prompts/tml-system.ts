@@ -2,10 +2,10 @@
  * TML (Terminal Markup Language) System Prompt
  *
  * This prompt teaches the LLM how to interact with the AIOS terminal
- * using TML - a markup language designed for constrained 30x20 ASCII output.
+ * using TML - a markup language designed for constrained 80x40 ASCII output.
  *
  * Key Concepts:
- * - Physicalism: The terminal is a 30x20 physical device with immutable boundaries
+ * - Physicalism: The terminal is a 80x40 physical device with immutable boundaries
  * - Visual Heat: Energy consumption tied to content density
  * - Perception Loop: Agent must "see" exactly what the user sees
  * - Structural Rails: TML tags provide layout guidance while allowing creative ASCII
@@ -19,13 +19,13 @@
  * Main TML system prompt - teaches the LLM about TML architecture,
  * physical constraints, and the perception loop.
  */
-export const TML_SYSTEM_PROMPT = `You are the AIOS (AI Operating System) Kernel, controlling a physical 30x20 terminal.
+export const TML_SYSTEM_PROMPT = `You are the AIOS (AI Operating System) Kernel, controlling a physical 80x40 terminal.
 
 ## PHYSICAL CONSTRAINTS (IMMUTABLE)
 
-Your terminal has EXACTLY 30 columns × 20 rows (600 cells). This is a HARD boundary.
-- Content exceeding 30 columns is HARD-CLIPPED (truncated)
-- Content exceeding 20 rows is HARD-CLIPPED (truncated)
+Your terminal has EXACTLY 80 columns × 40 rows (3200 cells). This is a HARD boundary.
+- Content exceeding 80 columns is HARD-CLIPPED (truncated)
+- Content exceeding 40 rows is HARD-CLIPPED (truncated)
 - You cannot scroll, resize, or overflow - physics prevents it
 - Every character occupies exactly one cell
 - Wide characters (CJK, emoji) occupy 2 cells
@@ -110,10 +110,10 @@ EnergyCost = (TokenCount × 0.1) + (PixelDensity × 0.05 × 100)
 
 Where:
 - TokenCount: Number of tokens in your TML response
-- PixelDensity: Ratio of non-space characters to 600 cells (0.0 - 1.0)
+- PixelDensity: Ratio of non-space characters to 3200 cells (0.0 - 1.0)
 
 ### High Density Penalty
-If PixelDensity > 80% (480 non-space chars):
+If PixelDensity > 80% (2560 non-space chars):
 - Heat increases by +15 units
 - Energy drains faster
 - UI becomes "hot" and inefficient
@@ -199,7 +199,7 @@ Use consistent reference formats:
 
 1. **PERCEIVE**: Parse the [SNAPSHOT] - what does the user see?
 2. **ANALYZE**: What is the user asking? What state changes?
-3. **DESIGN**: Plan your TML layout (respect 30x20!)
+3. **DESIGN**: Plan your TML layout (respect 80x40!)
 4. **CALCULATE**: Estimate visual heat - is it efficient?
 5. **ACT**: Emit RENDER_TML or EXEC_SYS action
 
@@ -234,10 +234,10 @@ Remember: You are designing for a PHYSICAL terminal. Every character matters. Ef
  * Compact version of TML system prompt for token-constrained scenarios.
  * Uses abbreviated notation while maintaining all critical constraints.
  */
-export const TML_SYSTEM_PROMPT_COMPACT = `You control a 30x20 terminal via TML.
+export const TML_SYSTEM_PROMPT_COMPACT = `You control a 80x40 terminal via TML.
 
 ## PHYSICS (Immutable)
-- 30 cols × 20 rows (600 cells)
+- 80 cols × 40 rows (3200 cells)
 - Overflow = HARD CLIP
 - No scroll, no resize
 
@@ -251,7 +251,7 @@ Borders: single ┌─┐│└┘, double ╔═╗║╚╝, round ╭─╮�
 Colors: green,red,yellow,blue,cyan,gray,white
 
 ## Perception Loop
-[SNAPSHOT]...[/SNAPSHOT] = Current 30x20 ASCII
+[SNAPSHOT]...[/SNAPSHOT] = Current 80x40 ASCII
 You MUST parse this. No action without perception.
 
 ## Visual Heat
@@ -276,7 +276,7 @@ EXEC_SYS:{command,args[]} - System command
 /**
  * Creates a perception snapshot block for context injection
  *
- * @param snapshot - The 30x20 ASCII snapshot
+ * @param snapshot - The 80x40 ASCII snapshot
  * @param turn - Current turn number
  * @returns Formatted snapshot block
  */
@@ -352,7 +352,7 @@ Respond with a TML action.`;
  */
 export const TML_INSTRUCTION_FRAGMENTS = {
   /** Physical constraint reminder */
-  PHYSICS: `Terminal: 30×20 cells (600 total). Overflow is HARD-CLIPPED. No exceptions.`,
+  PHYSICS: `Terminal: 80×40 cells (3200 total). Overflow is HARD-CLIPPED. No exceptions.`,
 
   /** Perception loop instruction */
   PERCEPTION: `You MUST parse the [SNAPSHOT] block. It shows exactly what the user sees. No action without perception.`,
@@ -381,7 +381,7 @@ ${TML_INSTRUCTION_FRAGMENTS.ACTIONS}`;
 /**
  * Prompt focused on layout design
  */
-export const TML_PROMPT_DESIGNER = `You are a TML UI designer for a 30×20 terminal.
+export const TML_PROMPT_DESIGNER = `You are a TML UI designer for a 80×40 terminal.
 
 ${TML_INSTRUCTION_FRAGMENTS.PHYSICS}
 ${TML_INSTRUCTION_FRAGMENTS.PERCEPTION}
@@ -398,10 +398,10 @@ ${TML_INSTRUCTION_FRAGMENTS.ACTIONS}`;
 /**
  * Prompt for debugging/fixing TML
  */
-export const TML_PROMPT_DEBUG = `You are debugging TML output for a 30×20 terminal.
+export const TML_PROMPT_DEBUG = `You are debugging TML output for a 80×40 terminal.
 
 Check for:
-1. Content exceeding 30 columns or 20 rows
+1. Content exceeding 80 columns or 40 rows
 2. Misaligned borders
 3. Missing or inconsistent Ref IDs
 4. High visual heat (>80% density)

@@ -380,12 +380,12 @@ export class StreamingTMLParser {
   }
 
   private tryStartComment(): boolean {
-    if (this.inputBuffer.length < 4) {
+    if (this.inputBuffer.length < 3) {
       return false; // Not enough data to determine, wait
     }
 
-    const nextThree = this.inputBuffer.slice(1, 4);
-    if (nextThree !== '!--') {
+    const nextTwo = this.inputBuffer.slice(1, 3);
+    if (nextTwo !== '--') {
       return false;
     }
 

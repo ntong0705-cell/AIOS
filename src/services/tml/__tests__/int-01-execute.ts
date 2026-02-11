@@ -232,5 +232,10 @@ if (report.errors.length > 0) {
   console.log('Errors:', report.errors.join('; '));
 }
 
-// Exit with appropriate code
-process.exit(report.status === 'PASS' ? 0 : 1);
+// Export for testing
+export { executeInt01 };
+
+// Only exit if running directly (not in test environment)
+if (typeof process !== 'undefined' && process.argv[1]?.includes('int-01-execute')) {
+  process.exit(report.status === 'PASS' ? 0 : 1);
+}
