@@ -19,15 +19,12 @@
  * ```
  */
 
-import { KernelBridge } from '@/services/ui-bridge';
-import { FileSessionStore } from '@/services/stores/file';
+import { TMLBridgeImpl } from '@/services/ui-bridge/tml-bridge';
 import type { ISession } from '@/schemas/core';
 import { cache } from 'react';
 
-// Global bridge instance using FileSessionStore for persistence and shared memory
-const bridge = new KernelBridge({
-  sessionStore: new FileSessionStore()
-});
+// Global TML bridge instance
+const bridge = new TMLBridgeImpl();
 
 // Constants for input validation
 const MAX_MESSAGE_LENGTH = 4000;
@@ -37,7 +34,8 @@ const MAX_MESSAGE_LENGTH = 4000;
  * Prevents duplicate data fetching within the same request in Server Components
  */
 const getCachedSession = cache(async (sessionId: string): Promise<ISession | undefined> => {
-  return await bridge.getSession(sessionId);
+  // TMLBridgeImpl stores sessions in memory Map
+  return bridge['sessions'].get(sessionId);
 });
 
 /**
@@ -86,16 +84,43 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    // Process input through bridge and get result (stream + session)
-    const result = await bridge.processInputStream(sessionId, sanitizedMessage);
+    // Process input through TML bridge stream
+    const stream = new ReadableStream<Uint8Array>({
+      start: async (controller) => {
+        try {
+          let finalSession: ISession | undefined;
+
+          for await (const frame of bridge.processTMLStream(sessionId, sanitizedMessage)) {
+            // Send ANSI frame with prefix for client parsing
+            controller.enqueue(new TextEncoder().encode(`A:${frame.ansi}\n`));
+
+            if (frame.type === 'final') {
+              finalSession = bridge['sessions'].get(
+                sessionId || Array.from(bridge['sessions'].keys()).pop() || ''
+              );
+            }
+          }
+
+          controller.close();
+        } catch (error) {
+          console.error('Stream error:', error);
+          controller.error(error);
+        }
+      },
+    });
+
+    // Get session for header
+    const session = sessionId
+      ? bridge['sessions'].get(sessionId)
+      : Array.from(bridge['sessions'].values()).pop();
 
     // Return streaming response with session ID in header
-    return new Response(result.stream, {
+    return new Response(stream, {
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'no-cache',
         'X-Content-Type-Options': 'nosniff',
-        'X-Session-ID': result.session.id,
+        'X-Session-ID': session?.id || 'unknown',
         'Access-Control-Allow-Origin': process.env.ALLOWED_ORIGIN ?? '*',
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
@@ -140,7 +165,7 @@ export async function GET(request: Request): Promise<Response> {
 
   if (sessionId) {
     try {
-      const session = await getCachedSession(sessionId);
+      const session = bridge['sessions'].get(sessionId);
       if (!session) {
         return new Response(JSON.stringify({ error: 'Session not found' }), {
           status: 404,
@@ -162,41 +187,19 @@ export async function GET(request: Request): Promise<Response> {
     }
   }
 
-  // Parallelize independent async operations
-  const [sessionCount, ids] = await Promise.all([
-    bridge.getSessionCount(),
-    bridge.getSessionManager().listSessionIds().catch(() => [] as string[])
-  ]);
-
-  // Get all available sessions with metadata using async file operations
-  let availableSessions: Array<{ id: string, mtime: number }> = [];
-  try {
-    const fs = await import('fs/promises');
-    const path = await import('path');
-
-    const sessionStats = await Promise.all(
-      ids.map(async (id) => {
-        try {
-          const stats = await fs.stat(path.join('aios_bus/sessions', `${id}.json`));
-          return { id, mtime: stats.mtimeMs };
-        } catch (e) {
-          return { id, mtime: 0 };
-        }
-      })
-    );
-
-    availableSessions = sessionStats.sort((a, b) => b.mtime - a.mtime);
-  } catch (e) {
-    // Silently handle errors and return empty sessions list
-  }
+  // Get all available sessions
+  const sessions = Array.from(bridge['sessions'].entries()).map(([id, session]) => ({
+    id,
+    mtime: session.lastActivity || Date.now(),
+  }));
 
   return new Response(
     JSON.stringify({
       status: 'ok',
       service: 'aios-chat',
-      activeSessions: sessionCount,
-      lastActiveSessionId: availableSessions[0]?.id,
-      sessions: availableSessions
+      activeSessions: sessions.length,
+      lastActiveSessionId: sessions[0]?.id,
+      sessions: sessions.sort((a, b) => b.mtime - a.mtime),
     }),
     {
       status: 200,

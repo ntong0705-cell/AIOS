@@ -43,6 +43,8 @@ export interface LLMTokenEvent extends BaseStreamEvent {
   type: 'llm_token';
   token: string;
   accumulatedContent: string;
+  /** Content for models that support explicit reasoning (like DeepSeek) */
+  reasoning?: string;
   /** Whether this token is part of the conversational thought process */
   isThought?: boolean;
 }

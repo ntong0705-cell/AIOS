@@ -1,7 +1,21 @@
 // Kernel module exports
 
-// Agent
-export { AIOSAgent, createAgent } from './agent';
+// TML Agent (Primary)
+export {
+  TMLAgent,
+  createTMLAgent,
+  createTMLSession,
+  isTMLSession,
+  getTMLStateFromSession,
+  extractTMLFromResponse,
+  extractExecSysFromResponse,
+  calculateVisualHeat,
+} from './agent-tml';
+
+export type {
+  TMLOutput,
+  TMLStreamEvent,
+} from './agent-tml';
 
 // Session
 export {
