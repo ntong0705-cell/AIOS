@@ -252,12 +252,11 @@ export class KernelBridge {
             if (event.type === 'llm_token') {
               const tokenEvent = event as LLMTokenEvent;
               
-              // Route content tokens to the text channel
-              if (tokenEvent.isThought !== false) {
-                controller.enqueue(this.encode(`T:${tokenEvent.token}`));
-              }
+              // Route ALL content tokens to the text channel (chat bubble)
+              // Frontend's TMLRenderer will handle rendering of tags.
+              controller.enqueue(this.encode(`T:${tokenEvent.token}`));
 
-              // Update TML parser state and stream rendered ANSI frames
+              // Update TML parser state and stream rendered ANSI frames to terminal screen
               this.tmlParser.feed(tokenEvent.token);
               const tmlFrame = this.tmlParser.getFrame();
               

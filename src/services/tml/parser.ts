@@ -28,6 +28,7 @@ enum ParserState {
   CLOSE_TAG = 'close_tag',           // After '</'
   CLOSE_TAG_NAME = 'close_tag_name', // Reading close tag name
   COMMENT = 'comment',               // Inside <!-- -->
+  TAG_SELF_CLOSE = 'tag_self_close', // After '/>'
 }
 
 /** State handler function type */
@@ -64,6 +65,7 @@ export class StreamingTMLParser {
     [ParserState.CLOSE_TAG]: (char) => this.handleCloseTag(char),
     [ParserState.CLOSE_TAG_NAME]: (char) => this.handleCloseTagName(char),
     [ParserState.COMMENT]: (char) => this.handleComment(char),
+    [ParserState.TAG_SELF_CLOSE]: (char) => this.handleTagSelfClose(char),
   };
 
   constructor() {
@@ -83,18 +85,18 @@ export class StreamingTMLParser {
    * Process the input buffer character by character.
    */
   private processBuffer(): void {
-    let i = 0;
-
-    while (i < this.inputBuffer.length) {
-      const char = this.inputBuffer[i];
+    while (this.inputBuffer.length > 0) {
+      const char = this.inputBuffer[0];
       const processed = this.stateHandlers[this.state](char);
 
       if (!processed) break;
-      i++;
+      
+      // Only consume if not already consumed by a sub-handler (like finishSelfClosingTag)
+      // Actually, standard handlers should return true to consume one char.
+      // If a handler consumes multiple chars, it should return true and adjust inputBuffer.
+      // To keep it simple, let's just make finishSelfClosingTag return true but not consume manually.
+      this.inputBuffer = this.inputBuffer.slice(1);
     }
-
-    // Keep unprocessed characters in buffer
-    this.inputBuffer = this.inputBuffer.slice(i);
 
     // Render if needed
     if (this.needsRender) {
@@ -173,7 +175,8 @@ export class StreamingTMLParser {
     }
 
     if (char === '/') {
-      return false; // Wait for more data (self-closing tag check)
+      this.state = ParserState.TAG_SELF_CLOSE;
+      return true;
     }
 
     if (/[a-zA-Z]/.test(char)) {
@@ -183,6 +186,36 @@ export class StreamingTMLParser {
     }
 
     return true; // Skip whitespace and unexpected chars
+  }
+
+  private handleTagSelfClose(char: string): boolean {
+    if (char === '>') {
+      this.finishSelfClosingTag();
+      return true;
+    }
+
+    this.logParseError(`Unexpected character '${char}' in self-closing tag`, { char });
+    this.resetTagState();
+    return true;
+  }
+
+  private finishSelfClosingTag(): void {
+    if (!this.currentTag?.name) {
+      this.resetTagState();
+      return;
+    }
+
+    getTMLDiagnostics().incrementTagCount();
+
+    const tag: TMLTag = {
+      name: this.currentTag.name as TMLTag['name'],
+      attributes: this.currentTag.attributes || {},
+      children: [],
+    };
+
+    this.addTagNode(tag);
+    this.resetTagState();
+    this.needsRender = true;
   }
 
   private handleAttrName(char: string): boolean {

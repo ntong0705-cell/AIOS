@@ -87,7 +87,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     // Process input through bridge and get result (stream + session)
-    const result = await bridge.processInput(sessionId, sanitizedMessage);
+    const result = await bridge.processInputStream(sessionId, sanitizedMessage);
 
     // Return streaming response with session ID in header
     return new Response(result.stream, {

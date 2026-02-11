@@ -47,6 +47,11 @@ const MessageResponse = dynamic(
   { ssr: false }
 );
 
+const TMLRenderer = dynamic(
+  () => import('@/components/terminal/tml-renderer').then(mod => mod.TMLRenderer),
+  { ssr: false }
+);
+
 // ==========================================
 // Types
 // ==========================================
@@ -84,6 +89,9 @@ interface APIHistoryResponse {
 // Main Page Component
 // ==========================================
 
+import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
+
 export default function AIOSPage(): React.ReactElement {
   // State
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -93,6 +101,9 @@ export default function AIOSPage(): React.ReactElement {
   const [availableSessions, setAvailableSessions] = useState<AvailableSession[]>([]);
   const [currentTerminalOutput, setCurrentTerminalOutput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isRawMode, setIsRawMode] = useState(false);
+  const [isJsonMode, setIsJsonMode] = useState(false);
+  const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
 
   // Refs
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -139,7 +150,11 @@ export default function AIOSPage(): React.ReactElement {
 
   // Process history data when it changes
   useEffect(() => {
-    if (historyData && historySessionId) {
+    // CRITICAL: NEVER sync history while we are loading or streaming a response
+    if (isLoading) return;
+
+    // ONLY update messages from history if we have new data for a session we haven't fully loaded yet
+    if (historyData && historySessionId && historySessionId !== loadedSessionId) {
       const now = Date.now();
       const historyMessages: ChatMessage[] = historyData.history
         .filter((msg: APIHistoryMessage) => msg.role === 'user' || msg.role === 'assistant')
@@ -152,15 +167,27 @@ export default function AIOSPage(): React.ReactElement {
 
       setMessages(historyMessages);
       setSession({ id: historySessionId, created: false });
+      setLoadedSessionId(historySessionId);
       storage.set('aios_session_id', historySessionId);
 
       if (historyData.lastSnapshot) {
         setCurrentTerminalOutput(historyData.lastSnapshot);
       } else {
-        setCurrentTerminalOutput("SESSION LOADED\nREADY.");
+        // Fallback: render the last assistant message content as TML if possible
+        const lastAssistantMessage = [...historyMessages].reverse().find(m => m.role === 'assistant');
+        if (lastAssistantMessage && lastAssistantMessage.content.includes('<')) {
+          import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
+            const parser = new StreamingTMLParser();
+            parser.feed(lastAssistantMessage.content);
+            parser.flush();
+            setCurrentTerminalOutput(parser.getFrame());
+          });
+        } else {
+          setCurrentTerminalOutput("SESSION LOADED\nREADY.");
+        }
       }
     }
-  }, [historyData, historySessionId]);
+  }, [historyData, historySessionId, loadedSessionId, isLoading]);
 
   // Handle history fetch errors
   useEffect(() => {
@@ -187,13 +214,14 @@ export default function AIOSPage(): React.ReactElement {
       const sessions = data.sessions || [];
       setAvailableSessions(sessions);
 
-      // If no target provided, use the latest one from server if we don't have one in state
-      const idToLoad = targetId || storage.get('aios_session_id') || data.lastActiveSessionId;
-      if (idToLoad && !session) {
+      // Auto-load if targetId is explicitly provided (user switched session)
+      // OR if we have no messages and no active session
+      const idToLoad = targetId || (messages.length === 0 ? (storage.get('aios_session_id') || data.lastActiveSessionId) : null);
+      if (idToLoad && (idToLoad !== session?.id || messages.length === 0)) {
         fetchHistory(idToLoad);
       }
     }
-  }, [session, fetchHistory, mutateSessions]);
+  }, [messages.length, session?.id, fetchHistory, mutateSessions]);
 
   // Load available sessions and last session on mount
   useEffect(() => {
@@ -261,49 +289,73 @@ export default function AIOSPage(): React.ReactElement {
       if (!reader) throw new Error('No response body');
 
       const newSessionId = response.headers.get('X-Session-ID');
-      if (newSessionId && (!session || session.id !== newSessionId)) {
-        setSession({ id: newSessionId, created: !session });
-        storage.set('aios_session_id', newSessionId);
-        refreshSessions(newSessionId);
+      if (newSessionId) {
+        if (!session || session.id !== newSessionId) {
+          setSession({ id: newSessionId, created: !session });
+          setLoadedSessionId(newSessionId);
+          storage.set('aios_session_id', newSessionId);
+        }
       }
 
       let accumulatedText = '';
       const decoder = new TextDecoder();
+      let leftover = '';
       
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        const chunk = decoder.decode(value || new Uint8Array(), { stream: !done });
+        const data = leftover + chunk;
         
-        const chunk = decoder.decode(value, { stream: true });
-        const segments = chunk.split(/(?=[TA]:)/);
+        // Find the last index of a potential prefix start to handle splits
+        const lastT = data.lastIndexOf('T:');
+        const lastA = data.lastIndexOf('A:');
+        const lastPrefix = Math.max(lastT, lastA);
         
-        for (const segment of segments) {
-          if (segment.startsWith('T:')) {
-            const text = segment.slice(2);
-            accumulatedText += text;
-            setMessages((prev) => {
-              const last = prev[prev.length - 1];
-              if (last && last.role === 'assistant' && last.id === 'streaming_id') {
-                return [...prev.slice(0, -1), { ...last, content: accumulatedText }];
-              }
-              return [...prev, { id: 'streaming_id', role: 'assistant', content: accumulatedText, timestamp: Date.now() }];
-            });
-          } else if (segment.startsWith('A:')) {
-            const ansi = segment.slice(2);
-            setCurrentTerminalOutput(ansi);
+        let processable = data;
+        if (!done && lastPrefix !== -1 && lastPrefix > data.length - 3) {
+          // If a prefix might be cut off (e.g., "T" at the end), buffer it
+          processable = data.slice(0, lastPrefix);
+          leftover = data.slice(lastPrefix);
+        } else {
+          leftover = '';
+        }
+
+        if (processable) {
+          const segments = processable.split(/(?=[TA]:)/);
+          for (const segment of segments) {
+            if (segment.startsWith('T:')) {
+              const text = segment.slice(2);
+              accumulatedText += text;
+              setMessages((prev) => {
+                const existing = prev.find(m => m.id === 'streaming_id');
+                if (existing) {
+                  return prev.map(m => m.id === 'streaming_id' ? { ...m, content: accumulatedText } : m);
+                }
+                return [...prev, { id: 'streaming_id', role: 'assistant', content: accumulatedText, timestamp: Date.now() }];
+              });
+            } else if (segment.startsWith('A:')) {
+              const ansi = segment.slice(2);
+              setCurrentTerminalOutput(ansi);
+            }
           }
         }
+
+        if (done) break;
       }
 
       clearTimeout(timeoutId);
 
+      // IMPORTANT: Finalize the streaming message by giving it a real ID
       setMessages((prev) => {
-        const last = prev[prev.length - 1];
-        if (last && last.role === 'assistant' && last.id === 'streaming_id') {
-          return [...prev.slice(0, -1), { ...last, id: `msg_a_${Date.now()}` }];
+        const existing = prev.find(m => m.id === 'streaming_id');
+        if (existing) {
+          return prev.map(m => m.id === 'streaming_id' ? { ...m, id: `msg_a_${Date.now()}` } : m);
         }
         return prev;
       });
+
+      // Always mutate to keep session list/mtime fresh AFTER stream finishes
+      mutateSessions();
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return;
       setError(err instanceof Error ? err.message : 'An error occurred');
@@ -400,30 +452,72 @@ export default function AIOSPage(): React.ReactElement {
 
         {/* Right Panel: Chat History (The Neural Trace) */}
         <div className="w-1/2 flex flex-col bg-white/50">
-          <div className="px-6 py-4 border-b border-zinc-200/50 bg-white/50">
+          <div className="px-6 py-4 border-b border-zinc-200/50 bg-white/50 flex items-center justify-between">
             <h2 className="text-xs font-mono text-zinc-400 uppercase tracking-widest">Neural Trace (History)</h2>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <Label htmlFor="raw-mode" className="text-[10px] font-mono text-zinc-400 cursor-pointer">RAW</Label>
+                <Switch 
+                  id="raw-mode" 
+                  checked={isRawMode} 
+                  onCheckedChange={setIsRawMode}
+                  className="scale-75"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <Label htmlFor="json-mode" className="text-[10px] font-mono text-zinc-400 cursor-pointer">JSON</Label>
+                <Switch 
+                  id="json-mode" 
+                  checked={isJsonMode} 
+                  onCheckedChange={setIsJsonMode}
+                  className="scale-75"
+                />
+              </div>
+            </div>
           </div>
           
           <Conversation className="flex-1">
             <ConversationContent>
-              {messages.length === 0 && (
-                <div className="flex flex-col items-center justify-center h-full text-zinc-400 gap-4 mt-20">
-                  <div className="size-12 rounded-full border border-zinc-300 flex items-center justify-center">
-                    <span className="text-2xl">⚡</span>
-                  </div>
-                  <p className="text-sm">Initiate command sequence to begin.</p>
+              {isJsonMode ? (
+                <div className="p-4 bg-zinc-900 text-green-400 font-mono text-[10px] rounded-lg overflow-auto max-h-[70vh] whitespace-pre">
+                  {JSON.stringify(messages, null, 2)}
                 </div>
+              ) : (
+                <>
+                  {messages.length === 0 && (
+                    <div className="flex flex-col items-center justify-center h-full text-zinc-400 gap-4 mt-20">
+                      <div className="size-12 rounded-full border border-zinc-300 flex items-center justify-center">
+                        <span className="text-2xl">⚡</span>
+                      </div>
+                      <p className="text-sm">Initiate command sequence to begin.</p>
+                    </div>
+                  )}
+                  
+                  {messages.map((msg) => {
+                    const isTML = /<(Box|Stack|List|Text|Input|Ref)/i.test(msg.content);
+                    return (
+                      <Message key={msg.id} from={msg.role}>
+                        <MessageContent className={isRawMode ? "w-full" : "min-h-[20px]"}>
+                          {isRawMode ? (
+                            <div className="font-mono text-[11px] leading-relaxed text-zinc-600 bg-zinc-50/50 p-3 rounded border border-zinc-100 whitespace-pre-wrap break-words w-full">
+                              {msg.content}
+                            </div>
+                          ) : (
+                            msg.role === 'user' || !isTML ? (
+                              <MessageResponse>{msg.content || "*(No content)*"}</MessageResponse>
+                            ) : (
+                              <TMLRenderer 
+                                content={msg.content} 
+                                className="p-1 min-h-[1.5em]"
+                              />
+                            )
+                          )}
+                        </MessageContent>
+                      </Message>
+                    );
+                  })}
+                </>
               )}
-              
-              {messages.map((msg) => (
-                <Message key={msg.id} from={msg.role}>
-                  <MessageContent>
-                    <MessageResponse>
-                      {msg.content}
-                    </MessageResponse>
-                  </MessageContent>
-                </Message>
-              ))}
             </ConversationContent>
             <ConversationScrollButton />
           </Conversation>

@@ -430,28 +430,15 @@ class LLMClient {
     return content;
   }
 
-  async *stream(
+  stream(
     messages: LLMMessage[],
     options: StreamingOptions
   ): AsyncGenerator<{ content?: string; delta?: string }> {
-    const stream = await this.client.chat.completions.create({
-      model: this.config.model,
-      messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
-      temperature: this.config.temperature,
-      max_tokens: options.maxTokens ?? this.config.maxTokens,
-      stream: true,
-    });
+    return this.llmClient.stream(messages, options);
+  }
 
-    for await (const chunk of stream) {
-      if (options.signal?.aborted) {
-        throw new Error('Processing cancelled');
-      }
-
-      const delta = chunk.choices[0]?.delta;
-      if (delta?.content) {
-        yield { content: delta.content, delta: delta.content };
-      }
-    }
+  getRawClient(): OpenAI {
+    return this.client;
   }
 
   updateConfig(config: AgentConfig): void {
@@ -708,31 +695,72 @@ export class TMLAgent {
 
     let accumulatedContent = '';
     let isInsideAction = false;
+    let accumulatedToolCalls: any[] = [];
 
-    for await (const chunk of this.llmClient.stream(messages, options)) {
+    // Use a more robust streaming loop that handles tool_calls
+    const stream = await this.llmClient.getRawClient().chat.completions.create({
+      model: this.config.model,
+      messages: messages as any,
+      temperature: this.config.temperature,
+      max_tokens: options.maxTokens ?? this.config.maxTokens,
+      stream: true,
+    });
+
+    for await (const chunk of stream) {
       if (signal?.aborted) {
         throw new Error('Processing cancelled');
       }
 
-      if (!chunk.content) continue;
+      const delta = chunk.choices[0]?.delta;
+      if (!delta) continue;
 
-      accumulatedContent += chunk.content;
+      // Handle content
+      if (delta.content) {
+        const content = delta.content;
+        accumulatedContent += content;
 
-      // Detect transition to action phase
-      if (!isInsideAction && this.isActionContent(chunk.content)) {
-        isInsideAction = true;
+        if (!isInsideAction && this.isActionContent(content)) {
+          isInsideAction = true;
+        }
+
+        this.parser.feed(content);
+
+        if (emitTokens) {
+          yield this.createTokenEvent(content, accumulatedContent, !isInsideAction);
+        }
       }
 
-      // Feed to TML parser
-      this.parser.feed(chunk.content);
-
-      if (emitTokens) {
-        yield this.createTokenEvent(chunk.content, accumulatedContent, !isInsideAction);
+      // Handle tool calls (if model uses native function calling)
+      if (delta.tool_calls) {
+        for (const tc of delta.tool_calls) {
+          if (!accumulatedToolCalls[tc.index]) {
+            accumulatedToolCalls[tc.index] = tc;
+          } else {
+            if (tc.function?.arguments) {
+              accumulatedToolCalls[tc.index].function.arguments += tc.function.arguments;
+            }
+          }
+        }
       }
     }
 
     // 6. Flush parser and finalize
     this.parser.flush();
+
+    // If text content is empty but we have tool calls, synthesize TML for the history
+    if (!accumulatedContent.trim() && accumulatedToolCalls.length > 0) {
+      for (const tc of accumulatedToolCalls) {
+        if (tc.function?.name === 'UPDATE_UI' || tc.function?.name === 'render_tml') {
+          try {
+            const args = JSON.parse(tc.function.arguments || '{}');
+            const tml = args.tml || args.root || '';
+            if (tml) accumulatedContent += tml;
+          } catch (e) {
+            // Ignore parse errors
+          }
+        }
+      }
+    }
 
     const tmlContent = extractTMLFromResponse(accumulatedContent);
     const tmlState = renderTMLWithDiagnostics(tmlContent);
@@ -764,7 +792,10 @@ export class TMLAgent {
   private isActionContent(content: string): boolean {
     return content.includes('```') ||
            content.includes('{') ||
-           content.includes('<Box');
+           content.includes('<Box') ||
+           content.includes('<List') ||
+           content.includes('<Stack') ||
+           content.includes('<Text');
   }
 
   private createThinkingEvent(): ThinkingEvent {

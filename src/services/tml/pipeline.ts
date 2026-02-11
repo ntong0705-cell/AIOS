@@ -418,16 +418,15 @@ export function extractTMLFromResponse(response: string): string {
   }
 
   // Default: wrap plain text in a Box
-  const escaped = response
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .trim();
-
-  if (!escaped) {
+  // But ONLY escape if it doesn't look like an action tag or XML
+  const looksLikeXml = /<[a-zA-Z:]+/.test(response);
+  const content = looksLikeXml ? response : response.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  
+  if (!content.trim()) {
     return '<Box border="single"><Text>No response</Text></Box>';
   }
 
-  return `<Box border="single">${escaped}</Box>`;
+  return `<Box border="single">${content.trim()}</Box>`;
 }
 
 /**

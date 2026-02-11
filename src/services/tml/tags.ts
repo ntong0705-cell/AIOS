@@ -380,10 +380,43 @@ export class ListRenderer extends BaseRenderer {
     context: RenderContext
   ): void {
     const selectedIndex = attributes.selected ? parseInt(attributes.selected, 10) : -1;
+    const itemsAttr = attributes.items ? attributes.items.split(',') : [];
+    const title = attributes.title;
     
     let currentY = context.y;
     let index = 0;
 
+    // Render title if present
+    if (title && currentY < context.y + context.height) {
+      const titleStyle = { ...context.style, bold: true, color: 'yellow' as any };
+      const titleLines = this.processTextNode(`[ ${title} ]`, context.width);
+      for (const line of titleLines) {
+        if (currentY >= context.y + context.height) break;
+        buffer.writeLine(currentY, line, context.x, titleStyle);
+        currentY++;
+      }
+    }
+
+    // Helper to render a list item
+    const renderItem = (content: string, isSelected: boolean) => {
+      if (currentY >= context.y + context.height) return;
+      const prefix = isSelected ? '> ' : '  ';
+      const style = isSelected ? { ...context.style, bold: true, color: 'cyan' as any } : context.style;
+      const lines = this.processTextNode(prefix + content, context.width);
+      for (const line of lines) {
+        if (currentY >= context.y + context.height) break;
+        buffer.writeLine(currentY, line, context.x, style);
+        currentY++;
+      }
+    };
+
+    // Render items from attribute
+    for (const item of itemsAttr) {
+      renderItem(item.trim(), index === selectedIndex);
+      index++;
+    }
+
+    // Render children
     for (const child of children) {
       if (currentY >= context.y + context.height) break;
 
@@ -392,12 +425,7 @@ export class ListRenderer extends BaseRenderer {
       const style = isSelected ? { ...context.style, bold: true, color: 'cyan' } : context.style;
 
       if (child.type === 'text') {
-        const lines = this.processTextNode(prefix + child.content, context.width);
-        for (const line of lines) {
-          if (currentY >= context.y + context.height) break;
-          buffer.writeLine(currentY, line, context.x, style);
-          currentY++;
-        }
+        renderItem(child.content, isSelected);
       } else {
         // Tag in list? Render it with indentation
         const childContext = this.createChildContext(context, {
@@ -541,9 +569,12 @@ export function calculateTagHeight(tag: TMLTag, availableHeight: number): number
     return Math.min(Math.max(height, 1), availableHeight);
   }
 
-  // List tags take 1 line per child
+  // List tags take 1 line per item + 1 line for title if present
   if (tag.name === 'List') {
-    return Math.min(Math.max(tag.children.length, 1), availableHeight);
+    const itemsAttrCount = tag.attributes.items ? tag.attributes.items.split(',').length : 0;
+    const hasTitle = !!tag.attributes.title;
+    const totalItems = itemsAttrCount + tag.children.length + (hasTitle ? 1 : 0);
+    return Math.min(Math.max(totalItems, 1), availableHeight);
   }
 
   // Input tags are always 1 line
