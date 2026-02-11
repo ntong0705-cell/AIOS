@@ -59,6 +59,8 @@ export const METABOLISM = {
   BASE_HEAT: 5,
   /** Heat increase when density threshold exceeded */
   HIGH_DENSITY_HEAT_PENALTY: 15,
+  /** Base Metabolic Rate - Energy deducted per interaction round (anti "play dead") */
+  BASE_METABOLIC_RATE: 0.5,
 } as const;
 
 /** Metabolism configuration type */

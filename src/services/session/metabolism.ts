@@ -6,6 +6,7 @@
 
 import type { ISession } from '@/schemas/core';
 import { getDiagnostics } from '@/services/kernel/diagnostics';
+import { METABOLISM } from '@/schemas/constants';
 
 // ==========================================
 // Metabolism Management
@@ -59,10 +60,49 @@ export function consumeEnergy(session: ISession, tokens: number): ISession {
 /**
  * Increases heat based on reasoning density.
  * Each turn adds 5 heat, capped at 100.
+ * No heat accumulation during IDLE state.
  */
 export function increaseHeat(session: ISession, amount: number = 5): ISession {
+  // Skip heat increase if session is in IDLE state
+  if (isIdleState(session)) {
+    return session;
+  }
   const newHeat = Math.min(100, session.metabolism.heat + amount);
   return updateMetabolism(session, { heat: newHeat });
+}
+
+/**
+ * Checks if the session is in IDLE state (no pending activity).
+ * IDLE state prevents heat accumulation.
+ */
+export function isIdleState(session: ISession): boolean {
+  const lastActivity = session.context?.lastActivity;
+  if (!lastActivity) return true;
+
+  // Consider idle if no activity in the last 30 seconds
+  const IDLE_THRESHOLD_MS = 30000;
+  return Date.now() - lastActivity > IDLE_THRESHOLD_MS;
+}
+
+/**
+ * Applies Base Metabolic Rate (BMR) - deducts energy per interaction round.
+ * This eliminates "play dead" rewards by ensuring energy decreases each turn.
+ */
+export function applyBaseMetabolicRate(session: ISession): ISession {
+  const bmrDeduction = METABOLISM.BASE_METABOLIC_RATE;
+  const newEnergy = Math.max(0, session.metabolism.energy - bmrDeduction);
+
+  // Log if energy drops below critical threshold
+  if (newEnergy < 10 && session.metabolism.energy >= 10) {
+    getDiagnostics().logEvent(
+      'METABOLIC_WARNING',
+      `Energy critically low: ${newEnergy.toFixed(1)}`,
+      'WARN',
+      { energy: newEnergy, bmrDeduction }
+    );
+  }
+
+  return updateMetabolism(session, { energy: newEnergy });
 }
 
 /**

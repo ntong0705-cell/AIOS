@@ -20,9 +20,9 @@ await sdk.devtools.initializeDirectChannel('ws://localhost:9999'); // 指定地�
 ## 核心能力
 
 ### 1. 极致性能
-- **Simulate**: <100ms (传统路径 45s+)
-- **Render**: <50ms
-- **VFS**: <10ms
+- **Simulate**: 低延迟快速预演（通常显著快于 legacy 路径）
+- **Render**: 低延迟本地渲染
+- **VFS**: 低延迟读写与执行
 
 ### 2. 虚拟文件系统 (VFS)
 通过 `vfsExec` 直接访问 AIOS 内部状态：
@@ -40,9 +40,9 @@ console.log('Avg Latency:', stats.stats.averageLatencyMs);
 
 | 方法 | Direct Channel 可用 | Direct Channel 不可用 |
 |------|--------------------|-----------------------|
-| `simulateFast` | WebSocket 直连 (<100ms) | 自动回退 legacy `simulate()` (30-60s) |
-| `renderFast` | WebSocket 直连 (<50ms) | 抛出明确错误（无 legacy 回退） |
-| `vfsExec` | WebSocket 直连 (<10ms) | 抛出明确错误（无 legacy 回退） |
+| `simulateFast` | WebSocket 直连（低延迟） | 自动回退 legacy `simulate()` |
+| `renderFast` | WebSocket 直连（低延迟） | 抛出明确错误（无 legacy 回退） |
+| `vfsExec` | WebSocket 直连（低延迟） | 抛出明确错误（无 legacy 回退） |
 
 ## Daemon 端口广播
 

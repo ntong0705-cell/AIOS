@@ -179,10 +179,10 @@ if (!health.daemonRunning) {
 #### dispose()
 
 ```typescript
-dispose(): void
+async dispose(): Promise<void>
 ```
 
-Cleans up resources used by the SDK. Should be called when done.
+Cleans up resources used by the SDK. Should be called when done. **Must be awaited** to ensure clean resource release.
 
 **Example:**
 ```typescript
@@ -190,7 +190,7 @@ const sdk = new AIOSAgentSDK();
 try {
   await sdk.send('Hello');
 } finally {
-  sdk.dispose();
+  await sdk.dispose();
 }
 ```
 

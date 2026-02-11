@@ -1,31 +1,44 @@
-# Protocol Docs Index
+# AIOS Docs Index
 
-按需阅读：先看总览，再进入主题，再读细节。
+本索引遵循渐进式披露：只提供阅读路径与入口，细节留在各专题文档内。
 
-## L1 总览
+## 快速阅读路径
 
-- `../README.md`: 协议层定位与入口
-- `version.md`: 版本历史、破坏性变更、迁移映射
+1. 首次接入 AIOS：`README.md` -> `communication/quickstart.md` -> `communication/api.md`
+2. 调试与性能优化：`devtools/quickstart.md` -> `devtools/direct-channel.md` -> `devtools/performance.md`
+3. 自进化与变异：`mutations/CONSTITUTION.md` -> `mutations/index.md` -> `mutations/records/`
+4. 线上排障：`communication/troubleshooting.md` 或 `devtools/troubleshooting.md`
+5. 版本升级与迁移：`version.md`
 
-## L2 主题
+## L1 总览（全局入口）
 
-- `communication/index.md`: Agent 与 AIOS 通信模型
-- `devtools/index.md`: Agent F12 能力与调试观测
+- `README.md`
+- `../README.md`
+- `mutations/CONSTITUTION.md`
+- `version.md`
 
-## L3 细节
+## L2 主题（按领域进入）
+
+- `communication/index.md`
+- `devtools/index.md`
+- `mutations/index.md`
+
+## L3 细节（按问题直达）
 
 ### Communication
-- `communication/quickstart.md`
-- `communication/api.md`
-- `communication/cli.md`
-- `communication/notifiers.md`
-- `communication/troubleshooting.md`
-- `communication/best-practices.md`
+[...]
 
 ### DevTools
-- `devtools/quickstart.md`
-- `devtools/direct-channel.md`
-- `devtools/api.md`
-- `devtools/patterns.md`
-- `devtools/performance.md`
-- `devtools/troubleshooting.md`
+[...]
+
+### Mutations (Self-Evolution)
+
+- `mutations/CONSTITUTION.md`
+- `mutations/specs`
+- `mutations/records`
+
+## 维护约定
+
+- 本页只维护“路径 + 文件名”，不维护实现细节和参数说明。
+- 新增文档时，仅补充到对应层级列表，不在本页扩展长说明。
+- 细节统一下沉到主题 `index.md` 或具体专题文档。

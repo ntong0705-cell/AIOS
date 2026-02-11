@@ -234,7 +234,7 @@ Checks:
 Send a single message and display result.
 
 ```bash
-npx tsx skills/aios-communication/scripts/quick-send.ts "Your message" [options]
+npx tsx .claude/skills/aios-communication/scripts/quick-send.ts "Your message" [options]
 
 Options:
   -s, --session <id>   Use existing session

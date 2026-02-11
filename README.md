@@ -1,73 +1,108 @@
-# AIOS: The Self-Sustaining Virtual Terminal
+# AIOS
 
-AIOS 是一个"服务器即计算机"的虚拟终端环境。它将大语言模型（LLM）视为操作系统内核，运行在一个严格的 **30x20 字符矩阵** 中。系统通过"新陈代谢"模型约束推理边界，利用 **TML (Terminal Markup Language)** 与 **ANDT (Agent-Native DevTool)** 实现具备自省能力的 AI 交互。
+AIOS 是一个“服务器即计算机”的虚拟终端系统：将 LLM 作为内核，在严格的 **30x20 字符矩阵** 中执行推理与渲染。
+系统通过 TML（Terminal Markup Language）和异步消息总线（`aios_bus/`）完成 Agent 通信、会话持久化与调试观测。
 
-## SDK 快速开始
+## 快速开始
 
-```typescript
+### 1. 环境要求
+
+- Node.js 20+
+- npm 10+
+
+### 2. 安装依赖
+
+```bash
+npm install
+```
+
+### 3. 配置环境变量
+
+复制 `.env.example` 到 `.env.local` 并填写你的 Key：
+
+```bash
+AIOS_BASE_URL=https://api.siliconflow.cn/v1
+AIOS_MODEL=Pro/zai-org/GLM-4.7
+OPENAI_API_KEY=your_api_key_here
+```
+
+也可切换到 OpenAI 官方模型（见 `.env.example` 注释）。
+
+### 4. 启动开发服务
+
+```bash
+npm run dev
+```
+
+默认访问：`http://localhost:3000/aios`
+
+## 常用脚本
+
+- `npm run dev`：启动开发环境
+- `npm run build`：生产构建
+- `npm run start`：运行生产包
+- `npm run lint`：代码检查
+- `npm run test`：单测监听模式
+- `npm run test:run`：一次性运行单测
+- `npm run test:coverage`：生成覆盖率报告
+
+## 核心理念
+
+1. `Physicalism`：30x20 是硬边界，超出内容会被裁剪。
+2. `Metabolism`：推理和渲染都计入“能耗”，鼓励最小表达。
+3. `Async Bus`：通过文件信箱解耦调用方与内核执行。
+4. `Perception Loop`：每轮回执携带快照与诊断信息，形成闭环。
+
+## SDK 使用示例
+
+```ts
 import { AIOSAgentSDK } from '@/services/bridge/sdk/aios-agent-sdk';
 
 const sdk = new AIOSAgentSDK();
-const result = await sdk.send('Draw a box', { waitForCompletion: true });
 
-// 结构化回执解析
-const { success, data } = sdk.parseReceipt(result.receipt!);
-console.log(result.receipt?.snapshot);
+try {
+  const result = await sdk.send('Draw a box', { waitForCompletion: true });
 
-sdk.dispose();
+  const { success, data } = sdk.parseReceipt(result.receipt!);
+  console.log(success, data);
+  console.log(result.receipt?.snapshot);
+} finally {
+  sdk.dispose();
+}
 ```
 
----
+多轮会话（保留上下文）：
 
-## 核心哲学 (Core Philosophy)
-
-1.  **物理主义 (Physicalism)**: 30x20 矩阵是绝对边界。内容超出即被硬裁剪，一切智慧必须在受限空间内展现。
-2.  **新陈代谢 (Metabolism)**: Token 与像素密度均产生热量。Agent 必须追求极简以维持生存能量。
-3.  **异步通讯 (Async Bus)**: 采用信箱模式打破“维度墙”，通过非阻塞文件总线实现 Agent 间的大规模协作。
-4.  **感知闭环 (Perception Loop)**: Agent 具有“痛觉”与“视觉”。每一轮都会注入 30x20 ASCII 快照与诊断告警。
-
----
-
-## 异步总线交互 (AIOS Bus)
-
-为了防止 CLI 环境下的进程挂起，AIOS 强制使用异步信箱模式：
-
-### 目录结构：`aios_bus/`
-- `inbox/`: **投递区**。放入 `.mail` (JSON) 文件触发任务。
-- `outbox/`: **回执区**。任务完成后自动生成 `.receipt` (JSON) 文件。
-- `sessions/`: **记忆区**。持久化存储多轮对话的上下文。
-- `callbacks/`: **回调区**。通知回调文件。
-- `logs/`: **日志区**。处理日志记录。
-
-### SDK 多轮对话
-
-```typescript
+```ts
 const sdk = new AIOSAgentSDK();
 let sessionId: string | undefined;
 
 try {
-  // 第一轮
   const r1 = await sdk.send('Create a dashboard', { waitForCompletion: true });
   sessionId = r1.sessionId;
 
-  // 继续对话（保持上下文）
-  const r2 = await sdk.send('Add a status section', { sessionId, waitForCompletion: true });
+  const r2 = await sdk.send('Add a status section', {
+    sessionId,
+    waitForCompletion: true,
+  });
+
   console.log(r2.receipt?.snapshot);
 } finally {
   sdk.dispose();
 }
 ```
 
-### SDK 流式会话
+## 异步总线目录（`aios_bus/`）
 
-```typescript
-// 实时接收会话更新
-for await (const receipt of sdk.streamSession(sessionId)) {
-  updateUI(receipt.snapshot);
-}
-```
+- `inbox/`：投递 `.mail` 任务
+- `processing/`：处理中任务
+- `outbox/`：回执 `.receipt`
+- `sessions/`：会话持久化
+- `callbacks/`：回调通知
+- `logs/`：运行日志
 
-### 示例指令 (`test.mail`)
+示例 `.mail`：
+
 ```json
 {
   "id": "job_001",
@@ -76,79 +111,25 @@ for await (const receipt of sdk.streamSession(sessionId)) {
 }
 ```
 
-### 环境变量
+## 代码结构
 
-创建 `.env.local`：
+- `src/app/aios/`：Web 端 AIOS 交互页面与会话 UI
+- `src/services/kernel/`：内核调度、推理、诊断与工具处理
+- `src/services/bridge/sdk/`：对外 SDK 与 CLI
+- `src/services/tml/`：TML 解析与渲染管线
+- `src/schemas/`：协议与类型定义
+- `docs/`：协议与 SDK 文档
 
-```bash
-# SiliconFlow (推荐)
-SILICONFLOW_API_KEY=your_key_here
-AIOS_BASE_URL=https://api.siliconflow.cn/v1
+## 文档索引
 
-# 或 OpenAI
-OPENAI_API_KEY=your_key_here
+- 协议入口：`docs/README.md`
+- 总索引：`docs/index.md`
+- 通信文档：`docs/communication/index.md`
+- DevTools 文档：`docs/devtools/index.md`
+- 版本与迁移：`docs/version.md`
 
-# 或 NVIDIA
-NVIDIA_API_KEY=your_key_here
-```
+## 开发约束
 
----
-
-## 战略地图 (Strategic Map)
-
-### 1. 协议层 (The Constitution) - `src/schemas/` & `docs/`
-- `docs/index.md`: 协议文档总索引（L1）。
-- `src/schemas/tml.ts`: TML 语法定义。
-- `src/schemas/core.ts`: 内核核心数据结构。
-
-### 2. 内核层 (The Brain) - `src/services/kernel/`
-- `courier.ts`: **[信使]** 负责总线任务的分发、Session 载入与回执生成。
-- `agent-tml.ts`: **[内核]** 处理推理逻辑、TML 生成与感知注入。
-
-### 3. Agent Bridge - `src/services/bridge/`
-- `sdk/aios-agent-sdk.ts`: **[SDK]** 外部 Agent 通信接口。
-- `sdk/devtools/`: **[DevTools]** 具备低延迟快速路径的调试工具集。
-- `health/`: **[健康监控]** 实时采集 10+ 项 SDK 运行指标。
-
-### 4. 渲染层 (The Body) - `src/services/tml/`
-- `pipeline.ts`: TML 解析、布局计算与 ANSI 渲染流水线。
-- `renderers/`: `Box`, `Stack`, `Ref` 等标签的物理渲染实现。
-
----
-
-## AI 原生开发工具 (ANDT)
-
-Agent 开发者可通过 SDK DevTools 访问：
-
-```typescript
-const sdk = new AIOSAgentSDK();
-
-// 1. 初始化 Direct Channel (推荐，开启 <100ms 快速路径)
-await sdk.devtools.initializeDirectChannel();
-
-// 2. 健康检查
-const health = await sdk.healthCheck();
-console.log(health.status, health.daemonRunning);
-
-// 3. DevTools 接口
-const inspector = sdk.devtools.inspect(sessionId);
-const metrics = await inspector.getAllMetrics(); // 批量获取性能、追踪与 ROI
-const sim = await sdk.devtools.simulateFast('<Box>Hello</Box>');
-```
-
-### DevTools 功能
-- `inspect(sessionId).getAllMetrics()`: 批量获取 Token 压力、推理密度与神经链路追踪。
-- `simulateFast()`: 零副作用、亚秒级（<100ms）预演 TML 布局，通过 WebSocket 直连内核。
-- `renderFast()`: 本地实时渲染 ANSI 内容，用于 UI 调试。
-- `vfsExec()`: 直接操作 AIOS 虚拟文件系统进行底层调试。
-
----
-
-## 开发规范 (Development Guidelines)
-
-- **非阻塞优先**: 严禁在同步 Shell 中运行长耗时 API 调用，必须通过 `aios_bus/`。
-- **痛觉驱动**: Agent 必须处理 `TML_CLIP` 告警，在下一轮自动缩小 UI 尺寸。
-- **内存持久化**: 始终提供 `sessionId` 以保持多轮对话的连续性。
-
----
-*AIOS: Physics-driven intelligence.*
+- 避免在同步 Shell 中执行长时阻塞调用，优先通过 `aios_bus/` 异步处理。
+- 建议始终传入 `sessionId`，以保证多轮上下文连续性。
+- 对 `TML_CLIP` 等裁剪告警进行处理，下一轮主动收缩布局。

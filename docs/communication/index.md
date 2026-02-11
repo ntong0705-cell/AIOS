@@ -1,6 +1,8 @@
 # Communication SDK Docs
 
-## 先读什么
+本页只提供阅读顺序与入口，具体机制和参数请进入对应文档。
+
+## 阅读顺序
 
 1. 新接入: `quickstart.md`
 2. 查参数: `api.md`
@@ -9,9 +11,7 @@
 5. 问题排查: `troubleshooting.md`
 6. 生产规范: `best-practices.md`
 
-## 核心结论
+## 维护约定
 
-- AIOS 使用异步 Mail/Receipt 总线。
-- **Auto 通知器**: 优先使用 WebSocket 低延迟通知，自动回退至 `filesystem` 轮询。
-- **结构化回执**: 推荐使用 `sdk.parseReceipt()` 以兼容旧版 Markdown 与新版 JSON 数据格式。
-- **健康监控**: SDK 实时自检（`healthCheck`），支持针对延迟或错误的响应式处理。
+- 本页不维护实现细节、性能数字与行为保证。
+- 细节统一下沉到 L3 文档（`api.md`、`troubleshooting.md` 等）。

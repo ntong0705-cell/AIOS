@@ -301,7 +301,7 @@ function checkPermissions(): DiagnosisResult[] {
 
 function checkSDK(): DiagnosisResult[] {
   const results: DiagnosisResult[] = [];
-  const sdkPath = path.join(process.cwd(), 'src', 'aios', 'agent-bridge', 'sdk', 'index.ts');
+  const sdkPath = path.join(process.cwd(), 'src', 'services', 'bridge', 'sdk', 'index.ts');
 
   results.push({
     category: 'SDK',

@@ -161,8 +161,15 @@ async function main(): Promise<void> {
     // Main processing loop
     while (!courier.isShutdown()) {
         try {
-            await courier.processAllPending();
-            processedCount++;
+            // Check if inbox has any pending mails before processing
+            const inboxDir = path.join(config.busRoot, 'inbox');
+            const hasPendingMails = fs.existsSync(inboxDir) &&
+                fs.readdirSync(inboxDir).some(f => f.endsWith('.mail'));
+
+            if (hasPendingMails) {
+                await courier.processAllPending();
+                processedCount++;
+            }
         } catch (error) {
             errorCount++;
             console.error('[Daemon] Error in processing loop:', error);

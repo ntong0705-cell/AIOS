@@ -10,7 +10,7 @@ const sdk = new AIOSAgentSDK({
 });
 
 try {
-  // send() 会自动检测守护进程，未运行时自动启动（首次 ~4s，后续 ~0ms）
+  // send() 会自动检测守护进程，未运行时自动启动
   const result = await sdk.send('Draw a box', {
     waitForCompletion: true,
     sessionId: 'sess_demo',

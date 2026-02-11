@@ -51,6 +51,7 @@ import { getContextScanner } from './context-audit';
 import { MetabolicExhaustionError } from './errors';
 import { getDiagnostics } from './diagnostics';
 import { calculatePixelDensity } from '@/schemas/constants';
+import { applyBaseMetabolicRate, isEnergyDepleted, forceInterruptMode } from '@/services/session/metabolism';
 
 // ==========================================
 // Types
@@ -600,6 +601,14 @@ export class TMLAgent {
     session = addMessageToHistory(session, createAssistantMessage(response));
     session = incrementTurn(session);
 
+    // 10. Apply Base Metabolic Rate (BMR) - deduct energy per turn
+    session = applyBaseMetabolicRate(session);
+
+    // 11. Check if energy depleted after BMR deduction
+    if (isEnergyDepleted(session)) {
+      session = forceInterruptMode(session, 1, 'Energy depleted after metabolic deduction. System interrupted.');
+    }
+
     return {
       actions,
       session: session as ISession,
@@ -732,6 +741,15 @@ export class TMLAgent {
     session = updateSessionWithTML(session, tmlState);
     session = addMessageToHistory(session, createAssistantMessage(accumulatedContent)) as SessionWithTML;
     session = incrementTurn(session) as SessionWithTML;
+
+    // 7.5. Apply Base Metabolic Rate (BMR) - deduct energy per turn
+    session = applyBaseMetabolicRate(session);
+
+    // Check if energy depleted after BMR deduction
+    if (isEnergyDepleted(session)) {
+      session = forceInterruptMode(session, 1, 'Energy depleted after metabolic deduction. System interrupted.');
+    }
+
     updateSession(session);
 
     // 8. Emit UI update

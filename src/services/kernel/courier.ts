@@ -25,6 +25,9 @@ export interface Receipt {
     timestamp: number;
 }
 
+/** Maximum number of receipts to retain in outbox */
+const MAX_RECEIPT_RETENTION = 10;
+
 /**
  * Helper type to extract data from a receipt.
  * Returns the structured data if available.
@@ -159,7 +162,12 @@ export class Courier {
 
         const inbox = path.join(this.busDir, 'inbox');
         const files = fs.readdirSync(inbox).filter(f => f.endsWith('.mail'));
-        
+
+        // Anti-hallucination lock: skip processing if inbox is empty
+        if (files.length === 0) {
+            return;
+        }
+
         // Map files to promises but enforce session serialization
         await Promise.all(files.map(f => this.scheduleMail(f)));
     }
@@ -389,7 +397,90 @@ export class Courier {
             }
         } finally {
             if (fs.existsSync(procPath)) fs.unlinkSync(procPath);
-            if (fs.existsSync(ackPath)) fs.unlinkSync(ackPath);
+            // Note: We intentionally do NOT delete the .ack file here
+            // Receipt retention is handled by cleanupOldReceipts()
+            this.cleanupOldReceipts();
+        }
+    }
+
+    /**
+     * Generate a system heartbeat receipt for idle state.
+     * Returns a minimal TML receipt indicating system is alive.
+     */
+    public generateHeartbeatReceipt(): Receipt {
+        const timestamp = Date.now();
+        const mailId = `heartbeat_${timestamp}`;
+        const heartbeatTML = '<Box border="single"><Text>AIOS Heartbeat</Text></Box>';
+
+        return {
+            mailId,
+            sessionId: 'system',
+            success: true,
+            status: 'completed',
+            content: heartbeatTML,
+            data: { type: 'heartbeat', timestamp },
+            timestamp
+        };
+    }
+
+    /**
+     * Generate heartbeat if system is idle (no pending mails).
+     * Called by daemon when no mails to process.
+     * @returns Heartbeat receipt if idle, null otherwise
+     */
+    public generateHeartbeatIfIdle(): Receipt | null {
+        const inboxDir = path.join(this.busDir, 'inbox');
+
+        // Check if inbox is empty
+        if (!fs.existsSync(inboxDir)) {
+            return this.generateHeartbeatReceipt();
+        }
+
+        const pendingMails = fs.readdirSync(inboxDir).filter(f => f.endsWith('.mail'));
+        if (pendingMails.length === 0) {
+            return this.generateHeartbeatReceipt();
+        }
+
+        return null;
+    }
+
+    /**
+     * Clean up old receipts to enforce retention limit.
+     * Keeps only the most recent MAX_RECEIPT_RETENTION receipts.
+     */
+    private cleanupOldReceipts(): void {
+        const outboxDir = path.join(this.busDir, 'outbox');
+        if (!fs.existsSync(outboxDir)) return;
+
+        try {
+            // Get all receipt and ack files with their stats
+            const files = fs.readdirSync(outboxDir)
+                .filter(f => f.endsWith('.receipt') || f.endsWith('.ack'))
+                .map(f => {
+                    const filePath = path.join(outboxDir, f);
+                    try {
+                        const stats = fs.statSync(filePath);
+                        return { name: f, path: filePath, mtime: stats.mtimeMs };
+                    } catch {
+                        return null;
+                    }
+                })
+                .filter((f): f is { name: string; path: string; mtime: number } => f !== null)
+                .sort((a, b) => b.mtime - a.mtime); // Sort newest first
+
+            // Delete files beyond the retention limit
+            if (files.length > MAX_RECEIPT_RETENTION) {
+                const filesToDelete = files.slice(MAX_RECEIPT_RETENTION);
+                for (const file of filesToDelete) {
+                    try {
+                        fs.unlinkSync(file.path);
+                    } catch (e) {
+                        console.error(`[Courier] Failed to delete old receipt ${file.name}:`, e);
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('[Courier] Error during receipt cleanup:', e);
         }
     }
 
