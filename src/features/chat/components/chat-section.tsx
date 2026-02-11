@@ -105,7 +105,16 @@ export function ChatSection({
         <ConversationContent>
           {isJsonMode ? (
             <div className="my-8 p-6 bg-zinc-50/50 text-zinc-500 font-mono text-[10px] leading-relaxed rounded-sm overflow-auto max-h-[70vh] whitespace-pre border border-zinc-100 selection:bg-zinc-100">
-              {JSON.stringify(messages, null, 2)}
+              {JSON.stringify({
+                session_id: messages[0]?.id.split('_').pop(),
+                metrics: messages.find(m => m.metadata)?.metadata || "pending...",
+                history: messages.map(m => ({
+                  role: m.role,
+                  content: m.content,
+                  reasoning: m.reasoning ? (m.reasoning.length > 1000 ? m.reasoning.slice(0, 1000) + '... [TRUNCATED]' : m.reasoning) : undefined,
+                  usage: m.metadata?.usage
+                }))
+              }, null, 2)}
             </div>
           ) : (
             <div className="flex flex-col min-h-full py-4">
@@ -123,7 +132,7 @@ export function ChatSection({
                     <MessageContent className={isRawMode ? "w-full" : "min-h-[20px]"}>
                       {isRawMode ? (
                         <div className="font-mono text-[11px] leading-relaxed text-zinc-500 p-0 whitespace-pre-wrap break-words w-full">
-                          {msg.content}
+                          {msg.content || (msg.reasoning ? `[REASONING_ONLY_NODE]\n${msg.reasoning}` : "[PURE_UI_UPDATE_SIGNAL]")}
                         </div>
                       ) : (
                         msg.role === 'user' || !isTML ? (
@@ -131,7 +140,7 @@ export function ChatSection({
                             "font-mono text-[13px] leading-relaxed tracking-tight",
                             msg.role === 'user' ? "text-zinc-900 font-medium" : "text-zinc-600"
                           )}>
-                            <MessageResponse>{msg.content || "*(Empty)*"}</MessageResponse>
+                            <MessageResponse>{msg.content || (msg.reasoning ? "*(Thinking...)*" : "*(UI Updated)*")}</MessageResponse>
                           </div>
                         ) : (
                           <TMLRenderer 

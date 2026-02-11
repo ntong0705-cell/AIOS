@@ -140,7 +140,8 @@ export type { SystemLogEventType, SystemLogEvent, TelemetryMetrics, SystemLogSna
 // 5. ANDT Protocol Types (re-exported from receipt.ts)
 // ==========================================
 
-export { StructuredReceipt, isStructuredReceipt } from './receipt';
+export type { StructuredReceipt } from './receipt';
+export { isStructuredReceipt } from './receipt';
 
 /**
  * Dry-run simulation report for TML validation.

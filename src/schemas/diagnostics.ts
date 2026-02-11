@@ -15,6 +15,7 @@ export type SystemLogEventType =
     | 'TML_FLUSH'
     | 'VFS_DENIED'
     | 'METABOLIC_SPIKE'
+    | 'METABOLIC_WARNING'      // Energy critically low
     | 'CONTEXT_CRITICAL'       // Window pressure > 80%
     | 'HIGH_REASONING_DENSITY' // Density > 3.0
     | 'HIGH_TAG_ENTROPY';      // Entropy > 0.5
@@ -54,6 +55,9 @@ export interface SystemLogEvent {
         id?: string;
         // TML parser fields
         commentLength?: number;
+        // Metabolic fields
+        energy?: number;
+        bmrDeduction?: number;
     };
 }
 

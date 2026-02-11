@@ -42,6 +42,7 @@
     "nanoid": "^5.1.6",
     "next": "16.1.6",
     "openai": "^6.17.0",
+    "partial-json-parser": "^1.2.2",
     "pino": "^10.3.0",
     "radix-ui": "^1.4.3",
     "react": "19.2.3",

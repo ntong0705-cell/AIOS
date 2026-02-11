@@ -11,6 +11,33 @@
 export type { IVisualHeat, IMetabolicImpact } from './metabolism';
 
 /**
+ * SystemFrame - Standardized structured output for AIOS Kernel.
+ * This object is streamed from the LLM and processed in real-time.
+ */
+export interface SystemFrame {
+  thought?: string;    // Chain of thought / reasoning
+  chat?: string;       // User-facing dialogue
+  ui?: string;         // TML markup code
+  metadata?: {         // Physical metrics and usage
+    usage?: {
+      prompt_tokens: number;
+      completion_tokens: number;
+      total_tokens: number;
+      prompt_tokens_details?: {
+        cached_tokens?: number;
+      };
+    };
+    pixelDensity?: number;
+    visualHeat?: number;
+    energyCost?: number;
+  };
+  action?: {           // System level actions/tool calls
+    type: string;
+    params: any;
+  };
+}
+
+/**
  * TML-based state container
  */
 export interface ITMLState {
@@ -144,6 +171,15 @@ export interface ANSIFrame {
     visualHeat?: number;
     activeRefs?: string[];
     styleHeat?: number;
+    reasoning?: string;
+    usage?: {
+      prompt_tokens: number;
+      completion_tokens: number;
+      total_tokens: number;
+      prompt_tokens_details?: {
+        cached_tokens?: number;
+      };
+    };
   };
 }
 

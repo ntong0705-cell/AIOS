@@ -90,15 +90,44 @@ export async function POST(request: Request): Promise<Response> {
         try {
           let finalSession: ISession | undefined;
 
-          for await (const frame of bridge.processTMLStream(sessionId, sanitizedMessage)) {
-            // Send ANSI frame with prefix for client parsing
-            controller.enqueue(new TextEncoder().encode(`A:${frame.ansi}\n`));
+          let lastMetadata: any = null;
 
-            if (frame.type === 'final') {
+          for await (const frame of bridge.processTMLStream(sessionId, sanitizedMessage)) {
+            const encoder = new TextEncoder();
+            
+            if (frame.type === 'error') {
+              const errorMsg = typeof frame.ansi === 'string' ? frame.ansi : 'Internal Kernel Error';
+              controller.enqueue(encoder.encode(`{"error": ${JSON.stringify(errorMsg)}}`));
+              controller.close();
+              return;
+            }
+
+            if (frame.type === 'thinking') {
+              // Optionally send a minimal JSON hint that we're thinking
+              controller.enqueue(encoder.encode('{"thought": "initializing..."}'));
+              continue;
+            }
+
+            // In the new protocol, TMLBridge should yield events that we simply forward.
+            // If it's a partial token, send it raw.
+            if (frame.type === 'tml_partial' && frame.content) {
+              controller.enqueue(encoder.encode(frame.content));
+            }
+
+            if (frame.type === 'final' && frame.metadata) {
+              lastMetadata = frame.metadata;
               finalSession = bridge['sessions'].get(
                 sessionId || Array.from(bridge['sessions'].keys()).pop() || ''
               );
             }
+          }
+
+          // At the very end, if we have metadata, send it as a special final chunk
+          // or ideally the LLM already included it if we used structured output correctly.
+          // For now, let's stick to raw JSON stream and use a delimiter if needed for metadata.
+          if (lastMetadata) {
+            const metaString = `\n[METADATA]${JSON.stringify(lastMetadata)}[/METADATA]`;
+            controller.enqueue(new TextEncoder().encode(metaString));
           }
 
           controller.close();
@@ -190,7 +219,7 @@ export async function GET(request: Request): Promise<Response> {
   // Get all available sessions
   const sessions = Array.from(bridge['sessions'].entries()).map(([id, session]) => ({
     id,
-    mtime: session.lastActivity || Date.now(),
+    mtime: Date.now(), // Sessions are in-memory, use current time
   }));
 
   return new Response(

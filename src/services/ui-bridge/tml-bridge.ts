@@ -89,17 +89,17 @@ export class TMLBridgeImpl implements TMLBridge {
     for await (const event of stream) {
       switch (event.type) {
         case 'llm_token':
-          // Real-time parse TML and generate preview frames
-          this.parser.feed(event.token);
+          // Just forward the raw token (which is a fragment of the JSON response)
           yield {
             type: 'tml_partial',
-            ansi: this.parser.getFrame(),
+            content: event.token,
             timestamp: Date.now(),
           };
           break;
 
         case 'final':
           finalSession = event.session;
+          finalUsage = event.usage;
           break;
 
         case 'error':
@@ -129,7 +129,9 @@ export class TMLBridgeImpl implements TMLBridge {
           pixelDensity: tmlState.metadata.pixelDensity,
           visualHeat: tmlState.metadata.visualHeat,
           activeRefs,           // NEW: Include active refs
-          styleHeat: calculateStyleHeat(styleUsage)  // NEW: Include style heat
+          styleHeat: calculateStyleHeat(styleUsage),  // NEW: Include style heat
+          usage: finalUsage,
+          reasoning: accumulatedReasoning || undefined,
         },
       };
     }

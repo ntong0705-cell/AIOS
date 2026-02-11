@@ -245,7 +245,26 @@ export class AIOSDevTools {
       // Graceful fallback to legacy LLM channel
       const startTime = Date.now();
       const report = await this.simulate(tml);
-      return { ...report, latencyMs: Date.now() - startTime } as DryRunReport & { latencyMs?: number };
+      // Convert SimulationReport to DryRunReport format
+      return {
+        valid: report.clipPoints.length === 0,
+        clipPoints: report.clipPoints.map(p => ({
+          location: `(${p.x},${p.y})`,
+          type: 'TML_CLIP',
+          message: 'Content exceeds terminal bounds',
+          severity: 'ERROR' as const,
+        })),
+        metrics: {
+          estimatedTokenCost: report.tokenCost,
+          visualHeat: report.visualHeat,
+          pixelDensity: report.pixelDensity,
+          wouldBeWrites: report.snapshot.length,
+        },
+        summary: report.clipPoints.length === 0
+          ? 'TML renders within bounds'
+          : `TML would clip at ${report.clipPoints.length} points`,
+        latencyMs: Date.now() - startTime,
+      };
     }
 
     const startTime = Date.now();

@@ -7,11 +7,25 @@
  */
 
 import { OpenAI } from 'openai';
+import { z } from 'zod';
+import { zodResponseFormat } from 'openai/helpers/zod';
 import type {
   ITMLState,
   TMLAgentAction,
   IMetabolicImpact,
 } from '@/schemas/tml';
+
+// Define the structured output schema using Zod
+const SystemFrameSchema = z.object({
+  thought: z.string().describe('Your internal reasoning process'),
+  chat: z.string().describe('Response text shown to the user'),
+  ui: z.string().describe('TML markup code for the terminal screen'),
+  action: z.object({
+    type: z.string(),
+    params: z.record(z.any()),
+  }).optional().nullable(),
+});
+
 import { isTMLState } from '@/schemas/tml';
 import { StreamingTMLParser } from '@/services/tml/parser';
 import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
@@ -430,11 +444,24 @@ class LLMClient {
     return content;
   }
 
-  stream(
+  async *stream(
     messages: LLMMessage[],
     options: StreamingOptions
   ): AsyncGenerator<{ content?: string; delta?: string }> {
-    return this.llmClient.stream(messages, options);
+    const stream = await this.client.chat.completions.create({
+      model: this.config.model,
+      messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
+      temperature: this.config.temperature,
+      max_tokens: this.config.maxTokens,
+      stream: true,
+    });
+
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.delta?.content;
+      if (delta) {
+        yield { delta, content: delta };
+      }
+    }
   }
 
   getRawClient(): OpenAI {
@@ -697,77 +724,58 @@ export class TMLAgent {
     let isInsideAction = false;
     let accumulatedToolCalls: any[] = [];
 
-    // Use a more robust streaming loop that handles tool_calls
+    // Use OpenAI Structured Outputs
     const stream = await this.llmClient.getRawClient().chat.completions.create({
       model: this.config.model,
       messages: messages as any,
       temperature: this.config.temperature,
       max_tokens: options.maxTokens ?? this.config.maxTokens,
       stream: true,
+      response_format: zodResponseFormat(SystemFrameSchema, 'system_frame'),
+      stream_options: { include_usage: true } as any,
     });
+
+    let finalUsage: any = undefined;
 
     for await (const chunk of stream) {
       if (signal?.aborted) {
         throw new Error('Processing cancelled');
       }
 
+      if (chunk.usage) {
+        finalUsage = chunk.usage;
+      }
+
       const delta = chunk.choices[0]?.delta;
       if (!delta) continue;
 
-      // Handle content
       if (delta.content) {
-        const content = delta.content;
-        accumulatedContent += content;
-
-        if (!isInsideAction && this.isActionContent(content)) {
-          isInsideAction = true;
-        }
-
-        this.parser.feed(content);
-
+        accumulatedContent += delta.content;
+        // Directly yield the raw JSON tokens
         if (emitTokens) {
-          yield this.createTokenEvent(content, accumulatedContent, !isInsideAction);
-        }
-      }
-
-      // Handle tool calls (if model uses native function calling)
-      if (delta.tool_calls) {
-        for (const tc of delta.tool_calls) {
-          if (!accumulatedToolCalls[tc.index]) {
-            accumulatedToolCalls[tc.index] = tc;
-          } else {
-            if (tc.function?.arguments) {
-              accumulatedToolCalls[tc.index].function.arguments += tc.function.arguments;
-            }
-          }
+          yield this.createTokenEvent(delta.content, accumulatedContent, false);
         }
       }
     }
 
-    // 6. Flush parser and finalize
-    this.parser.flush();
-
-    // If text content is empty but we have tool calls, synthesize TML for the history
-    if (!accumulatedContent.trim() && accumulatedToolCalls.length > 0) {
-      for (const tc of accumulatedToolCalls) {
-        if (tc.function?.name === 'UPDATE_UI' || tc.function?.name === 'render_tml') {
-          try {
-            const args = JSON.parse(tc.function.arguments || '{}');
-            const tml = args.tml || args.root || '';
-            if (tml) accumulatedContent += tml;
-          } catch (e) {
-            // Ignore parse errors
-          }
-        }
-      }
+    // 6. Finalize session with parsed JSON
+    let tmlContent = '';
+    let chatContent = '';
+    try {
+      const frame = JSON.parse(accumulatedContent);
+      tmlContent = frame.ui || '';
+      chatContent = frame.chat || accumulatedContent;
+    } catch (e) {
+      // Fallback: try to extract if model failed strict JSON
+      tmlContent = extractTMLFromResponse(accumulatedContent);
+      chatContent = accumulatedContent;
     }
 
-    const tmlContent = extractTMLFromResponse(accumulatedContent);
     const tmlState = renderTMLWithDiagnostics(tmlContent);
 
     // 7. Update session
     session = updateSessionWithTML(session, tmlState);
-    session = addMessageToHistory(session, createAssistantMessage(accumulatedContent)) as SessionWithTML;
+    session = addMessageToHistory(session, createAssistantMessage(chatContent)) as SessionWithTML;
     session = incrementTurn(session) as SessionWithTML;
 
     // 7.5. Apply Base Metabolic Rate (BMR) - deduct energy per turn
@@ -786,7 +794,11 @@ export class TMLAgent {
     }
 
     // 9. Emit final event
-    yield this.createFinalEvent(session as ISession, accumulatedContent);
+    const finalEvent = this.createFinalEvent(session as ISession, accumulatedContent);
+    if (finalUsage) {
+      finalEvent.usage = finalUsage;
+    }
+    yield finalEvent;
   }
 
   private isActionContent(content: string): boolean {

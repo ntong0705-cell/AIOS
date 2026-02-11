@@ -86,6 +86,15 @@ export interface FinalEvent extends BaseStreamEvent {
   session: ISession;
   success: true;
   finalContent: string;
+  /** Token usage statistics from the LLM provider */
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    prompt_tokens_details?: {
+      cached_tokens?: number;
+    };
+  };
 }
 
 /**

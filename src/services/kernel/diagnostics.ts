@@ -151,6 +151,7 @@ export class KernelDiagnostics {
       TML_FLUSH: 0,
       VFS_DENIED: 0,
       METABOLIC_SPIKE: 0,
+      METABOLIC_WARNING: 0,
       CONTEXT_CRITICAL: 0,
       HIGH_REASONING_DENSITY: 0,
       HIGH_TAG_ENTROPY: 0,

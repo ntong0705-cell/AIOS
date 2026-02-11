@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import useSWR from 'swr';
 import { storage } from '@/lib/storage';
+import { parse } from 'partial-json-parser';
 
 // ==========================================
 // Types
@@ -13,6 +14,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   timestamp: number;
+  reasoning?: string;
+  metadata?: any;
 }
 
 export interface SessionInfo {
@@ -53,11 +56,16 @@ export function useAIOSChat() {
   const [isRawMode, setIsRawMode] = useState(false);
   const [isJsonMode, setIsJsonMode] = useState(false);
   const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
+  const [currentMetrics, setCurrentMetrics] = useState<any>(null);
+  const [historySessionId, setHistorySessionId] = useState<string | null>(null);
 
   // Refs
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  // SWR fetcher
+  // ==========================================
+  // Callbacks
+  // ==========================================
+
   const fetcher = useCallback(async (url: string) => {
     const response = await fetch(url);
     if (!response.ok) {
@@ -72,92 +80,30 @@ export function useAIOSChat() {
     fetcher,
     {
       revalidateOnFocus: false,
+      revalidateOnReconnect: false,
       errorRetryCount: 3,
       dedupingInterval: 5000,
     }
   );
 
-  // Update available sessions when SWR data changes
-  useEffect(() => {
-    if (sessionsData?.sessions) {
-      setAvailableSessions(sessionsData.sessions);
-    }
-  }, [sessionsData]);
-
-  // SWR: Fetch history for selected session
-  const [historySessionId, setHistorySessionId] = useState<string | null>(null);
-
   const { data: historyData, error: historyError, isLoading: historyLoading } = useSWR(
-    historySessionId ? `/api/aios/chat?sessionId=${historySessionId}` : null,
+    (historySessionId && historySessionId !== 'null' && historySessionId !== 'undefined') 
+      ? `/api/aios/chat?sessionId=${encodeURIComponent(historySessionId)}` 
+      : null,
     fetcher,
     {
       revalidateOnFocus: false,
-      errorRetryCount: 3,
-      dedupingInterval: 5000,
+      revalidateOnReconnect: false,
+      errorRetryCount: 1,
+      dedupingInterval: 10000,
     }
   );
 
-  // Process history data when it changes
-  useEffect(() => {
-    // CRITICAL: NEVER sync history while we are loading or streaming a response
-    if (isLoading) return;
-
-    // ONLY sync if the history data belongs to the session we are currently expecting
-    if (historyData && historySessionId && historySessionId === session?.id && historySessionId !== loadedSessionId) {
-      const now = Date.now();
-      const historyMessages: ChatMessage[] = historyData.history
-        .filter((msg: APIHistoryMessage) => msg.role === 'user' || msg.role === 'assistant')
-        .map((msg: APIHistoryMessage, index: number) => ({
-          id: `msg_hist_${index}_${now}`,
-          role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
-          content: msg.content,
-          timestamp: msg.timestamp || now
-        }));
-
-      setMessages(historyMessages);
-      setSession({ id: historySessionId, created: false });
-      setLoadedSessionId(historySessionId);
-      storage.set('aios_session_id', historySessionId);
-
-      if (historyData.lastSnapshot) {
-        setCurrentTerminalOutput(historyData.lastSnapshot);
-      } else {
-        // Fallback: render the last assistant message content as TML if possible
-        const lastAssistantMessage = [...historyMessages].reverse().find(m => m.role === 'assistant');
-        if (lastAssistantMessage && lastAssistantMessage.content.includes('<')) {
-          import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
-            const parser = new StreamingTMLParser();
-            parser.feed(lastAssistantMessage.content);
-            parser.flush();
-            setCurrentTerminalOutput(parser.getFrame());
-          });
-        } else {
-          setCurrentTerminalOutput("SESSION LOADED\nREADY.");
-        }
-      }
-    }
-  }, [historyData, historySessionId, loadedSessionId, isLoading, session?.id]);
-
-  // Handle history fetch errors
-  useEffect(() => {
-    if (historyError) {
-      console.error('Failed to load history:', historyError);
-      setError(`Failed to load session history: ${historyError.message}`);
-    }
-  }, [historyError]);
-
-  /**
-   * Fetch history for an existing session.
-   */
   const handleSessionSelect = useCallback((sessionId: string) => {
     setHistorySessionId(sessionId);
-    // When manually selecting a session, we update the session state immediately to trigger loading
     setSession({ id: sessionId, created: false });
   }, []);
 
-  /**
-   * Refresh the list of available sessions from the server.
-   */
   const refreshSessions = useCallback(async (targetId?: string | null) => {
     const data = await mutateSessions();
 
@@ -172,15 +118,6 @@ export function useAIOSChat() {
     }
   }, [messages.length, session?.id, mutateSessions]);
 
-  // Load available sessions on mount
-  useEffect(() => {
-    refreshSessions();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  /**
-   * Create a completely new session.
-   */
   const handleNewSession = useCallback(() => {
     storage.remove('aios_session_id');
     setSession(null);
@@ -190,9 +127,6 @@ export function useAIOSChat() {
     setCurrentTerminalOutput("NEW SESSION INITIALIZED\nWAITING FOR INPUT...");
   }, []);
 
-  /**
-   * Handle form submission.
-   */
   const handleSubmit = useCallback(async () => {
     const message = inputValue.trim();
     if (!message || isLoading) return;
@@ -216,10 +150,6 @@ export function useAIOSChat() {
         abortControllerRef.current.abort();
       }
       abortControllerRef.current = new AbortController();
-
-      const timeoutId = setTimeout(() => {
-        abortControllerRef.current?.abort();
-      }, TIMEOUT_MS);
 
       const response = await fetch('/api/aios/chat', {
         method: 'POST',
@@ -248,89 +178,62 @@ export function useAIOSChat() {
         }
       }
 
-      let accumulatedText = '';
+      let accumulatedRaw = '';
       const decoder = new TextDecoder();
-      let leftover = '';
-      let activePrefix: 'T' | 'A' | null = null;
       
       while (true) {
         const { done, value } = await reader.read();
         const chunk = decoder.decode(value || new Uint8Array(), { stream: !done });
-        const data = leftover + chunk;
         
-        if (!data && done) break;
-
-        const segments: string[] = [];
-        let lastIdx = 0;
-        
-        // Scan for prefixes
-        for (let i = 0; i < data.length - 1; i++) {
-          if ((data[i] === 'T' || data[i] === 'A') && data[i+1] === ':') {
-            if (i > lastIdx) {
-              segments.push(data.slice(lastIdx, i));
-            }
-            lastIdx = i;
-          }
+        let processableChunk = chunk;
+        if (chunk.includes('[METADATA]')) {
+          const parts = chunk.split('[METADATA]');
+          processableChunk = parts[0];
+          const metaPart = parts[1].replace('[/METADATA]', '').trim();
+          try {
+            const metadata = JSON.parse(metaPart);
+            setCurrentMetrics(metadata);
+          } catch (e) {}
         }
-
-        // Buffer handling for partial prefixes at the very end
-        let processableIdx = data.length;
-        if (!done) {
-          const lastChar = data[data.length - 1];
-          if (lastChar === 'T' || lastChar === 'A') {
-            processableIdx = data.length - 1;
-          }
-        }
-
-        const remainingData = data.slice(lastIdx, processableIdx);
-        leftover = data.slice(processableIdx);
-
-        const allSegments = [...segments, remainingData].filter(Boolean);
         
-        for (const segment of allSegments) {
-          let content = segment;
-          let prefix = activePrefix;
+        accumulatedRaw += processableChunk;
 
-          if (segment.startsWith('T:')) {
-            prefix = 'T';
-            content = segment.slice(2);
-            activePrefix = 'T';
-          } else if (segment.startsWith('A:')) {
-            prefix = 'A';
-            content = segment.slice(2);
-            activePrefix = 'A';
-          } else if (!activePrefix) {
-            // Default to text if no prefix has been seen yet
-            prefix = 'T';
-            activePrefix = 'T';
-          }
-
-          if (prefix === 'T') {
-            accumulatedText += content;
-            setMessages((prev) => {
-              const existing = prev.find(m => m.id === 'streaming_id');
-              if (existing) {
-                return prev.map(m => m.id === 'streaming_id' ? { ...m, content: accumulatedText } : m);
-              }
-              return [...prev, { id: 'streaming_id', role: 'assistant', content: accumulatedText, timestamp: Date.now() }];
+        try {
+          const frame = parse(accumulatedRaw);
+          if (frame.ui) {
+            import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
+              const parser = new StreamingTMLParser();
+              parser.feed(frame.ui);
+              parser.flush();
+              setCurrentTerminalOutput(parser.getFrame());
             });
-          } else if (prefix === 'A') {
-            // For ANSI, we usually want the full current frame
-            setCurrentTerminalOutput(content);
           }
-        }
+
+          setMessages((prev) => {
+            const existing = prev.find(m => m.id === 'streaming_id');
+            const updatedMsg = {
+              id: 'streaming_id',
+              role: 'assistant' as const,
+              content: frame.chat || '',
+              reasoning: frame.thought || undefined,
+              metadata: currentMetrics || existing?.metadata,
+              timestamp: existing?.timestamp || Date.now()
+            };
+
+            if (existing) {
+              return prev.map(m => m.id === 'streaming_id' ? updatedMsg : m);
+            }
+            return [...prev, updatedMsg];
+          });
+        } catch (e) {}
 
         if (done) break;
       }
 
-      clearTimeout(timeoutId);
-
       setMessages((prev) => {
         const existing = prev.find(m => m.id === 'streaming_id');
         if (existing) {
-          // We only trim at the very end to avoid cutting off meaningful spaces during streaming
-          const finalContent = accumulatedText.trim();
-          return prev.map(m => m.id === 'streaming_id' ? { ...m, id: `msg_a_${Date.now()}`, content: finalContent } : m);
+          return prev.map(m => m.id === 'streaming_id' ? { ...m, id: `msg_a_${Date.now()}` } : m);
         }
         return prev;
       });
@@ -343,10 +246,77 @@ export function useAIOSChat() {
       setIsLoading(false);
       abortControllerRef.current = null;
     }
-  }, [inputValue, isLoading, session, mutateSessions]);
+  }, [inputValue, isLoading, session, mutateSessions, currentMetrics]);
+
+  // ==========================================
+  // Effects
+  // ==========================================
+
+  useEffect(() => {
+    if (sessionsData?.sessions) {
+      setAvailableSessions(sessionsData.sessions);
+    }
+  }, [sessionsData]);
+
+  useEffect(() => {
+    if (isLoading) return;
+
+    if (historyData && historySessionId && historySessionId === session?.id && historySessionId !== loadedSessionId) {
+      const now = Date.now();
+      const historyMessages: ChatMessage[] = historyData.history
+        .filter((msg: APIHistoryMessage) => msg.role === 'user' || msg.role === 'assistant')
+        .map((msg: APIHistoryMessage, index: number) => ({
+          id: `msg_hist_${index}_${now}`,
+          role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
+          content: msg.content,
+          timestamp: msg.timestamp || now
+        }));
+
+      setMessages(historyMessages);
+      setSession({ id: historySessionId, created: false });
+      setLoadedSessionId(historySessionId);
+      storage.set('aios_session_id', historySessionId);
+
+      if (historyData.lastSnapshot) {
+        setCurrentTerminalOutput(historyData.lastSnapshot);
+      } else {
+        const lastAssistantMessage = [...historyMessages].reverse().find(m => m.role === 'assistant');
+        if (lastAssistantMessage && lastAssistantMessage.content.includes('<')) {
+          import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
+            const parser = new StreamingTMLParser();
+            parser.feed(lastAssistantMessage.content);
+            parser.flush();
+            setCurrentTerminalOutput(parser.getFrame());
+          });
+        } else {
+          setCurrentTerminalOutput("SESSION LOADED\nREADY.");
+        }
+      }
+    }
+  }, [historyData, historySessionId, loadedSessionId, isLoading, session?.id]);
+
+  useEffect(() => {
+    if (historyError) {
+      if (historyError.message.includes('404')) {
+        console.warn('Session expired or not found, resetting...');
+        storage.remove('aios_session_id');
+        setSession(null);
+        setHistorySessionId(null);
+        setLoadedSessionId(null);
+        refreshSessions();
+        return;
+      }
+      console.error('Failed to load history:', historyError);
+      setError(`Failed to load session history: ${historyError.message}`);
+    }
+  }, [historyError, refreshSessions]);
+
+  useEffect(() => {
+    refreshSessions();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return {
-    // State
     messages,
     inputValue,
     isLoading,
@@ -357,8 +327,7 @@ export function useAIOSChat() {
     isRawMode,
     isJsonMode,
     historyLoading,
-    
-    // Actions
+    currentMetrics,
     setInputValue,
     setIsRawMode,
     setIsJsonMode,
