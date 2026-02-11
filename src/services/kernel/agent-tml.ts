@@ -543,7 +543,7 @@ function estimateMessageTokens(messages: LLMMessage[]): number {
   return Math.ceil(text.length / 4);
 }
 
-function normalizeSystemFrameResponse(raw: string): { json: string; frame: { thought: string; chat: string; ui: string; action: Record<string, unknown> } } {
+export function normalizeSystemFrameResponse(raw: string): { json: string; frame: { thought: string; chat: string; ui: string; action: Record<string, unknown> } } {
   const parsed = extractSystemFrameFromResponse(raw);
   const thought = parsed?.thought ?? '';
   const chat = parsed?.chat ?? raw;

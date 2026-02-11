@@ -130,6 +130,25 @@ export async function POST(request: Request): Promise<Response> {
             controller.enqueue(new TextEncoder().encode(metaString));
           }
 
+          // Append parsed history so clients can inspect structured frames without a separate GET.
+          if (finalSession) {
+            const parsedHistory = finalSession.history.map((msg) => {
+              if (msg.role !== 'assistant' || typeof msg.content !== 'string') {
+                return msg;
+              }
+
+              try {
+                const parsed = JSON.parse(msg.content);
+                return { ...msg, parsedFrame: parsed };
+              } catch {
+                return msg;
+              }
+            });
+
+            const historyString = `\n[PARSED_HISTORY]${JSON.stringify(parsedHistory)}[/PARSED_HISTORY]`;
+            controller.enqueue(new TextEncoder().encode(historyString));
+          }
+
           controller.close();
         } catch (error) {
           console.error('Stream error:', error);
@@ -201,8 +220,22 @@ export async function GET(request: Request): Promise<Response> {
           headers: { 'Content-Type': 'application/json' },
         });
       }
+      const parsedHistory = session.history.map((msg) => {
+        if (msg.role !== 'assistant' || typeof msg.content !== 'string') {
+          return msg;
+        }
+
+        try {
+          const parsed = JSON.parse(msg.content);
+          return { ...msg, parsedFrame: parsed };
+        } catch {
+          return msg;
+        }
+      });
+
       return new Response(JSON.stringify({
         history: session.history,
+        parsedHistory,
         ui: session.ui,
         lastSnapshot: (session as ISession & { lastSnapshot?: string }).lastSnapshot
       }), {

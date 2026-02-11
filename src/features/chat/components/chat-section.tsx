@@ -46,6 +46,7 @@ interface ChatSectionProps {
   messages: ChatMessage[];
   isRawMode: boolean;
   isJsonMode: boolean;
+  rawStream?: string;
   onToggleRaw: (val: boolean) => void;
   onToggleJson: (val: boolean) => void;
   inputValue: string;
@@ -59,6 +60,7 @@ export function ChatSection({
   messages,
   isRawMode,
   isJsonMode,
+  rawStream,
   onToggleRaw,
   onToggleJson,
   inputValue,
@@ -113,7 +115,8 @@ export function ChatSection({
                   content: m.content,
                   reasoning: m.reasoning ? (m.reasoning.length > 1000 ? m.reasoning.slice(0, 1000) + '... [TRUNCATED]' : m.reasoning) : undefined,
                   usage: m.metadata?.usage
-                }))
+                })),
+                raw_stream: rawStream || ""
               }, null, 2)}
             </div>
           ) : (

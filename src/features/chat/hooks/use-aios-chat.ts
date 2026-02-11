@@ -36,6 +36,7 @@ export interface APIHistoryMessage {
 
 export interface APIHistoryResponse {
   history: APIHistoryMessage[];
+  parsedHistory?: Array<APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string } }>;
   ui?: any;
   lastSnapshot?: string;
 }
@@ -58,6 +59,7 @@ export function useAIOSChat() {
   const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
   const [currentMetrics, setCurrentMetrics] = useState<any>(null);
   const [historySessionId, setHistorySessionId] = useState<string | null>(null);
+  const [rawStream, setRawStream] = useState<string>('');
 
   // Refs
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -142,6 +144,7 @@ export function useAIOSChat() {
     setMessages((prev) => [...prev, userMessage]);
     setInputValue('');
     setIsLoading(true);
+    setRawStream('');
 
     const TIMEOUT_MS = 45000;
 
@@ -187,6 +190,9 @@ export function useAIOSChat() {
       while (true) {
         const { done, value } = await reader.read();
         const chunk = decoder.decode(value || new Uint8Array(), { stream: !done });
+        if (chunk) {
+          setRawStream((prev) => prev + chunk);
+        }
         
         let processableChunk = chunk;
         if (chunk.includes('[METADATA]')) {
@@ -196,6 +202,35 @@ export function useAIOSChat() {
           try {
             const metadata = JSON.parse(metaPart);
             setCurrentMetrics(metadata);
+          } catch (e) {}
+        }
+
+        if (chunk.includes('[PARSED_HISTORY]')) {
+          const parts = chunk.split('[PARSED_HISTORY]');
+          processableChunk = parts[0];
+          const historyPart = parts[1].replace('[/PARSED_HISTORY]', '').trim();
+          try {
+            const parsed = JSON.parse(historyPart) as Array<APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string } }>;
+            const mapped = parsed
+              .filter((msg) => msg.role === 'user' || msg.role === 'assistant')
+              .map((msg, index) => ({
+                id: `msg_hist_${index}_${Date.now()}`,
+                role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
+                content: msg.parsedFrame?.chat ?? msg.content,
+                reasoning: msg.parsedFrame?.thought,
+                timestamp: msg.timestamp || Date.now(),
+              }));
+            setMessages(mapped);
+
+            const lastAssistant = [...parsed].reverse().find((m) => m.role === 'assistant' && m.parsedFrame?.ui);
+            if (lastAssistant?.parsedFrame?.ui) {
+              import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
+                const parser = new StreamingTMLParser();
+                parser.feed(lastAssistant.parsedFrame!.ui!);
+                parser.flush();
+                setCurrentTerminalOutput(parser.getFrame());
+              });
+            }
           } catch (e) {}
         }
         
@@ -308,16 +343,20 @@ export function useAIOSChat() {
   useEffect(() => {
     if (isLoading) return;
 
-    if (historyData && historySessionId && historySessionId === session?.id && historySessionId !== loadedSessionId) {
-      const now = Date.now();
-      const historyMessages: ChatMessage[] = historyData.history
-        .filter((msg: APIHistoryMessage) => msg.role === 'user' || msg.role === 'assistant')
-        .map((msg: APIHistoryMessage, index: number) => ({
-          id: `msg_hist_${index}_${now}`,
-          role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
-          content: msg.content,
-          timestamp: msg.timestamp || now
-        }));
+      if (historyData && historySessionId && historySessionId === session?.id && historySessionId !== loadedSessionId) {
+        const now = Date.now();
+        const sourceHistory = (isJsonMode && historyData.parsedHistory?.length)
+          ? historyData.parsedHistory
+          : historyData.history;
+        const historyMessages: ChatMessage[] = sourceHistory
+          .filter((msg: APIHistoryMessage) => msg.role === 'user' || msg.role === 'assistant')
+          .map((msg: APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string } }, index: number) => ({
+            id: `msg_hist_${index}_${now}`,
+            role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
+            content: msg.parsedFrame?.chat ?? msg.content,
+            reasoning: msg.parsedFrame?.thought,
+            timestamp: msg.timestamp || now
+          }));
 
       setMessages(historyMessages);
       setSession({ id: historySessionId, created: false });
@@ -327,6 +366,16 @@ export function useAIOSChat() {
       if (historyData.lastSnapshot) {
         setCurrentTerminalOutput(historyData.lastSnapshot);
       } else {
+        const lastParsed = historyData.parsedHistory?.slice().reverse().find((m) => m.role === 'assistant' && m.parsedFrame?.ui);
+        if (lastParsed?.parsedFrame?.ui) {
+          import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
+            const parser = new StreamingTMLParser();
+            parser.feed(lastParsed.parsedFrame!.ui!);
+            parser.flush();
+            setCurrentTerminalOutput(parser.getFrame());
+          });
+          return;
+        }
         const lastAssistantMessage = [...historyMessages].reverse().find(m => m.role === 'assistant');
         if (lastAssistantMessage && lastAssistantMessage.content.includes('<')) {
           import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
@@ -375,6 +424,7 @@ export function useAIOSChat() {
     isJsonMode,
     historyLoading,
     currentMetrics,
+    rawStream,
     setInputValue,
     setIsRawMode,
     setIsJsonMode,
