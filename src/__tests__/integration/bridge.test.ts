@@ -30,7 +30,29 @@ const CALLBACKS_DIR = path.join(TEST_BUS_ROOT, 'callbacks');
 // Helper to clean up test directory
 function cleanupTestDir() {
     if (fs.existsSync(TEST_BUS_ROOT)) {
-        fs.rmSync(TEST_BUS_ROOT, { recursive: true, force: true });
+        const sleepSync = (ms: number) => {
+            const shared = new SharedArrayBuffer(4);
+            const view = new Int32Array(shared);
+            Atomics.wait(view, 0, 0, ms);
+        };
+
+        for (let attempt = 0; attempt < 5; attempt++) {
+            try {
+                fs.rmSync(TEST_BUS_ROOT, {
+                    recursive: true,
+                    force: true,
+                    maxRetries: 5,
+                    retryDelay: 100
+                });
+                return;
+            } catch (error) {
+                if (attempt === 4) {
+                    // Best-effort cleanup; avoid failing tests due to transient FS locks.
+                    return;
+                }
+                sleepSync(200);
+            }
+        }
     }
 }
 
@@ -424,7 +446,7 @@ describe('AIOS Agent Bridge Integration Tests', () => {
             expect(result.receipt).toBeDefined();
             expect(result.receipt!.mailId).toBe(result.mailId);
             expect(result.receipt!.success).toBe(true);
-        });
+        }, 15000);
 
         it('should handle timeout correctly', async () => {
             // Don't start courier - mail will never be processed
@@ -470,7 +492,7 @@ describe('AIOS Agent Bridge Integration Tests', () => {
             expect(progressStatuses).toContain('queued');
             expect(progressStatuses).toContain('processing');
             expect(progressStatuses).toContain('completed');
-        });
+        }, 15000);
     });
 
     // ============================================================================

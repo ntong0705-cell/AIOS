@@ -7,7 +7,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import type { ISession, IUIState, SystemMode } from '@/schemas/core';
-import type { Message, UserMessage, AssistantMessage, ToolMessage } from '@/schemas/agent';
+import type { Message, UserMessage, AssistantMessage, ToolMessage, SystemMessage } from '@/schemas/agent';
 import type { Session, Message as DBMessage } from '@/db/schema';
 import { createDefaultUIState } from '@/services/session/factory';
 
@@ -28,6 +28,23 @@ export function safeJsonParse<T>(jsonString: string | null | undefined, fallback
   } catch {
     return fallback;
   }
+}
+
+const CONTENT_JSON_PREFIX = '__aios_json__:';
+const TOOL_CALL_ID_PREFIX = '__tool_call_id__:';
+
+function serializeMessageContent(content: unknown): string {
+  if (Array.isArray(content)) {
+    return `${CONTENT_JSON_PREFIX}${JSON.stringify(content)}`;
+  }
+  return typeof content === 'string' ? content : '';
+}
+
+function deserializeMessageContent(content: string): string | Array<{ type: string; [key: string]: unknown }> {
+  if (content.startsWith(CONTENT_JSON_PREFIX)) {
+    return safeJsonParse(content.slice(CONTENT_JSON_PREFIX.length), []);
+  }
+  return content;
 }
 
 // ==========================================
@@ -79,13 +96,16 @@ export function dbToSession(dbSession: Session, history: Message[] = []): ISessi
  * Converts a Message to a database message record.
  */
 export function messageToDB(message: Message, sessionId: string, sequence: number): DBMessage {
-  const content = 'content' in message ? message.content : '';
+  const content = 'content' in message ? serializeMessageContent(message.content) : '';
+  const toolCallId = message.role === 'tool' && 'toolCallId' in message
+    ? message.toolCallId
+    : undefined;
 
   return {
     id: `msg_${uuidv4().replace(/-/g, '').slice(0, 16)}`,
     sessionId,
     role: message.role,
-    content: content ?? '',
+    content: toolCallId ? `${TOOL_CALL_ID_PREFIX}${toolCallId}` : (content ?? ''),
     toolCalls: message.role === 'assistant' && 'toolCalls' in message
       ? JSON.stringify(message.toolCalls)
       : null,
@@ -103,18 +123,18 @@ export function messageToDB(message: Message, sessionId: string, sequence: numbe
 // Message factory functions by role
 const messageFactories: Record<
   string,
-  (dbMessage: DBMessage, base: { role: 'user' | 'assistant' | 'tool' | 'system'; timestamp: number }) => Message
+  (dbMessage: DBMessage, base: { role: 'user' | 'assistant' | 'tool' | 'system' | 'developer'; timestamp: number }) => Message
 > = {
   user: (dbMessage, base) => ({
     ...base,
     role: 'user',
-    content: dbMessage.content,
+    content: deserializeMessageContent(dbMessage.content),
   } as UserMessage),
 
   assistant: (dbMessage, base) => ({
     ...base,
     role: 'assistant',
-    content: dbMessage.content,
+    content: deserializeMessageContent(dbMessage.content),
     toolCalls: safeJsonParse(dbMessage.toolCalls, undefined),
   } as AssistantMessage),
 
@@ -122,13 +142,22 @@ const messageFactories: Record<
     ...base,
     role: 'tool',
     toolName: dbMessage.toolName ?? 'unknown',
+    toolCallId: dbMessage.content.startsWith(TOOL_CALL_ID_PREFIX)
+      ? dbMessage.content.slice(TOOL_CALL_ID_PREFIX.length)
+      : undefined,
     result: safeJsonParse(dbMessage.toolResult, { success: false, error: 'No result' }),
   }) as ToolMessage,
 
   system: (dbMessage, base) => ({
     ...base,
     role: 'system',
-    content: dbMessage.content,
+    content: deserializeMessageContent(dbMessage.content),
+  } as SystemMessage),
+
+  developer: (dbMessage, base) => ({
+    ...base,
+    role: 'developer',
+    content: deserializeMessageContent(dbMessage.content),
   } as Message),
 };
 
@@ -137,7 +166,7 @@ const messageFactories: Record<
  */
 export function dbToMessage(dbMessage: DBMessage): Message {
   const base = {
-    role: dbMessage.role as 'user' | 'assistant' | 'tool' | 'system',
+    role: dbMessage.role as 'user' | 'assistant' | 'tool' | 'system' | 'developer',
     timestamp: dbMessage.timestamp.getTime(),
   };
 

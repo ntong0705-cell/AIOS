@@ -103,8 +103,8 @@ export async function POST(request: Request): Promise<Response> {
             }
 
             if (frame.type === 'thinking') {
-              // Optionally send a minimal JSON hint that we're thinking
-              controller.enqueue(encoder.encode('{"thought": "initializing..."}'));
+              // Skip sending separate JSON for thinking to avoid corrupting the stream
+              // The LLM will provide its own 'thought' field in the structured output
               continue;
             }
 

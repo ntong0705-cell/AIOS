@@ -202,6 +202,7 @@ export class AIOSAgentSDK {
         const sessionId = options.sessionId || `sess_${uuidv4().slice(0, 8)}`;
         const timestamp = Date.now();
         const requestStartTime = Date.now();
+        const shouldWait = options.waitForCompletion ?? options.sync ?? false;
 
         this.log('Sending message:', { mailId, sessionId, message: message.slice(0, 100) });
 
@@ -213,16 +214,23 @@ export class AIOSAgentSDK {
         this.sessionCount++;
         this.health.updateSessionCount(this.sessionCount, this.sessionCount);
 
-        // Ensure daemon is running before sending (auto-starts if needed)
-        try {
-            await ensureDaemon(this.config.busRoot);
-        } catch (error) {
-            this.messageQueueSize--;
-            this.health.updateMessageQueueSize(this.messageQueueSize);
-            throw new AIOSAgentNetworkError(
-                `Daemon not available: ${error instanceof Error ? error.message : String(error)}`,
-                error instanceof Error ? error : undefined
-            );
+        // Ensure daemon is running before sending (auto-starts if needed).
+        // For fire-and-forget, do this best-effort to avoid blocking callers.
+        if (shouldWait) {
+            try {
+                await ensureDaemon(this.config.busRoot);
+            } catch (error) {
+                this.messageQueueSize--;
+                this.health.updateMessageQueueSize(this.messageQueueSize);
+                throw new AIOSAgentNetworkError(
+                    `Daemon not available: ${error instanceof Error ? error.message : String(error)}`,
+                    error instanceof Error ? error : undefined
+                );
+            }
+        } else {
+            ensureDaemon(this.config.busRoot).catch(error => {
+                this.log('Daemon not available for fire-and-forget send:', error);
+            });
         }
 
         // Fire-and-forget: try to auto-connect Direct Channel for devtools
@@ -256,7 +264,6 @@ export class AIOSAgentSDK {
         }
 
         // 2. If not waiting, return immediately
-        const shouldWait = options.waitForCompletion ?? options.sync ?? false;
         if (!shouldWait) {
             this.messageQueueSize--;
             this.health.updateMessageQueueSize(this.messageQueueSize);

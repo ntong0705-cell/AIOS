@@ -170,6 +170,7 @@ export function useAIOSChat() {
       if (!reader) throw new Error('No response body');
 
       const newSessionId = response.headers.get('X-Session-ID');
+      const activeSessionId = newSessionId || session?.id || null;
       if (newSessionId) {
         if (!session || session.id !== newSessionId) {
           setSession({ id: newSessionId, created: !session });
@@ -180,6 +181,8 @@ export function useAIOSChat() {
 
       let accumulatedRaw = '';
       const decoder = new TextDecoder();
+      let sawUI = false;
+      let sawChat = false;
       
       while (true) {
         const { done, value } = await reader.read();
@@ -207,6 +210,7 @@ export function useAIOSChat() {
               parser.flush();
               setCurrentTerminalOutput(parser.getFrame());
             });
+            sawUI = true;
           }
 
           setMessages((prev) => {
@@ -225,18 +229,61 @@ export function useAIOSChat() {
             }
             return [...prev, updatedMsg];
           });
+          if (frame.chat) {
+            sawChat = true;
+          }
         } catch (e) {}
 
         if (done) break;
       }
 
+      let finalChat: string | null = null;
+      if (!sawChat) {
+        try {
+          const finalFrame = JSON.parse(accumulatedRaw);
+          if (finalFrame && typeof finalFrame.chat === 'string') {
+            finalChat = finalFrame.chat;
+          }
+        } catch {
+          try {
+            const finalFrame = parse(accumulatedRaw);
+            if (finalFrame && typeof finalFrame.chat === 'string') {
+              finalChat = finalFrame.chat;
+            }
+          } catch {}
+        }
+      }
+
       setMessages((prev) => {
         const existing = prev.find(m => m.id === 'streaming_id');
         if (existing) {
-          return prev.map(m => m.id === 'streaming_id' ? { ...m, id: `msg_a_${Date.now()}` } : m);
+          const content = existing.content || finalChat || existing.content;
+          return prev.map(m => m.id === 'streaming_id' ? { ...m, id: `msg_a_${Date.now()}`, content } : m);
+        }
+        if (finalChat && finalChat.trim()) {
+          return [
+            ...prev,
+            {
+              id: `msg_a_${Date.now()}`,
+              role: 'assistant' as const,
+              content: finalChat,
+              timestamp: Date.now()
+            }
+          ];
         }
         return prev;
       });
+
+      if (!sawUI && activeSessionId) {
+        fetch(`/api/aios/chat?sessionId=${encodeURIComponent(activeSessionId)}`)
+          .then(res => res.ok ? res.json() : null)
+          .then((data: APIHistoryResponse | null) => {
+            if (data?.lastSnapshot) {
+              setCurrentTerminalOutput(data.lastSnapshot);
+            }
+          })
+          .catch(() => {});
+      }
 
       mutateSessions();
     } catch (err) {

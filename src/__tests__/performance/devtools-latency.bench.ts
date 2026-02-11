@@ -153,10 +153,6 @@ describe('WP6: DevTools Latency Benchmarks', () => {
     });
   });
 
-      expect(stats.avg).toBeLessThan(50);
-    });
-  });
-
   // ==========================================
   // WP2: Session Manager Performance
   // ==========================================
@@ -493,14 +489,10 @@ describe('WP6: DevTools Latency Benchmarks', () => {
   // ==========================================
   // Performance Summary
   // ==========================================
-
-      // This test used to print a massive table. Now we rely on the per-test [PERF] logs.
-      expect(true).toBe(true);
-    });
-  });
-});
-
+  describe('Performance Summary', () => {
+    it('summary report', () => {
       // This test always passes - it's just a summary report
+      // We rely on the per-test [PERF] logs instead of a table.
       expect(true).toBe(true);
     });
   });

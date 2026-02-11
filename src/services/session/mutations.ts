@@ -100,7 +100,7 @@ export function incrementTurn(session: ISession): ISession {
 /**
  * Creates a user message.
  */
-export function createUserMessage(content: string): UserMessage {
+export function createUserMessage(content: string | Array<{ type: string; [key: string]: unknown }>): UserMessage {
   return {
     role: 'user',
     content,
@@ -112,7 +112,7 @@ export function createUserMessage(content: string): UserMessage {
  * Creates an assistant message.
  */
 export function createAssistantMessage(
-  content: string,
+  content: string | Array<{ type: string; [key: string]: unknown }>,
   toolCalls?: Array<{ name: string; parameters: Record<string, any> }>
 ): AssistantMessage {
   return {
@@ -126,11 +126,16 @@ export function createAssistantMessage(
 /**
  * Creates a tool result message.
  */
-export function createToolMessage(toolName: string, result: unknown): ToolMessage {
+export function createToolMessage(
+  toolName: string,
+  result: unknown,
+  toolCallId?: string
+): ToolMessage {
   return {
     role: 'tool',
     toolName,
     result: result as any,
+    toolCallId,
     timestamp: Date.now(),
   };
 }

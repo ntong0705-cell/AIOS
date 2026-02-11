@@ -37,8 +37,16 @@ export interface AgentConfig {
   temperature?: number;
   /** Maximum tokens per response */
   maxTokens?: number;
+  /** Maximum completion tokens per response (preferred for newer models) */
+  maxCompletionTokens?: number;
   /** Whether to enable verbose logging */
   verbose?: boolean;
+  /** Structured Outputs mode */
+  structuredOutputs?: 'auto' | 'on' | 'off';
+  /** Fallback to JSON mode when Structured Outputs are unavailable */
+  jsonModeFallback?: boolean;
+  /** Role to use for system instructions */
+  instructionRole?: 'system' | 'developer';
   /** Maximum number of history messages to include in context */
   maxHistoryMessages?: number;
   /** Maximum number of ReAct steps to execute */
@@ -69,6 +77,11 @@ export interface ReActState {
 export interface AgentInput {
   /** User message */
   message: string;
+  /** Optional content parts for multimodal input */
+  contentParts?: Array<{
+    type: 'text' | 'image_url' | 'input_audio' | 'file' | string;
+    [key: string]: unknown;
+  }>;
   /** Current session state */
   session: ISession;
   /** Optional system context */

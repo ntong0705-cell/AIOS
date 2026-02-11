@@ -137,6 +137,7 @@ export interface StreamingOptions {
   emitToolCalls?: boolean;
   emitUIUpdates?: boolean;
   maxTokens?: number;
+  maxCompletionTokens?: number;
   signal?: AbortSignal;
 }
 

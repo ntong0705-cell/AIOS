@@ -41,6 +41,11 @@ import type {
   FinalEvent,
   ErrorEvent,
 } from './streaming/types';
+import {
+  processStreamToolCalls,
+  applyUIUpdates,
+  addToolResultsToHistory,
+} from './tool-processor';
 import type { LLMMessage } from './snapshot-inject';
 import { injectSnapshot } from './snapshot-inject';
 import {
@@ -109,6 +114,7 @@ interface ValidationResult {
 /** Processing context for a single turn */
 interface TurnContext {
   message: string;
+  contentParts?: Array<{ type: string; [key: string]: unknown }>;
   session: ISession;
   context?: Record<string, unknown>;
 }
@@ -118,9 +124,12 @@ interface TurnContext {
 // ==========================================
 
 const DEFAULT_CONFIG: AgentConfig = {
-  model: process.env.SILICONFLOW_MODEL || 'Pro/MiniMaxAI/MiniMax-M2.1',
+  model: process.env.AIOS_MODEL || process.env.SILICONFLOW_MODEL || 'Pro/MiniMaxAI/MiniMax-M2.1',
   temperature: 0.7,
   maxTokens: 4096,
+  structuredOutputs: 'auto',
+  jsonModeFallback: true,
+  instructionRole: 'system',
   verbose: false,
   maxHistoryMessages: 10,
 };
@@ -138,6 +147,58 @@ function escapeXml(unsafe: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+function supportsStructuredOutputs(model: string): boolean {
+  const normalized = model.toLowerCase();
+  if (normalized.startsWith('gpt-4o-mini')) {
+    return true;
+  }
+
+  const match = normalized.match(/^gpt-4o-(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return false;
+
+  const [, year, month, day] = match;
+  const modelDate = new Date(Number(year), Number(month) - 1, Number(day));
+  const minDate = new Date(2024, 7, 6);
+  return modelDate >= minDate;
+}
+
+function shouldUseStructuredOutputs(config: AgentConfig): boolean {
+  const mode = config.structuredOutputs ?? 'auto';
+  if (mode === 'on') return true;
+  if (mode === 'off') return false;
+  return supportsStructuredOutputs(config.model);
+}
+
+function buildResponseFormat(config: AgentConfig) {
+  if (shouldUseStructuredOutputs(config)) {
+    return zodResponseFormat(SystemFrameSchema, 'system_frame');
+  }
+
+  if (config.jsonModeFallback !== false) {
+    return { type: 'json_object' } as const;
+  }
+
+  return undefined;
+}
+
+function buildMaxTokenParams(
+  config: AgentConfig,
+  maxTokensOverride?: number,
+  maxCompletionTokensOverride?: number
+): { max_tokens?: number; max_completion_tokens?: number } {
+  const maxCompletionTokens = maxCompletionTokensOverride ?? config.maxCompletionTokens;
+  if (typeof maxCompletionTokens === 'number') {
+    return { max_completion_tokens: maxCompletionTokens };
+  }
+
+  const maxTokens = maxTokensOverride ?? config.maxTokens;
+  if (typeof maxTokens === 'number') {
+    return { max_tokens: maxTokens };
+  }
+
+  return {};
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, context: string): Promise<T> {
@@ -195,9 +256,14 @@ function isDebugMode(session: ISession): boolean {
 // Message Building
 // ==========================================
 
-function buildSystemPrompt(context?: Record<string, unknown>): string {
+function buildSystemPrompt(
+  context?: Record<string, unknown>,
+  extraInstruction?: string
+): string {
   if (!context || Object.keys(context).length === 0) {
-    return TML_SYSTEM_PROMPT;
+    return extraInstruction
+      ? `${TML_SYSTEM_PROMPT}\n\n${extraInstruction}`
+      : TML_SYSTEM_PROMPT;
   }
 
   // Filter out frequently changing fields for prefix caching
@@ -206,10 +272,13 @@ function buildSystemPrompt(context?: Record<string, unknown>): string {
   delete staticContext.lastUpdated;
 
   if (Object.keys(staticContext).length === 0) {
-    return TML_SYSTEM_PROMPT;
+    return extraInstruction
+      ? `${TML_SYSTEM_PROMPT}\n\n${extraInstruction}`
+      : TML_SYSTEM_PROMPT;
   }
 
-  return `${TML_SYSTEM_PROMPT}\n\n## System Context\n${JSON.stringify(staticContext, null, 2)}`;
+  const base = `${TML_SYSTEM_PROMPT}\n\n## System Context\n${JSON.stringify(staticContext, null, 2)}`;
+  return extraInstruction ? `${base}\n\n${extraInstruction}` : base;
 }
 
 function extractMetabolicImpact(session: SessionWithTML): IMetabolicImpact | undefined {
@@ -238,20 +307,58 @@ function buildMessages(
   currentInput: string,
   snapshot: string | undefined,
   context: Record<string, unknown> | undefined,
-  maxHistoryMessages: number
+  maxHistoryMessages: number,
+  extraInstruction?: string,
+  instructionRole: 'system' | 'developer' = 'system',
+  contentParts?: Array<{ type: string; [key: string]: unknown }>
 ): LLMMessage[] {
   const messages: LLMMessage[] = [];
 
   // System message
-  messages.push({ role: 'system', content: buildSystemPrompt(context) });
+  messages.push({ role: instructionRole, content: buildSystemPrompt(context, extraInstruction) });
 
   // Conversation history
   const recentHistory = session.history.slice(-maxHistoryMessages);
   for (const msg of recentHistory) {
     if (msg.role === 'user') {
-      messages.push({ role: 'user', content: String(msg.content) });
+      if (Array.isArray(msg.content)) {
+        messages.push({ role: 'user', content: msg.content as any });
+      } else {
+        messages.push({ role: 'user', content: String(msg.content) });
+      }
     } else if (msg.role === 'assistant') {
-      messages.push({ role: 'assistant', content: String(msg.content) });
+      if (Array.isArray(msg.content)) {
+        messages.push({ role: 'assistant', content: msg.content as any });
+      } else {
+        messages.push({ role: 'assistant', content: String(msg.content) });
+      }
+    } else if (msg.role === 'developer') {
+      if (Array.isArray(msg.content)) {
+        messages.push({ role: 'developer', content: msg.content as any });
+      } else {
+        messages.push({ role: 'developer', content: String(msg.content) });
+      }
+    } else if (msg.role === 'system') {
+      if (Array.isArray(msg.content)) {
+        messages.push({ role: 'system', content: msg.content as any });
+      } else {
+        messages.push({ role: 'system', content: String(msg.content) });
+      }
+    } else if (msg.role === 'tool') {
+      const toolContent = 'result' in msg ? JSON.stringify(msg.result ?? null) : '';
+      const toolCallId = 'toolCallId' in msg ? msg.toolCallId : undefined;
+      if (toolCallId) {
+        messages.push({
+          role: 'tool',
+          content: toolContent,
+          tool_call_id: toolCallId,
+        });
+      } else {
+        messages.push({
+          role: 'system',
+          content: `Tool result (${('toolName' in msg ? msg.toolName : 'unknown')}): ${toolContent}`,
+        });
+      }
     }
   }
 
@@ -259,10 +366,16 @@ function buildMessages(
   const lastMessage = recentHistory[recentHistory.length - 1];
   const needsCurrentInput = !lastMessage ||
     lastMessage.role !== 'user' ||
-    lastMessage.content !== currentInput;
+    (contentParts
+      ? !Array.isArray(lastMessage.content)
+      : (typeof lastMessage.content === 'string' ? lastMessage.content !== currentInput : true));
 
   if (needsCurrentInput) {
-    messages.push({ role: 'user', content: currentInput });
+    if (contentParts && contentParts.length > 0) {
+      messages.push({ role: 'user', content: contentParts as any });
+    } else {
+      messages.push({ role: 'user', content: currentInput });
+    }
   }
 
   // Inject snapshot for perception loop
@@ -405,7 +518,12 @@ function createErrorEvent(error: string): ErrorEvent {
 // ==========================================
 
 function estimateMessageTokens(messages: LLMMessage[]): number {
-  const text = messages.map(m => m.content).join('');
+  const text = messages.map((m) => {
+    if (typeof m.content === 'string') return m.content;
+    return m.content
+      .map((part) => (part && typeof part === 'object' && 'text' in part ? String((part as any).text ?? '') : ''))
+      .join('');
+  }).join('');
   return Math.ceil(text.length / 4);
 }
 
@@ -423,12 +541,14 @@ class LLMClient {
   }
 
   async complete(messages: LLMMessage[]): Promise<string> {
+    const responseFormat = buildResponseFormat(this.config);
     const response = await withTimeout(
       this.client.chat.completions.create({
         model: this.config.model,
         messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
         temperature: this.config.temperature,
-        max_tokens: this.config.maxTokens,
+        ...buildMaxTokenParams(this.config),
+        ...(responseFormat ? { response_format: responseFormat } : {}),
       }),
       LLM_TIMEOUT_MS,
       'LLM API call'
@@ -452,7 +572,7 @@ class LLMClient {
       model: this.config.model,
       messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
       temperature: this.config.temperature,
-      max_tokens: this.config.maxTokens,
+      ...buildMaxTokenParams(this.config, options.maxTokens, options.maxCompletionTokens),
       stream: true,
     });
 
@@ -556,10 +676,10 @@ export class TMLAgent {
       return createErrorOutput(validation.session, validation.error!);
     }
 
-    const { message, session, context } = input;
+    const { message, contentParts, session, context } = input;
 
     try {
-      return await this.executeTurn({ message, session: session as SessionWithTML, context });
+      return await this.executeTurn({ message, contentParts, session: session as SessionWithTML, context });
     } catch (error) {
       console.error('TML Agent processing error:', error);
       return createErrorOutput(
@@ -571,16 +691,29 @@ export class TMLAgent {
 
   private async executeTurn(ctx: TurnContext): Promise<TMLOutput> {
     // 1. Add user message to history
-    let session: SessionWithTML = addMessageToHistory(ctx.session, createUserMessage(ctx.message)) as SessionWithTML;
+    const userContent = ctx.contentParts && ctx.contentParts.length > 0
+      ? ctx.contentParts
+      : ctx.message;
+    let session: SessionWithTML = addMessageToHistory(
+      ctx.session,
+      createUserMessage(userContent)
+    ) as SessionWithTML;
 
     // 2. Build messages with snapshot injection
     const snapshot = getSessionSnapshot(session);
+    const responseFormat = buildResponseFormat(this.config);
+    const extraInstruction = responseFormat?.type === 'json_object'
+      ? 'Output must be valid JSON.'
+      : undefined;
     const messages = buildMessages(
       session,
       ctx.message,
       snapshot,
       ctx.context,
-      this.config.maxHistoryMessages ?? 10
+      this.config.maxHistoryMessages ?? 10,
+      extraInstruction,
+      this.config.instructionRole ?? 'system',
+      ctx.contentParts
     );
 
     // 3. Start context audit
@@ -663,12 +796,12 @@ export class TMLAgent {
       return;
     }
 
-    const { message, session, context } = input;
+    const { message, contentParts, session, context } = input;
     let updatedSession = session;
 
     try {
       yield* this.executeStreamTurn(
-        { message, session: session as SessionWithTML, context },
+        { message, contentParts, session: session as SessionWithTML, context },
         options,
         (session) => { updatedSession = session as ISession; }
       );
@@ -692,10 +825,22 @@ export class TMLAgent {
     options: StreamingOptions,
     updateSession: (session: SessionWithTML) => void
   ): AsyncGenerator<StreamEvent> {
-    const { emitTokens = true, emitThinking = true, emitUIUpdates = true, signal } = options;
+    const {
+      emitTokens = true,
+      emitThinking = true,
+      emitUIUpdates = true,
+      emitToolCalls = false,
+      signal,
+    } = options;
 
     // 1. Add user message
-    let session: SessionWithTML = addMessageToHistory(ctx.session, createUserMessage(ctx.message)) as SessionWithTML;
+    const userContent = ctx.contentParts && ctx.contentParts.length > 0
+      ? ctx.contentParts
+      : ctx.message;
+    let session: SessionWithTML = addMessageToHistory(
+      ctx.session,
+      createUserMessage(userContent)
+    ) as SessionWithTML;
 
     // 2. Emit thinking event
     if (emitThinking) {
@@ -709,29 +854,40 @@ export class TMLAgent {
 
     // 4. Build messages
     const snapshot = getSessionSnapshot(session);
+    const responseFormat = buildResponseFormat(this.config);
+    const extraInstruction = responseFormat?.type === 'json_object'
+      ? 'Output must be valid JSON.'
+      : undefined;
     const messages = buildMessages(
       session,
       ctx.message,
       snapshot,
       ctx.context,
-      this.config.maxHistoryMessages ?? 10
+      this.config.maxHistoryMessages ?? 10,
+      extraInstruction,
+      this.config.instructionRole ?? 'system',
+      ctx.contentParts
     );
 
     // 5. Reset parser and stream
     this.parser.reset();
 
     let accumulatedContent = '';
-    let isInsideAction = false;
-    let accumulatedToolCalls: any[] = [];
+    const toolCallAccumulator = new Map<string, {
+      id: string;
+      index: number;
+      type?: 'function';
+      function: { name?: string; arguments?: string };
+    }>();
 
     // Use OpenAI Structured Outputs
     const stream = await this.llmClient.getRawClient().chat.completions.create({
       model: this.config.model,
       messages: messages as any,
       temperature: this.config.temperature,
-      max_tokens: options.maxTokens ?? this.config.maxTokens,
+      ...buildMaxTokenParams(this.config, options.maxTokens, options.maxCompletionTokens),
       stream: true,
-      response_format: zodResponseFormat(SystemFrameSchema, 'system_frame'),
+      ...(responseFormat ? { response_format: responseFormat } : {}),
       stream_options: { include_usage: true } as any,
     });
 
@@ -756,9 +912,57 @@ export class TMLAgent {
           yield this.createTokenEvent(delta.content, accumulatedContent, false);
         }
       }
+
+      if (delta.tool_calls) {
+        for (const call of delta.tool_calls) {
+          const id = call.id ?? `call_${call.index ?? toolCallAccumulator.size}`;
+          const existing = toolCallAccumulator.get(id) ?? {
+            id,
+            index: call.index ?? toolCallAccumulator.size,
+            type: call.type,
+            function: {},
+          };
+          if (call.type) existing.type = call.type;
+          if (call.function?.name) existing.function.name = call.function.name;
+          if (call.function?.arguments) {
+            existing.function.arguments = `${existing.function.arguments ?? ''}${call.function.arguments}`;
+          }
+          toolCallAccumulator.set(id, existing);
+        }
+      }
     }
 
-    // 6. Finalize session with parsed JSON
+    // 6. Execute tool calls if present
+    const assembledToolCalls = Array.from(toolCallAccumulator.values())
+      .sort((a, b) => a.index - b.index)
+      .filter(call => Boolean(call.function.name))
+      .map(call => ({
+        id: call.id,
+        type: call.type ?? 'function',
+        function: {
+          name: call.function.name as string,
+          arguments: call.function.arguments ?? '{}',
+        },
+      }));
+
+    if (assembledToolCalls.length > 0) {
+      const pendingEvents: StreamEvent[] = [];
+      const { actions, toolResults } = await processStreamToolCalls(
+        assembledToolCalls,
+        session as ISession,
+        { emitToolCalls },
+        (event) => pendingEvents.push(event)
+      );
+
+      for (const event of pendingEvents) {
+        yield event;
+      }
+
+      session = applyUIUpdates(session, actions) as SessionWithTML;
+      session = addToolResultsToHistory(session, toolResults) as SessionWithTML;
+    }
+
+    // 7. Finalize session with parsed JSON
     let tmlContent = '';
     let chatContent = '';
     try {
@@ -799,15 +1003,6 @@ export class TMLAgent {
       finalEvent.usage = finalUsage;
     }
     yield finalEvent;
-  }
-
-  private isActionContent(content: string): boolean {
-    return content.includes('```') ||
-           content.includes('{') ||
-           content.includes('<Box') ||
-           content.includes('<List') ||
-           content.includes('<Stack') ||
-           content.includes('<Text');
   }
 
   private createThinkingEvent(): ThinkingEvent {

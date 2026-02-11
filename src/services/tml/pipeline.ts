@@ -332,11 +332,12 @@ export function simulateTML(
  * @returns Estimated token count
  */
 function estimateTokenCost(tmlMarkup: string): number {
+  const safeMarkup = typeof tmlMarkup === 'string' ? tmlMarkup : '';
   // Rough estimation: 1 token per 4 characters for TML
-  const baseTokens = Math.ceil(tmlMarkup.length / 4);
+  const baseTokens = Math.ceil(safeMarkup.length / 4);
 
   // Count tags (each tag has overhead)
-  const tagCount = (tmlMarkup.match(/<[a-zA-Z]/g) || []).length;
+  const tagCount = (safeMarkup.match(/<[a-zA-Z]/g) || []).length;
   const tagOverhead = tagCount * 2;
 
   return baseTokens + tagOverhead;
@@ -417,10 +418,8 @@ export function extractTMLFromResponse(response: string): string {
     return selfClosingMatch[0];
   }
 
-  // Default: wrap plain text in a Box
-  // But ONLY escape if it doesn't look like an action tag or XML
-  const looksLikeXml = /<[a-zA-Z:]+/.test(response);
-  const content = looksLikeXml ? response : response.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Default: wrap plain text in a Box and escape HTML-like characters
+  const content = response.replace(/</g, '&lt;').replace(/>/g, '&gt;');
   
   if (!content.trim()) {
     return '<Box border="single"><Text>No response</Text></Box>';

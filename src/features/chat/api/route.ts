@@ -23,8 +23,8 @@ import { DrizzleSessionStore } from '@/services/stores/drizzle';
 import { initializeDatabase, isDatabaseInitialized } from '@/db';
 
 const siliconflow = createOpenAI({
-  apiKey: process.env.SILICONFLOW_API_KEY,
-  baseURL: 'https://api.siliconflow.cn/v1',
+  apiKey: process.env.SILICONFLOW_API_KEY || process.env.OPENAI_API_KEY,
+  baseURL: process.env.AIOS_BASE_URL || 'https://api.siliconflow.cn/v1',
 });
 
 export const maxDuration = 60;
@@ -125,7 +125,7 @@ function updateSessionMetabolism(
  */
 export async function POST(req: Request) {
   try {
-    const { messages, sessionId } = await req.json();
+    const { messages, message, sessionId } = await req.json();
 
     // Get or create session
     let session = await getOrCreateSession(sessionId);
@@ -152,20 +152,29 @@ export async function POST(req: Request) {
 
     // FORCE CHAT MODE explicitly for SiliconFlow
     const model = siliconflow.chat(
-      process.env.MODEL_NAME || 'Pro/MiniMaxAI/MiniMax-M2.1'
+      process.env.AIOS_MODEL || process.env.MODEL_NAME || 'Pro/MiniMaxAI/MiniMax-M2.1'
     );
 
-    const modelMessages = await convertToModelMessages(messages);
+    // Handle both 'messages' (full history) and 'message' (single prompt)
+    const inputMessages = messages || (message ? [{ role: 'user', content: message }] : []);
+    const modelMessages = await convertToModelMessages(inputMessages);
+    
+    if (modelMessages.length === 0) {
+      return new Response(JSON.stringify({ error: 'No messages provided' }), { status: 400 });
+    }
+
     const lastMessage = modelMessages[modelMessages.length - 1];
     const history = modelMessages.slice(0, -1);
 
     const prompt =
       typeof lastMessage.content === 'string'
         ? lastMessage.content
-        : lastMessage.content
-            .filter((p) => p.type === 'text')
-            .map((p) => (p as any).text)
-            .join('\n');
+        : Array.isArray(lastMessage.content) 
+            ? lastMessage.content
+                .filter((p) => p.type === 'text')
+                .map((p) => (p as any).text)
+                .join('\n')
+            : '';
 
     // Track token consumption for metabolism
     let totalTokens = 0;
@@ -229,7 +238,7 @@ export async function POST(req: Request) {
     });
 
     // Create response with metabolism headers
-    const response = result.toUIMessageStreamResponse();
+    const response = result.toDataStreamResponse();
 
     // Add metabolism headers to the response
     const headers = new Headers(response.headers);
@@ -240,16 +249,16 @@ export async function POST(req: Request) {
     headers.set('X-AIOS-Mode', session.mode.type);
     headers.set('X-AIOS-Turn-Count', String(session.turnCount));
     headers.set('X-AIOS-Tokens-Consumed', String(totalTokens));
-    headers.set('X-AIOS-Is-Interrupted', String((metabolismState as MetabolismState | null)?.isInterrupted ?? false));
+    headers.set('X-AIOS-Is-Interrupted', String(metabolismState?.isInterrupted ?? false));
 
     // Add mode-specific headers
     const modeType = session.mode.type as string;
     if (modeType === 'INTERRUPT') {
-      headers.set('X-AIOS-Interrupt-Reason', (session.mode as { message?: string }).message ?? 'Unknown');
+      headers.set('X-AIOS-Interrupt-Reason', (session.mode as any).message ?? 'Unknown');
     } else if (modeType === 'APP') {
-      headers.set('X-AIOS-App-Id', (session.mode as { appId?: string }).appId ?? '');
+      headers.set('X-AIOS-App-Id', (session.mode as any).appId ?? '');
     } else if (modeType === 'ROOT') {
-      headers.set('X-AIOS-Root-View', (session.mode as { view?: string }).view ?? '');
+      headers.set('X-AIOS-Root-View', (session.mode as any).view ?? '');
     }
 
     return new Response(response.body, {

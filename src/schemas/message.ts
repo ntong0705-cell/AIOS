@@ -17,7 +17,7 @@ import type { TMLMessage } from './tml';
  */
 export interface BaseMessage {
   /** Message role */
-  role: 'system' | 'user' | 'assistant' | 'tool';
+  role: 'system' | 'user' | 'assistant' | 'tool' | 'developer';
   /** Timestamp */
   timestamp: number;
 }
@@ -27,7 +27,7 @@ export interface BaseMessage {
  */
 export interface UserMessage extends BaseMessage {
   role: 'user';
-  content: string;
+  content: string | Array<{ type: string; [key: string]: unknown }>;
 }
 
 /**
@@ -35,7 +35,7 @@ export interface UserMessage extends BaseMessage {
  */
 export interface AssistantMessage extends BaseMessage {
   role: 'assistant';
-  content: string;
+  content: string | Array<{ type: string; [key: string]: unknown }>;
   /** Tool calls made by the assistant */
   toolCalls?: ToolCall[];
 }
@@ -47,6 +47,8 @@ export interface ToolMessage extends BaseMessage {
   role: 'tool';
   /** Name of the tool that was called */
   toolName: string;
+  /** Tool call ID for OpenAI-compatible tool messages */
+  toolCallId?: string;
   /** Result of the tool execution */
   result: ToolResult;
 }
@@ -56,14 +58,20 @@ export interface ToolMessage extends BaseMessage {
  */
 export interface SystemMessage extends BaseMessage {
   role: 'system';
-  content: string;
+  content: string | Array<{ type: string; [key: string]: unknown }>;
 }
 
 /** Union type for all message types */
-export type Message = UserMessage | AssistantMessage | ToolMessage | SystemMessage;
+export interface DeveloperMessage extends BaseMessage {
+  role: 'developer';
+  content: string | Array<{ type: string; [key: string]: unknown }>;
+}
+
+/** Union type for all message types */
+export type Message = UserMessage | AssistantMessage | ToolMessage | SystemMessage | DeveloperMessage;
 
 /** Re-export TMLMessage for convenience */
 export type { TMLMessage };
 
 /** LLM-compatible message format (minimal subset) */
-export type LLMMessage = Pick<BaseMessage, 'role'> & { content: string };
+export type LLMMessage = Pick<BaseMessage, 'role'> & { content: string | Array<{ type: string; [key: string]: unknown }> };

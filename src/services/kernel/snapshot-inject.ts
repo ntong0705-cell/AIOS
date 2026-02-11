@@ -18,9 +18,17 @@ import { getContextScanner } from './context-audit';
 /**
  * LLM Message format for OpenAI/compatible APIs
  */
+export type LLMContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } }
+  | { type: 'input_audio'; input_audio: { data: string; format: 'wav' | 'mp3' } }
+  | { type: 'file'; file: { file_id?: string; filename?: string; data?: string } }
+  | { type: string; [key: string]: unknown };
+
 export interface LLMMessage {
-  role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string;
+  role: 'developer' | 'system' | 'user' | 'assistant' | 'tool';
+  content: string | LLMContentPart[];
+  tool_call_id?: string;
 }
 
 // ==========================================

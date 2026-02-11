@@ -85,10 +85,15 @@ export class TMLBridgeImpl implements TMLBridge {
     // 3. Use TMLAgent stream processing
     const stream = this.agent.processStream({ message, session });
     let finalSession: ISession | undefined;
+    let finalUsage: any = undefined;
+    let accumulatedReasoning = '';
 
     for await (const event of stream) {
       switch (event.type) {
         case 'llm_token':
+          if (event.isThought) {
+            accumulatedReasoning += event.token;
+          }
           // Just forward the raw token (which is a fragment of the JSON response)
           yield {
             type: 'tml_partial',
@@ -129,7 +134,7 @@ export class TMLBridgeImpl implements TMLBridge {
           pixelDensity: tmlState.metadata.pixelDensity,
           visualHeat: tmlState.metadata.visualHeat,
           activeRefs,           // NEW: Include active refs
-          styleHeat: calculateStyleHeat(styleUsage),  // NEW: Include style heat
+          styleHeat: this.calculateStyleHeat(styleUsage),
           usage: finalUsage,
           reasoning: accumulatedReasoning || undefined,
         },
@@ -137,9 +142,28 @@ export class TMLBridgeImpl implements TMLBridge {
     }
   }
 
+  /**
+   * Calculate style heat penalty based on style usage.
+   * Bright colors and animated effects add to the visual heat.
+   */
+  private calculateStyleHeat(usage: StyleUsage): number {
+    if (usage.totalCells === 0) return 0;
+
+    // Bright colors contribute 50% more heat
+    const brightPenalty = (usage.brightColors / usage.totalCells) * 50;
+
+    // Animated effects (blink) contribute 100% more heat
+    const effectPenalty = (usage.effects / usage.totalCells) * 100;
+
+    // Base heat from total cells used
+    const baseHeat = (usage.totalCells / 600) * 100; // 600 = 30x20 cells
+
+    return Math.min(100, Math.round(baseHeat + brightPenalty + effectPenalty));
+  }
+
   private generateThinkingFrame(): ANSIFrame {
     const buffer = new AnsiBuffer();
-    buffer.writeLine(9, '    Thinking...    ', 8);
+    buffer.writeLine(0, 'Thinking...', 0, { color: 'yellow', bold: true });
     return {
       type: 'thinking',
       ansi: buffer.render(),
@@ -147,38 +171,15 @@ export class TMLBridgeImpl implements TMLBridge {
     };
   }
 
-  private generateErrorFrame(error: string): string {
-    const lines = [
-      '┌─ Error ────────────────────┐',
-      `│ ${error.slice(0, 26).padEnd(26)} │`,
-      '│                            │',
-      '└────────────────────────────┘',
-    ];
-    return lines.join('\n');
+  private generateErrorFrame(errorMessage: string): string {
+    const buffer = new AnsiBuffer();
+    buffer.writeLine(0, 'Error', 0, { color: 'red', bold: true });
+    buffer.writeWrapped(0, 1, buffer.width, errorMessage, { color: 'red' });
+    return buffer.render();
   }
 }
 
 // Factory function
 export function createTMLBridge(): TMLBridge {
   return new TMLBridgeImpl();
-}
-
-/**
- * Calculate style heat penalty based on style usage.
- * Bright colors and animated effects add to the visual heat.
- * NEW: Helper function for heat calculation
- */
-function calculateStyleHeat(usage: StyleUsage): number {
-  if (usage.totalCells === 0) return 0;
-
-  // Bright colors contribute 50% more heat
-  const brightPenalty = (usage.brightColors / usage.totalCells) * 50;
-
-  // Animated effects (blink) contribute 100% more heat
-  const effectPenalty = (usage.effects / usage.totalCells) * 100;
-
-  // Base heat from total cells used
-  const baseHeat = (usage.totalCells / 600) * 100; // 600 = 30x20 cells
-
-  return Math.min(100, Math.round(baseHeat + brightPenalty + effectPenalty));
 }

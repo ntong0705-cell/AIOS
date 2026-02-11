@@ -159,14 +159,14 @@ export function applyUIUpdates(
 
 export function addToolResultsToHistory(
   session: ISession,
-  toolResults: Array<{ toolName: string; result: unknown }>
+  toolResults: Array<{ toolName: string; result: unknown; toolCallId?: string }>
 ): ISession {
   let updatedSession = session;
 
-  for (const { toolName, result } of toolResults) {
+  for (const { toolName, result, toolCallId } of toolResults) {
     updatedSession = addMessageToHistory(
       updatedSession,
-      createToolMessage(toolName, result)
+      createToolMessage(toolName, result, toolCallId)
     );
   }
 

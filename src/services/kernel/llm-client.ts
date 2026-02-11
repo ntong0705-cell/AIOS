@@ -16,6 +16,9 @@ export const DEFAULT_CONFIG: AgentConfig = {
   model: process.env.SILICONFLOW_MODEL || 'Pro/MiniMaxAI/MiniMax-M2.1',
   temperature: 0.7,
   maxTokens: 4096,
+  structuredOutputs: 'auto',
+  jsonModeFallback: true,
+  instructionRole: 'system',
   verbose: false,
   maxHistoryMessages: 10,
   maxReActSteps: 5,
@@ -61,6 +64,20 @@ export class LLMClient {
     private config: AgentConfig
   ) {}
 
+  private buildMaxTokenParams(maxTokensOverride?: number): { max_tokens?: number; max_completion_tokens?: number } {
+    const maxCompletionTokens = this.config.maxCompletionTokens;
+    if (typeof maxCompletionTokens === 'number') {
+      return { max_completion_tokens: maxCompletionTokens };
+    }
+
+    const maxTokens = maxTokensOverride ?? this.config.maxTokens;
+    if (typeof maxTokens === 'number') {
+      return { max_tokens: maxTokens };
+    }
+
+    return {};
+  }
+
   async call(messages: OpenAIMessage[]): Promise<OpenAI.Chat.ChatCompletionMessage> {
     const response = await this.client.chat.completions.create({
       model: this.config.model,
@@ -68,7 +85,7 @@ export class LLMClient {
       tools: TOOLS,
       tool_choice: 'auto',
       temperature: this.config.temperature,
-      max_tokens: this.config.maxTokens,
+      ...this.buildMaxTokenParams(),
     });
 
     const message = response.choices[0]?.message;
@@ -89,7 +106,7 @@ export class LLMClient {
       tools: TOOLS,
       tool_choice: 'auto',
       temperature: this.config.temperature,
-      max_tokens: maxTokens ?? this.config.maxTokens,
+      ...this.buildMaxTokenParams(maxTokens),
       stream: true,
     });
 
@@ -103,8 +120,4 @@ export class LLMClient {
 // Message Types for OpenAI
 // ==========================================
 
-export type OpenAIMessage =
-  | { role: 'system'; content: string }
-  | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string; tool_calls?: OpenAI.Chat.ChatCompletionMessageToolCall[] }
-  | { role: 'tool'; content: string; tool_call_id: string };
+export type OpenAIMessage = OpenAI.Chat.ChatCompletionMessageParam;

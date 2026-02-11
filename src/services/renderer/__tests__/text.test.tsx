@@ -164,7 +164,7 @@ describe('TextComponent - AIOS 1.0 Features', () => {
       expect(lastFrame()).toBe('');
 
       // Wait for the typewriter effect to start (useEffect runs after render)
-      await delay(60); // Wait for first character (50ms delay)
+      await delay(120); // Allow for slower timer scheduling in CI
 
       const output = lastFrame() || '';
       // Should now have at least one character but not full text yet

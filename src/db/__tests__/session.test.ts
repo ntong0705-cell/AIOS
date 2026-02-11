@@ -5,7 +5,7 @@
 
 import { DrizzleSessionStore } from '@/services/stores/drizzle';
 import { createSession } from '@/services/session/factory';
-import { createUserMessage, createAssistantMessage } from '@/services/session/mutations';
+import { createUserMessage, createAssistantMessage, createToolMessage } from '@/services/session/mutations';
 import { initializeDatabase, closeDatabase, runMigrations } from '../index';
 import type { ISession, SystemMode } from '@/schemas/core';
 
@@ -295,6 +295,50 @@ describe('DrizzleSessionStore', () => {
       expect(assistantMsg.toolCalls).toBeDefined();
       expect(assistantMsg.toolCalls).toHaveLength(1);
       expect(assistantMsg.toolCalls[0].name).toBe('UPDATE_UI');
+    });
+
+    it('should persist content parts in user messages', async () => {
+      const session = createSession();
+      session.history.push(
+        createUserMessage([
+          { type: 'text', text: 'Hello' },
+          { type: 'image_url', image_url: { url: 'https://example.com/a.png' } },
+        ])
+      );
+      await store.save(session);
+
+      const retrieved = await store.get(session.id);
+      const userMsg = retrieved!.history[0] as any;
+      expect(userMsg.role).toBe('user');
+      expect(Array.isArray(userMsg.content)).toBe(true);
+      expect(userMsg.content[0].type).toBe('text');
+      expect(userMsg.content[0].text).toBe('Hello');
+    });
+
+    it('should persist tool call ids for tool messages', async () => {
+      const session = createSession();
+      session.history.push(createToolMessage('UPDATE_UI', { success: true }, 'call_abc123'));
+      await store.save(session);
+
+      const retrieved = await store.get(session.id);
+      const toolMsg = retrieved!.history[0] as any;
+      expect(toolMsg.role).toBe('tool');
+      expect(toolMsg.toolCallId).toBe('call_abc123');
+    });
+
+    it('should persist developer messages', async () => {
+      const session = createSession();
+      session.history.push({
+        role: 'developer',
+        content: 'Use concise output.',
+        timestamp: Date.now(),
+      } as any);
+      await store.save(session);
+
+      const retrieved = await store.get(session.id);
+      const devMsg = retrieved!.history[0] as any;
+      expect(devMsg.role).toBe('developer');
+      expect(devMsg.content).toBe('Use concise output.');
     });
   });
 

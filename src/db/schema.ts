@@ -70,7 +70,7 @@ export const messages = sqliteTable(
       .notNull()
       .references(() => sessions.id, { onDelete: 'cascade' }),
 
-    // Message role: 'user' | 'assistant' | 'tool' | 'system'
+    // Message role: 'user' | 'assistant' | 'tool' | 'system' | 'developer'
     role: text('role').notNull(),
 
     // Message content

@@ -11,18 +11,18 @@
 
 /**
  * Terminal dimensions - these are HARD CONSTRAINTS that cannot be violated.
- * The system operates within a 80x40 character grid (3200 cells total).
+ * The system operates within a 30x20 character grid (600 cells total).
  *
  * Design Principle: "Physicalism" - the terminal is a physical device with
  * immutable boundaries. Content exceeding these bounds is HARD-CLIPPED.
  */
 export const TERMINAL = {
-  /** Width in characters (columns) - 80 chars */
-  WIDTH: 80,
-  /** Height in characters (rows) - 40 rows */
-  HEIGHT: 40,
+  /** Width in characters (columns) - 30 chars */
+  WIDTH: 30,
+  /** Height in characters (rows) - 20 rows */
+  HEIGHT: 20,
   /** Total cell count (WIDTH × HEIGHT) */
-  CELLS: 3200,
+  CELLS: 600,
 } as const;
 
 /** Terminal dimension type derived from constants */

@@ -77,7 +77,7 @@ export function increaseHeat(session: ISession, amount: number = 5): ISession {
  */
 export function isIdleState(session: ISession): boolean {
   const lastActivity = session.context?.lastActivity;
-  if (!lastActivity) return true;
+  if (!lastActivity) return false;
 
   // Consider idle if no activity in the last 30 seconds
   const IDLE_THRESHOLD_MS = 30000;
