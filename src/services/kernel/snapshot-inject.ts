@@ -10,7 +10,7 @@ import type { TMLMessage, IMetabolicImpact } from '@/schemas/tml';
 import type { ISession } from '@/schemas/core';
 import { getDiagnostics } from './diagnostics';
 import { getContextScanner } from './context-audit';
-import { formatSnapshot, dehydrateAssistantContent } from '@/lib/context-utils';
+import { createPerceptionBlock, formatSnapshot, dehydrateAssistantContent } from '@/lib/context-utils';
 import type { RefRegistry } from '@/services/tml/ref-registry';
 
 // ==========================================
@@ -63,19 +63,18 @@ export function injectSnapshot(
 ): LLMMessage[] {
   if (!snapshot) return messages;
 
-  // Build snapshot content
-  let snapshotContent = `\n\n[PERCEPTION_LOOP_CONTEXT]\n`;
-  snapshotContent += `[SNAPSHOT]\n${formatSnapshot(snapshot)}\n[/SNAPSHOT]`;
+  const extraBlocks: string[] = [];
 
   // Add ACTIVE_REFS block if registry provided
   if (registry) {
     const refs = registry.getAll();
     if (refs.length > 0) {
-      snapshotContent += '\n[ACTIVE_REFS]\n';
+      let block = '[ACTIVE_REFS]\n';
       for (const ref of refs) {
-        snapshotContent += `${ref.id}: (${ref.x},${ref.y},${ref.width},${ref.height})\n`;
+        block += `${ref.id}: (${ref.x},${ref.y},${ref.width},${ref.height})\n`;
       }
-      snapshotContent += '[/ACTIVE_REFS]\n';
+      block += '[/ACTIVE_REFS]';
+      extraBlocks.push(block);
     }
   }
 
@@ -83,44 +82,49 @@ export function injectSnapshot(
   const logSnapshot = getDiagnostics().getLogSnapshot(5);
   const clipEvents = logSnapshot.events.filter(e => e.type === 'TML_CLIP');
   if (clipEvents.length > 0) {
-    snapshotContent += '\n[SYSTEM_CONSOLE]\n';
+    let block = '[SYSTEM_CONSOLE]\n';
     for (const event of clipEvents) {
       const meta = event.metadata;
       if (meta && meta.component && meta.dimension) {
-        snapshotContent += `CLIP: ${meta.component} ${meta.dimension} ${meta.requested}/${meta.available} at (${meta.x ?? 0},${meta.y ?? 0})\n`;
+        block += `CLIP: ${meta.component} ${meta.dimension} ${meta.requested}/${meta.available} at (${meta.x ?? 0},${meta.y ?? 0})\n`;
       } else {
         const pos = event.metadata ? ` at (${event.metadata.x ?? 0},${event.metadata.y ?? 0})` : '';
-        snapshotContent += `CLIP: ${event.message}${pos}\n`;
+        block += `CLIP: ${event.message}${pos}\n`;
       }
     }
-    snapshotContent += '[/SYSTEM_CONSOLE]';
+    block += '[/SYSTEM_CONSOLE]';
+    extraBlocks.push(block);
   }
 
   // Add debug blocks if debug mode is enabled
   if (session?.mode && typeof session.mode === 'object' && 'debug' in session.mode && session.mode.debug === true) {
     const nonClipEvents = logSnapshot.events.filter(e => e.type !== 'TML_CLIP');
     if (nonClipEvents.length > 0) {
-      snapshotContent += '\n[DEBUG_CONSOLE]\n';
+      let block = '[DEBUG_CONSOLE]\n';
       for (const event of nonClipEvents) {
-        snapshotContent += `${event.severity}: ${event.message}\n`;
+        block += `${event.severity}: ${event.message}\n`;
       }
-      snapshotContent += '[/DEBUG_CONSOLE]';
+      block += '[/DEBUG_CONSOLE]';
+      extraBlocks.push(block);
     }
 
     const scanner = getContextScanner();
     const metrics = scanner.getCurrentMetrics();
     if (metrics) {
-      snapshotContent += `\n[CONTEXT_AUDIT] Pressure: ${(metrics.windowPressure * 100).toFixed(0)}% | Density: ${metrics.reasoningDensity.toFixed(1)}\n`;
+      extraBlocks.push(`[CONTEXT_AUDIT] Pressure: ${(metrics.windowPressure * 100).toFixed(0)}% | Density: ${metrics.reasoningDensity.toFixed(1)}\n[/CONTEXT_AUDIT]`);
     }
 
     if (metabolicImpact) {
-      snapshotContent += '\n[METABOLISM]\n';
-      snapshotContent += `visualHeat: ${metabolicImpact.visualHeat.toFixed(2)} | energyCost: ${metabolicImpact.energyCost.toFixed(2)}\n`;
-      snapshotContent += '[/METABOLISM]';
+      let block = '[METABOLISM]\n';
+      block += `visualHeat: ${metabolicImpact.visualHeat.toFixed(2)} | energyCost: ${metabolicImpact.energyCost.toFixed(2)}\n`;
+      block += '[/METABOLISM]';
+      extraBlocks.push(block);
     }
   }
 
-  snapshotContent += `\n[/PERCEPTION_LOOP_CONTEXT]`;
+  const snapshotContent = createPerceptionBlock(snapshot, {
+    extraBlocks,
+  });
 
   const snapshotMessage: LLMMessage = {
     role: 'system',
@@ -166,6 +170,9 @@ export function dehydrateMessages(messages: LLMMessage[]): LLMMessage[] {
   const optimized: LLMMessage[] = [];
 
   for (const msg of messages) {
+    if (isPerceptionMessage(msg)) {
+      continue;
+    }
     if (msg.role === 'assistant') {
       try {
         const contentStr = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
@@ -189,6 +196,20 @@ export function dehydrateMessages(messages: LLMMessage[]): LLMMessage[] {
   }
 
   return optimized;
+}
+
+function isPerceptionMessage(msg: LLMMessage): boolean {
+  if (msg.role !== 'system') return false;
+  if (typeof msg.content === 'string') {
+    return msg.content.includes('[PERCEPTION_LOOP_CONTEXT]');
+  }
+  if (Array.isArray(msg.content)) {
+    const text = msg.content
+      .map((part) => ('text' in part && typeof part.text === 'string' ? part.text : ''))
+      .join('');
+    return text.includes('[PERCEPTION_LOOP_CONTEXT]');
+  }
+  return false;
 }
 
 // ==========================================

@@ -30,11 +30,30 @@ export function formatSnapshot(snapshot: string): string {
  * Creates the standard perception block format.
  * Used by both backend injection and frontend preview.
  */
-export function createPerceptionBlock(snapshot: string, turn?: number): string {
+type PerceptionBlockOptions = {
+  turn?: number;
+  includeTimestamp?: boolean;
+  extraBlocks?: string[];
+};
+
+export function createPerceptionBlock(
+  snapshot: string,
+  options: PerceptionBlockOptions = {}
+): string {
   const formatted = formatSnapshot(snapshot);
-  const header = turn ? `[SNAPSHOT] turn=${turn} ts=${Date.now()}` : `[SNAPSHOT]`;
-  
-  return `\n\n[PERCEPTION_LOOP_CONTEXT]\n${header}\n${formatted}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`;
+  const headerParts: string[] = ['[SNAPSHOT]'];
+  if (typeof options.turn === 'number') {
+    headerParts.push(`turn=${options.turn}`);
+  }
+  if (options.includeTimestamp) {
+    headerParts.push(`ts=${Date.now()}`);
+  }
+  const header = headerParts.join(' ');
+
+  const extras = options.extraBlocks?.filter(Boolean) ?? [];
+  const extraSection = extras.length > 0 ? `\n${extras.join('\n')}` : '';
+
+  return `\n\n[PERCEPTION_LOOP_CONTEXT]\n${header}\n${formatted}\n[/SNAPSHOT]${extraSection}\n[/PERCEPTION_LOOP_CONTEXT]`;
 }
 
 /**

@@ -4,6 +4,7 @@
  */
 
 import { StreamingTMLParser, parseTML } from '@/services/tml/parser';
+import { TERMINAL } from '@/schemas/constants';
 
 describe('StreamingTMLParser', () => {
   let parser: StreamingTMLParser;
@@ -168,56 +169,56 @@ describe('StreamingTMLParser', () => {
     });
   });
 
-  describe('30x20 hard clipping', () => {
-    it('should clip content exceeding 30 columns', () => {
-      const longText = 'A'.repeat(50);
+  describe('hard clipping', () => {
+    it('should clip content exceeding terminal width', () => {
+      const longText = 'A'.repeat(120);
       parser.feed(longText);
       parser.flush();
 
       const snapshot = parser.getSnapshot();
       const lines = snapshot.split('\n');
 
-      // First line should be exactly 30 chars
-      expect(lines[0].length).toBeLessThanOrEqual(30);
+      // First line should be at most TERMINAL.WIDTH chars
+      expect(lines[0].length).toBeLessThanOrEqual(TERMINAL.WIDTH);
     });
 
-    it('should clip content exceeding 20 rows', () => {
-      const manyLines = Array(30).fill('Line').join('\n');
+    it('should clip content exceeding terminal height', () => {
+      const manyLines = Array(60).fill('Line').join('\n');
       parser.feed(manyLines);
       parser.flush();
 
       const snapshot = parser.getSnapshot();
       const lines = snapshot.split('\n');
 
-      // Should have exactly 20 lines
-      expect(lines.length).toBe(20);
+      // Should have exactly TERMINAL.HEIGHT lines
+      expect(lines.length).toBe(TERMINAL.HEIGHT);
     });
 
     it('should clip Box content that exceeds bounds', () => {
-      parser.feed('<Box width="40" height="25">Content</Box>');
+      parser.feed('<Box width="100" height="50">Content</Box>');
       parser.flush();
 
       const snapshot = parser.getSnapshot();
       const lines = snapshot.split('\n');
 
-      // Should not exceed 20 rows
-      expect(lines.length).toBe(20);
+      // Should not exceed TERMINAL.HEIGHT rows
+      expect(lines.length).toBe(TERMINAL.HEIGHT);
 
-      // No line should exceed 30 columns
+      // No line should exceed TERMINAL.WIDTH columns
       for (const line of lines) {
-        expect(line.length).toBeLessThanOrEqual(30);
+        expect(line.length).toBeLessThanOrEqual(TERMINAL.WIDTH);
       }
     });
 
     it('should handle Box at edge of buffer', () => {
-      parser.feed('<Box width="30" height="20">Full</Box>');
+      parser.feed(`<Box width="${TERMINAL.WIDTH}" height="${TERMINAL.HEIGHT}">Full</Box>`);
       parser.flush();
 
       const snapshot = parser.getSnapshot();
       const lines = snapshot.split('\n');
 
-      expect(lines.length).toBe(20);
-      expect(lines[0].length).toBeLessThanOrEqual(30);
+      expect(lines.length).toBe(TERMINAL.HEIGHT);
+      expect(lines[0].length).toBeLessThanOrEqual(TERMINAL.WIDTH);
     });
   });
 

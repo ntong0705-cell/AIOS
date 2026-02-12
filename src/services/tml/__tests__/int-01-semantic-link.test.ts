@@ -106,7 +106,7 @@ describe('INT-01: Semantic Link Verification', () => {
 
     // Create TML with overflow to generate TML_CLIP events with spatial metadata
     const tml = `
-      <Box border="single" width="50" height="25">
+      <Box border="single" width="100" height="50">
         <Ref id="trace-test-1">Content A</Ref>
         <Ref id="trace-test-2">Content B</Ref>
       </Box>

@@ -143,7 +143,7 @@ describe('API Integration Test Suite', () => {
     it('should create perception block with turn metadata', () => {
       const snapshot = 'Line 1\nLine 2';
       const turn = 3;
-      const block = createPerceptionBlock(snapshot, turn);
+      const block = createPerceptionBlock(snapshot, { turn: turn, includeTimestamp: true });
 
       expect(block).toContain('[SNAPSHOT]');
       expect(block).toContain('[/SNAPSHOT]');

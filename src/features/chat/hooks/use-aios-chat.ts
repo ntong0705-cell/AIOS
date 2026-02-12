@@ -4,9 +4,8 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import useSWR from 'swr';
 import { storage } from '@/lib/storage';
 import { parse } from 'partial-json-parser';
-import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
-import { TERMINAL } from '@/schemas/constants';
-import { formatSnapshot, dehydrateAssistantContent } from '@/lib/context-utils';
+import { createPerceptionBlock, dehydrateAssistantContent } from '@/lib/context-utils';
+import { buildSystemPrompt } from '@/services/kernel/system-prompt';
 
 // ==========================================
 // Types
@@ -76,6 +75,12 @@ type ParsedFrame = {
   ui?: string;
   action?: Record<string, unknown>;
 };
+
+const STORAGE_KEYS = {
+  systemContext: 'aios_system_context',
+  extraInstruction: 'aios_extra_instruction',
+  sessionId: 'aios_session_id',
+} as const;
 
 const normalizeSessionId = (value: string | null): string | null => {
   if (!value) return null;
@@ -161,13 +166,8 @@ const toChatMessages = (
     }));
 };
 
-const createInitialContextPool = (): ContextPoolData => ({
-  requestMessages: [
-    {
-      role: 'system',
-      content: TML_SYSTEM_PROMPT,
-    },
-  ],
+const buildContextPool = (requestMessages: Array<{ role: string; content: unknown }>): ContextPoolData => ({
+  requestMessages,
   responseRaw: '',
   responseFrame: {
     thought: '',
@@ -176,18 +176,21 @@ const createInitialContextPool = (): ContextPoolData => ({
   },
 });
 
-const formatSnapshotPreview = (snapshot: string): string => {
-  const normalized = formatSnapshot(snapshot);
-  return `\n\n[PERCEPTION_LOOP_CONTEXT]\n[SNAPSHOT]\n${normalized}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`;
+const createInitialContextPool = (systemPrompt?: string): ContextPoolData => {
+  const prompt = systemPrompt || buildSystemPrompt();
+  return buildContextPool(createRequestMessagesFromChat([], undefined, undefined, prompt));
 };
 
+// Preview-only: mirrors server rules without invoking server-only message builder.
 const createRequestMessagesFromChat = (
   history: ChatMessage[],
   currentUserInput?: string,
-  currentSnapshot?: string
+  currentSnapshot?: string,
+  systemPrompt?: string
 ): Array<{ role: string; content: unknown }> => {
+  const prompt = systemPrompt || buildSystemPrompt();
   const requestMessages: Array<{ role: string; content: unknown }> = [
-    { role: 'system', content: TML_SYSTEM_PROMPT },
+    { role: 'system', content: prompt },
   ];
 
   for (const msg of history) {
@@ -221,7 +224,7 @@ const createRequestMessagesFromChat = (
   if (hasAssistantHistory && hasCurrentUserInput && currentSnapshot && currentSnapshot.trim().length > 0) {
     requestMessages.push({
       role: 'system',
-      content: formatSnapshotPreview(currentSnapshot),
+      content: createPerceptionBlock(currentSnapshot),
     });
   }
 
@@ -322,7 +325,7 @@ export function useAIOSChat() {
       const sessions = data.sessions || [];
       setAvailableSessions(sessions);
 
-      const idToLoad = targetId || (messages.length === 0 ? (storage.get('aios_session_id') || data.lastActiveSessionId) : null);
+      const idToLoad = targetId || (messages.length === 0 ? (storage.get(STORAGE_KEYS.sessionId) || data.lastActiveSessionId) : null);
       if (idToLoad && (idToLoad !== session?.id || messages.length === 0)) {
         setHistorySessionId(idToLoad);
       }
@@ -330,7 +333,7 @@ export function useAIOSChat() {
   }, [messages.length, session?.id, mutateSessions]);
 
   const handleNewSession = useCallback(() => {
-    storage.remove('aios_session_id');
+    storage.remove(STORAGE_KEYS.sessionId);
     setSession(null);
     setMessages([]);
     setLoadedSessionId(null);
@@ -354,23 +357,33 @@ export function useAIOSChat() {
       timestamp: Date.now(),
     };
     
+    const rawContext = storage.get(STORAGE_KEYS.systemContext);
+    let systemContext: Record<string, unknown> | undefined;
+    if (rawContext) {
+      try {
+        const parsed = JSON.parse(rawContext);
+        if (parsed && typeof parsed === 'object') {
+          systemContext = parsed as Record<string, unknown>;
+        }
+      } catch {}
+    }
+    const extraInstruction = (storage.get(STORAGE_KEYS.extraInstruction) || '').trim() || undefined;
+    const systemPrompt = buildSystemPrompt(systemContext, extraInstruction);
+
     // Construct initial context pool for immediate feedback in JSON/AGENT modes
-    const initialRequestMessages = createRequestMessagesFromChat(messages, message, currentTerminalOutput);
+    const initialRequestMessages = createRequestMessagesFromChat(
+      messages,
+      message,
+      currentTerminalOutput,
+      systemPrompt
+    );
     
     setMessages((prev) => [...prev, userMessage]);
     setInputValue('');
     setIsLoading(true);
     setRawStream('');
     setJsonFrame(null);
-    setContextPool({
-      requestMessages: initialRequestMessages,
-      responseRaw: '',
-      responseFrame: {
-        thought: '',
-        chat: '',
-        ui: '',
-      },
-    });
+    setContextPool(buildContextPool(initialRequestMessages));
 
     try {
       if (abortControllerRef.current) {
@@ -384,6 +397,8 @@ export function useAIOSChat() {
         body: JSON.stringify({
           sessionId: session?.id,
           message,
+          context: systemContext,
+          extraInstruction,
         }),
         signal: abortControllerRef.current.signal,
       });
@@ -401,7 +416,7 @@ export function useAIOSChat() {
         if (!session || session.id !== newSessionId) {
           setSession({ id: newSessionId, created: !session });
           setLoadedSessionId(newSessionId);
-          storage.set('aios_session_id', newSessionId);
+          storage.set(STORAGE_KEYS.sessionId, newSessionId);
         }
       }
 
@@ -518,7 +533,7 @@ export function useAIOSChat() {
               if (!session || session.id !== startedId) {
                 setSession({ id: startedId, created: !session });
                 setLoadedSessionId(startedId);
-                storage.set('aios_session_id', startedId);
+                storage.set(STORAGE_KEYS.sessionId, startedId);
               }
             }
           }
@@ -713,7 +728,7 @@ export function useAIOSChat() {
       setContextPool(restoredContextPool);
       setSession({ id: historySessionId, created: false });
       setLoadedSessionId(historySessionId);
-      storage.set('aios_session_id', historySessionId);
+        storage.set(STORAGE_KEYS.sessionId, historySessionId);
 
       if (historyData.lastSnapshot) {
         setCurrentTerminalOutput(historyData.lastSnapshot);
@@ -752,7 +767,7 @@ export function useAIOSChat() {
     if (historyError) {
       if (historyError.message.includes('404')) {
         console.warn('Session expired or not found, resetting...');
-        storage.remove('aios_session_id');
+        storage.remove(STORAGE_KEYS.sessionId);
         setSession(null);
         setHistorySessionId(null);
         setLoadedSessionId(null);

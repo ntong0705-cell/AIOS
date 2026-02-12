@@ -638,6 +638,12 @@ export function renderNodeTree(
           height: tagHeight,
         });
         currentY += tagHeight;
+      } else {
+        // Unknown tag: render children as transparent container
+        renderNodeTree(buffer, node.tag.children, {
+          ...fullContext,
+          y: currentY,
+        });
       }
     }
   }

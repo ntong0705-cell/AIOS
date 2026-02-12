@@ -115,7 +115,7 @@ describe('Snapshot Injection', () => {
       const snapshot = 'Test snapshot content';
       const turn = 5;
 
-      const block = createPerceptionBlock(snapshot, turn);
+      const block = createPerceptionBlock(snapshot, { turn: turn, includeTimestamp: true });
 
       expect(block).toContain('[SNAPSHOT]');
       expect(block).toContain('turn=5');
@@ -126,7 +126,7 @@ describe('Snapshot Injection', () => {
 
     it('should include timestamp', () => {
       const before = Date.now();
-      const block = createPerceptionBlock('test', 1);
+      const block = createPerceptionBlock('test', { turn: 1, includeTimestamp: true });
       const after = Date.now();
 
       const tsMatch = block.match(/ts=(\d+)/);

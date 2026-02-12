@@ -177,7 +177,7 @@ describe('TML-02: Perception Loop (ASCII Cat)', () => {
 
     // Use createPerceptionBlock to generate [SNAPSHOT] block
     const turn = 1;
-    const perceptionBlock = createPerceptionBlock(snapshot, turn);
+    const perceptionBlock = createPerceptionBlock(snapshot, { turn: turn, includeTimestamp: true });
 
     console.log('Generated Perception Block:');
     console.log(perceptionBlock);
@@ -205,7 +205,7 @@ describe('TML-02: Perception Loop (ASCII Cat)', () => {
     });
 
     const snapshot = buffer.snapshot();
-    const perceptionBlock = createPerceptionBlock(snapshot, 1);
+    const perceptionBlock = createPerceptionBlock(snapshot, { turn: 1 });
 
     // Test extractSnapshotFromBlock can reconstruct the visual state
     const extractedSnapshot = extractSnapshotFromBlock(perceptionBlock);
@@ -238,12 +238,12 @@ describe('TML-02: Perception Loop (ASCII Cat)', () => {
     });
 
     const snapshot1 = buffer.snapshot();
-    const block1 = createPerceptionBlock(snapshot1, 1);
+    const block1 = createPerceptionBlock(snapshot1, { turn: 1 });
 
     // Turn 2: Add '!' to the right of the cat
     buffer.write(catX + 14, catY + 2, '!');
     const snapshot2 = buffer.snapshot();
-    const block2 = createPerceptionBlock(snapshot2, 2);
+    const block2 = createPerceptionBlock(snapshot2, { turn: 2 });
 
     console.log('Turn 2 Snapshot:');
     console.log(snapshot2);

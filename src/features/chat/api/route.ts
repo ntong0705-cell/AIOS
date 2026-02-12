@@ -8,9 +8,9 @@
  */
 
 import { createOpenAI } from '@ai-sdk/openai';
-import { streamText, convertToModelMessages } from 'ai';
+import { streamText } from 'ai';
 import { cache } from 'react';
-import type { ISession, SystemMode } from '@/schemas/core';
+import type { ISession } from '@/schemas/core';
 import {
   consumeEnergy,
   increaseHeat,
@@ -21,8 +21,7 @@ import { createSession, incrementTurn } from '@/services/session/factory';
 import { InMemorySessionStore } from '@/services/stores/memory';
 import { DrizzleSessionStore } from '@/services/stores/drizzle';
 import { initializeDatabase, isDatabaseInitialized } from '@/db';
-import { dehydrateMessages, injectSnapshot } from '@/services/kernel/snapshot-inject';
-import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
+import { buildLLMMessages } from '@/services/kernel/message-build';
 
 const siliconflow = createOpenAI({
   apiKey: process.env.SILICONFLOW_API_KEY || process.env.OPENAI_API_KEY,
@@ -129,7 +128,7 @@ function updateSessionMetabolism(
  */
 export async function POST(req: Request) {
   try {
-    const { messages, message, sessionId } = await req.json();
+    const { messages, message, sessionId, context, extraInstruction } = await req.json();
 
     // Get or create session
     let session = await getOrCreateSession(sessionId);
@@ -140,38 +139,30 @@ export async function POST(req: Request) {
     // Handle both 'messages' (full history) and 'message' (single prompt)
     const inputMessages = messages || (message ? [{ role: 'user', content: message }] : []);
     
-    // Construct optimized message list for KV Cache
-    // 1. System Prompt
-    const systemMessage = { 
-      role: 'system' as const, 
-      content: TML_SYSTEM_PROMPT 
-    };
+    const currentInput =
+      typeof message === 'string' && message.trim().length > 0
+        ? message
+        : (() => {
+            const lastUser = [...inputMessages].reverse().find((msg) => msg.role === 'user');
+            return typeof lastUser?.content === 'string' ? lastUser.content : '';
+          })();
 
-    // 2. Build history with REAL-TIME OFFLOAD
-    // Use the shared dehydration logic to strip thoughts and ensure clean history
-    const history = inputMessages.slice(0, -1);
-    const dehydratedHistory = dehydrateMessages(history);
-
-    // 3. Current User Message
-    const lastUserMsg = inputMessages[inputMessages.length - 1];
-
-    // 4. Assemble Base Context
-    const baseMessages = [
-      systemMessage,
-      ...dehydratedHistory,
-      lastUserMsg
-    ];
-
-    // 5. Inject Snapshot at Tail (Perception Injection)
-    // This uses the standard injector which adds Clip Events, Debug Info, and Active Refs
-    const optimizedMessages = injectSnapshot(
-      baseMessages,
-      currentSnapshot,
-      undefined, // registry (not available in route context yet)
-      session,
-      undefined, // metabolic (will be tracked in stream)
-      'end'      // Explicitly request tail injection
-    );
+    const { messages: optimizedMessages } = buildLLMMessages({
+      system: {
+        context,
+        extraInstruction,
+      },
+      history: inputMessages.slice(0, -1),
+      current: {
+        input: currentInput,
+      },
+      perception: {
+        snapshot: currentSnapshot,
+        include: session.turnCount > 0,
+        session,
+      },
+      maxHistoryMessages: inputMessages.length,
+    });
 
     // Track token consumption for metabolism
     let totalTokens = 0;

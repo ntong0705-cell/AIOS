@@ -15,7 +15,7 @@ describe('Snapshot Perception Loop', () => {
     it('should create perception block with metadata', () => {
       const snapshot = 'Line 1\nLine 2';
       const turn = 5;
-      const block = createPerceptionBlock(snapshot, turn);
+      const block = createPerceptionBlock(snapshot, { turn: turn, includeTimestamp: true });
 
       expect(block).toContain('[SNAPSHOT]');
       expect(block).toContain('[/SNAPSHOT]');
@@ -26,7 +26,7 @@ describe('Snapshot Perception Loop', () => {
 
     it('should include timestamp in perception block', () => {
       const before = Date.now();
-      const block = createPerceptionBlock('Test', 1);
+      const block = createPerceptionBlock('Test', { turn: 1, includeTimestamp: true });
       const after = Date.now();
 
       // Extract timestamp from block
@@ -40,7 +40,7 @@ describe('Snapshot Perception Loop', () => {
 
     it('should format snapshot to 80x40', () => {
       const longSnapshot = 'A'.repeat(100) + '\n' + 'B'.repeat(100);
-      const block = createPerceptionBlock(longSnapshot, 1);
+      const block = createPerceptionBlock(longSnapshot, { turn: 1 });
 
       // Extract content between tags
       const lines = block.split('\n');
@@ -57,7 +57,7 @@ describe('Snapshot Perception Loop', () => {
 
     it('should pad short lines to 80 characters', () => {
       const shortSnapshot = 'Short';
-      const block = createPerceptionBlock(shortSnapshot, 1);
+      const block = createPerceptionBlock(shortSnapshot, { turn: 1 });
 
       const lines = block.split('\n');
       const contentLine = lines[1]; // First content line after [SNAPSHOT] tag
@@ -283,7 +283,7 @@ Line 2
         snapshots.push(snapshot);
 
         // Create perception block
-        const block = createPerceptionBlock(snapshot, turn);
+        const block = createPerceptionBlock(snapshot, { turn: turn });
 
         // Verify block contains turn number
         expect(block).toContain(`turn=${turn}`);
@@ -304,7 +304,7 @@ Line 2
       const snapshot = buffer.snapshot();
 
       // Create perception block
-      const block = createPerceptionBlock(snapshot, 1);
+      const block = createPerceptionBlock(snapshot, { turn: 1 });
 
       // Extract and verify
       const extracted = extractSnapshotFromBlock(block);
@@ -318,7 +318,7 @@ Line 2
   describe('Snapshot Formatting', () => {
     it('should truncate long lines to 80 chars', () => {
       const longLine = 'A'.repeat(100);
-      const block = createPerceptionBlock(longLine, 1);
+      const block = createPerceptionBlock(longLine, { turn: 1 });
 
       const lines = block.split('\n');
       const contentLine = lines[1];
@@ -329,7 +329,7 @@ Line 2
 
     it('should truncate more than 40 lines', () => {
       const manyLines = Array(50).fill('Line').join('\n');
-      const block = createPerceptionBlock(manyLines, 1);
+      const block = createPerceptionBlock(manyLines, { turn: 1 });
 
       const lines = block.split('\n');
       // [SNAPSHOT] tag, 40 lines, [/SNAPSHOT] tag
@@ -343,7 +343,7 @@ Line 2
 ${'Medium length line'}
 ${'A'.repeat(100)}`;
 
-      const block = createPerceptionBlock(mixedSnapshot, 1);
+      const block = createPerceptionBlock(mixedSnapshot, { turn: 1 });
       const lines = block.split('\n');
       const contentLines = lines.slice(1, -1);
 

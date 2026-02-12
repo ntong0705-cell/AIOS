@@ -28,7 +28,6 @@ const SystemFrameSchema = z.object({
 
 import { isTMLState } from '@/schemas/tml';
 import { StreamingTMLParser } from '@/services/tml/parser';
-import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
 import type { ISession, IVirtualNode } from '@/schemas/core';
 import type { AgentConfig, AgentInput } from '@/schemas/agent';
 import type {
@@ -47,7 +46,7 @@ import {
   addToolResultsToHistory,
 } from './tool-processor';
 import type { LLMContentPart, LLMMessage } from './snapshot-inject';
-import { injectSnapshot } from './snapshot-inject';
+import { buildLLMMessages } from '@/services/kernel/message-build';
 import {
   extractTMLFromResponse,
   extractExecSysFromResponse,
@@ -73,7 +72,6 @@ import { getDiagnostics } from './diagnostics';
 import { calculatePixelDensity } from '@/schemas/constants';
 import { applyBaseMetabolicRate, isEnergyDepleted, forceInterruptMode } from '@/services/session/metabolism';
 import { dehydrateAssistantContent, formatSnapshot } from '@/lib/context-utils';
-import { dehydrateMessages } from './snapshot-inject';
 
 // ==========================================
 // Types
@@ -265,31 +263,6 @@ function isDebugMode(session: ISession): boolean {
 // Message Building
 // ==========================================
 
-function buildSystemPrompt(
-  context?: Record<string, unknown>,
-  extraInstruction?: string
-): string {
-  if (!context || Object.keys(context).length === 0) {
-    return extraInstruction
-      ? `${TML_SYSTEM_PROMPT}\n\n${extraInstruction}`
-      : TML_SYSTEM_PROMPT;
-  }
-
-  // Filter out frequently changing fields for prefix caching
-  const staticContext = { ...context };
-  delete staticContext.turnCount;
-  delete staticContext.lastUpdated;
-
-  if (Object.keys(staticContext).length === 0) {
-    return extraInstruction
-      ? `${TML_SYSTEM_PROMPT}\n\n${extraInstruction}`
-      : TML_SYSTEM_PROMPT;
-  }
-
-  const base = `${TML_SYSTEM_PROMPT}\n\n## System Context\n${JSON.stringify(staticContext, null, 2)}`;
-  return extraInstruction ? `${base}\n\n${extraInstruction}` : base;
-}
-
 function extractMetabolicImpact(session: SessionWithTML): IMetabolicImpact | undefined {
   const tmlState = getTMLState(session);
   if (!tmlState?.metadata) {
@@ -309,64 +282,6 @@ function extractMetabolicImpact(session: SessionWithTML): IMetabolicImpact | und
     isHighDensity,
     densityHeatPenalty,
   };
-}
-
-function buildMessages(
-  session: ISession,
-  currentInput: string,
-  snapshot: string | undefined,
-  context: Record<string, unknown> | undefined,
-  maxHistoryMessages: number,
-  extraInstruction?: string,
-  instructionRole: 'system' | 'developer' = 'system',
-  contentParts?: Array<{ type: string; [key: string]: unknown }>
-): LLMMessage[] {
-  const messages: LLMMessage[] = [];
-
-  // 1. System message
-  messages.push({ role: instructionRole, content: buildSystemPrompt(context, extraInstruction) });
-
-  // 2. Conversation history with DEHYDRATION
-  // We use the shared logic to strip thoughts and old snapshots
-  const recentHistory = session.history.slice(-maxHistoryMessages);
-  
-  // Convert history to LLMMessage format for dehydration
-  const historyToDehydrate: LLMMessage[] = recentHistory.map(msg => ({
-    role: msg.role as any,
-    content: typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content)
-  }));
-
-  const dehydratedHistory = dehydrateMessages(historyToDehydrate);
-  messages.push(...dehydratedHistory);
-
-  // 3. Current input (if not already in history)
-  const lastMessage = recentHistory[recentHistory.length - 1];
-  const needsCurrentInput = !lastMessage ||
-    lastMessage.role !== 'user' ||
-    (contentParts
-      ? !Array.isArray(lastMessage.content)
-      : (typeof lastMessage.content === 'string' ? lastMessage.content !== currentInput : true));
-
-  if (needsCurrentInput) {
-    if (contentParts && contentParts.length > 0) {
-      messages.push({ role: 'user', content: contentParts as LLMContentPart[] });
-    } else {
-      messages.push({ role: 'user', content: currentInput });
-    }
-  }
-
-  // 4. Inject snapshot for perception loop at the END for KV Cache optimization
-  // Skip first turn: initial bootstrap input should not include session seed snapshot.
-  const shouldInjectSnapshot = session.turnCount > 0;
-  const metabolicImpact = extractMetabolicImpact(session);
-  return injectSnapshot(
-    messages,
-    shouldInjectSnapshot ? snapshot : undefined,
-    undefined,
-    session,
-    metabolicImpact,
-    'end'
-  );
 }
 
 // ==========================================
@@ -712,16 +627,25 @@ export class TMLAgent {
     const extraInstruction = responseFormat?.type === 'json_object'
       ? JSON_MODE_INSTRUCTION
       : undefined;
-    const messages = buildMessages(
-      session,
-      ctx.message,
-      snapshot,
-      ctx.context,
-      this.config.maxHistoryMessages ?? 10,
-      extraInstruction,
-      this.config.instructionRole ?? 'system',
-      ctx.contentParts
-    );
+    const { messages } = buildLLMMessages({
+      system: {
+        context: ctx.context,
+        extraInstruction,
+        instructionRole: this.config.instructionRole ?? 'system',
+      },
+      history: session.history,
+      current: {
+        input: ctx.message,
+        contentParts: ctx.contentParts,
+      },
+      perception: {
+        snapshot,
+        include: session.turnCount > 0,
+        session,
+        metabolicImpact: extractMetabolicImpact(session),
+      },
+      maxHistoryMessages: this.config.maxHistoryMessages ?? 10,
+    });
 
     // 3. Start context audit
     const contextTokens = estimateMessageTokens(messages);
@@ -878,16 +802,25 @@ export class TMLAgent {
     const extraInstruction = responseFormat?.type === 'json_object'
       ? JSON_MODE_INSTRUCTION
       : undefined;
-    const messages = buildMessages(
-      session,
-      ctx.message,
-      snapshot,
-      ctx.context,
-      this.config.maxHistoryMessages ?? 10,
-      extraInstruction,
-      this.config.instructionRole ?? 'system',
-      ctx.contentParts
-    );
+    const { messages } = buildLLMMessages({
+      system: {
+        context: ctx.context,
+        extraInstruction,
+        instructionRole: this.config.instructionRole ?? 'system',
+      },
+      history: session.history,
+      current: {
+        input: ctx.message,
+        contentParts: ctx.contentParts,
+      },
+      perception: {
+        snapshot,
+        include: session.turnCount > 0,
+        session,
+        metabolicImpact: extractMetabolicImpact(session),
+      },
+      maxHistoryMessages: this.config.maxHistoryMessages ?? 10,
+    });
 
     // 5. Reset parser and stream
     this.parser.reset();

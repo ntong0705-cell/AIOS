@@ -1,9 +1,10 @@
 /**
  * ANSI Buffer Unit Tests
- * Tests for the 30x20 ANSI buffer implementation.
+ * Tests for the ANSI buffer implementation.
  */
 
 import { AnsiBuffer, createBuffer, type AnsiStyle } from '@/services/tml/ansi-buffer';
+import { TERMINAL } from '@/schemas/constants';
 
 describe('AnsiBuffer', () => {
   let buffer: AnsiBuffer;
@@ -13,12 +14,12 @@ describe('AnsiBuffer', () => {
   });
 
   describe('dimensions', () => {
-    it('should have width of 30', () => {
-      expect(buffer.width).toBe(30);
+    it('should have correct width', () => {
+      expect(buffer.width).toBe(TERMINAL.WIDTH);
     });
 
-    it('should have height of 20', () => {
-      expect(buffer.height).toBe(20);
+    it('should have correct height', () => {
+      expect(buffer.height).toBe(TERMINAL.HEIGHT);
     });
   });
 
@@ -40,17 +41,17 @@ describe('AnsiBuffer', () => {
     });
   });
 
-  describe('clipping - 30x20 hard limits', () => {
-    it('should clip writes beyond width (x >= 30)', () => {
-      buffer.write(30, 0, 'X');
-      buffer.write(35, 0, 'Y');
+  describe('clipping - hard limits', () => {
+    it('should clip writes beyond width', () => {
+      buffer.write(TERMINAL.WIDTH, 0, 'X');
+      buffer.write(TERMINAL.WIDTH + 5, 0, 'Y');
       // Should not throw and should not affect buffer
       expect(buffer.getChar(0, 0)).toBe(' ');
     });
 
-    it('should clip writes beyond height (y >= 20)', () => {
-      buffer.write(0, 20, 'X');
-      buffer.write(0, 25, 'Y');
+    it('should clip writes beyond height', () => {
+      buffer.write(0, TERMINAL.HEIGHT, 'X');
+      buffer.write(0, TERMINAL.HEIGHT + 5, 'Y');
       // Should not throw
       expect(buffer.getChar(0, 0)).toBe(' ');
     });
@@ -63,52 +64,52 @@ describe('AnsiBuffer', () => {
     });
 
     it('should clip line text at width boundary', () => {
-      const longText = 'A'.repeat(35);
+      const longText = 'A'.repeat(TERMINAL.WIDTH + 5);
       buffer.writeLine(0, longText, 0);
 
       const snapshot = buffer.snapshot();
       const firstLine = snapshot.split('\n')[0];
-      expect(firstLine.length).toBeLessThanOrEqual(30);
-      expect(firstLine).toBe('A'.repeat(30));
+      expect(firstLine.length).toBeLessThanOrEqual(TERMINAL.WIDTH);
+      expect(firstLine).toBe('A'.repeat(TERMINAL.WIDTH));
     });
 
-    it('should clip wrapped text at 20 rows', () => {
-      const manyLines = Array(25).fill('Line').join('\n');
-      buffer.writeWrapped(0, 0, 30, manyLines);
+    it('should clip wrapped text at terminal height', () => {
+      const manyLines = Array(TERMINAL.HEIGHT + 5).fill('Line').join('\n');
+      buffer.writeWrapped(0, 0, TERMINAL.WIDTH, manyLines);
 
       const snapshot = buffer.snapshot();
       const lines = snapshot.split('\n');
-      expect(lines.length).toBe(20);
+      expect(lines.length).toBe(TERMINAL.HEIGHT);
     });
 
     it('should clip wide characters at boundary', () => {
-      // Wide character at position 29 would need 2 columns
-      buffer.write(29, 0, '中');
-      // Should be clipped since it would exceed 30 columns
-      expect(buffer.getChar(29, 0)).toBe(' ');
+      // Wide character at last column would need 2 columns
+      buffer.write(TERMINAL.WIDTH - 1, 0, '中');
+      // Should be clipped since it would exceed terminal width
+      expect(buffer.getChar(TERMINAL.WIDTH - 1, 0)).toBe(' ');
     });
 
     it('should handle wide characters within bounds', () => {
-      // Wide character at position 28 needs columns 28 and 29
-      buffer.write(28, 0, '中');
-      expect(buffer.getChar(28, 0)).toBe('中');
+      // Wide character at second-to-last column needs 2 columns
+      buffer.write(TERMINAL.WIDTH - 2, 0, '中');
+      expect(buffer.getChar(TERMINAL.WIDTH - 2, 0)).toBe('中');
     });
   });
 
   describe('snapshot generation', () => {
-    it('should generate 20 lines', () => {
+    it('should generate correct number of lines', () => {
       const snapshot = buffer.snapshot();
       const lines = snapshot.split('\n');
-      expect(lines.length).toBe(20);
+      expect(lines.length).toBe(TERMINAL.HEIGHT);
     });
 
-    it('should generate lines of 30 characters', () => {
+    it('should generate lines of correct width', () => {
       buffer.writeLine(0, 'Hello World', 0);
       const snapshot = buffer.snapshot();
       const lines = snapshot.split('\n');
 
       for (const line of lines) {
-        expect(line.length).toBe(30);
+        expect(line.length).toBe(TERMINAL.WIDTH);
       }
     });
 
@@ -183,10 +184,10 @@ describe('AnsiBuffer', () => {
     });
 
     it('should clip rectangle to buffer bounds', () => {
-      buffer.fillRect(28, 18, 5, 5, '#');
+      buffer.fillRect(TERMINAL.WIDTH - 2, TERMINAL.HEIGHT - 2, 5, 5, '#');
 
-      expect(buffer.getChar(28, 18)).toBe('#');
-      expect(buffer.getChar(29, 19)).toBe('#');
+      expect(buffer.getChar(TERMINAL.WIDTH - 2, TERMINAL.HEIGHT - 2)).toBe('#');
+      expect(buffer.getChar(TERMINAL.WIDTH - 1, TERMINAL.HEIGHT - 1)).toBe('#');
       // Should not throw for out of bounds
     });
   });
@@ -233,13 +234,13 @@ describe('AnsiBuffer', () => {
     });
 
     it('should clip region to buffer bounds', () => {
-      buffer.writeLine(19, 'ABCDEFGHIJ', 25);
+      buffer.writeLine(TERMINAL.HEIGHT - 1, 'ABCDEFGHIJ', TERMINAL.WIDTH - 5);
 
-      const region = buffer.getRegion(28, 18, 5, 5);
+      const region = buffer.getRegion(TERMINAL.WIDTH - 2, TERMINAL.HEIGHT - 2, 5, 5);
 
-      expect(region.length).toBeLessThanOrEqual(2); // Only rows 18, 19 exist
+      expect(region.length).toBeLessThanOrEqual(2); // Only last 2 rows exist
       if (region.length > 0) {
-        expect(region[0].length).toBeLessThanOrEqual(2); // Only cols 28, 29 exist
+        expect(region[0].length).toBeLessThanOrEqual(2); // Only last 2 cols exist
       }
     });
   });
@@ -264,15 +265,15 @@ describe('AnsiBuffer', () => {
     it('should create a new AnsiBuffer', () => {
       const buf = createBuffer();
       expect(buf).toBeInstanceOf(AnsiBuffer);
-      expect(buf.width).toBe(30);
-      expect(buf.height).toBe(20);
+      expect(buf.width).toBe(TERMINAL.WIDTH);
+      expect(buf.height).toBe(TERMINAL.HEIGHT);
     });
   });
 
   describe('edge cases', () => {
     it('should handle writing at exact boundaries', () => {
-      buffer.write(29, 19, 'X');
-      expect(buffer.getChar(29, 19)).toBe('X');
+      buffer.write(TERMINAL.WIDTH - 1, TERMINAL.HEIGHT - 1, 'X');
+      expect(buffer.getChar(TERMINAL.WIDTH - 1, TERMINAL.HEIGHT - 1)).toBe('X');
     });
 
     it('should handle zero-width writes', () => {

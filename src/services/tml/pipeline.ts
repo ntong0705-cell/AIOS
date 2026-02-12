@@ -434,9 +434,17 @@ export function extractSystemFrameFromResponse(response: string): SystemFrame | 
  * @returns Extracted TML markup
  */
 export function extractTMLFromResponse(response: string): string {
+  // Stage 0: Strip <tml>...</tml> wrapper if present
+  const tmlWrapperMatch = response.match(/^[\s]*<tml[^>]*>([\s\S]*)<\/tml>[\s]*$/i);
+  if (tmlWrapperMatch) {
+    response = tmlWrapperMatch[1].trim();
+  }
+
   const systemFrame = extractSystemFrameFromResponse(response);
   if (systemFrame?.ui) {
-    return systemFrame.ui;
+    // Also strip <tml> wrapper from the ui field
+    const uiTmlMatch = systemFrame.ui.match(/^[\s]*<tml[^>]*>([\s\S]*)<\/tml>[\s]*$/i);
+    return uiTmlMatch ? uiTmlMatch[1].trim() : systemFrame.ui;
   }
 
   // Try to extract JSON action format first
