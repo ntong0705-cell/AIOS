@@ -4,6 +4,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import useSWR from 'swr';
 import { storage } from '@/lib/storage';
 import { parse } from 'partial-json-parser';
+import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
 
 // ==========================================
 // Types
@@ -15,7 +16,7 @@ export interface ChatMessage {
   content: string;
   timestamp: number;
   reasoning?: string;
-  metadata?: any;
+  metadata?: unknown;
   frame?: {
     thought?: string;
     chat?: string;
@@ -43,7 +44,7 @@ export interface APIHistoryMessage {
 export interface APIHistoryResponse {
   history: APIHistoryMessage[];
   parsedHistory?: Array<APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string; action?: Record<string, unknown> } }>;
-  ui?: any;
+  ui?: unknown;
   lastSnapshot?: string;
 }
 
@@ -67,6 +68,152 @@ interface ContextPoolData {
   };
 }
 
+type ParsedFrame = {
+  thought?: string;
+  chat?: string;
+  ui?: string;
+  action?: Record<string, unknown>;
+};
+
+const normalizeSessionId = (value: string | null): string | null => {
+  if (!value) return null;
+  const normalized = value.trim();
+  if (!normalized || normalized === 'unknown' || normalized === 'null' || normalized === 'undefined') {
+    return null;
+  }
+  return normalized;
+};
+
+const parseFrameFromRaw = (raw: string): ParsedFrame | null => {
+  try {
+    const parsed = parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as ParsedFrame) : null;
+  } catch {
+    return null;
+  }
+};
+
+const decodeJsonStringFragment = (value: string): string => {
+  try {
+    return JSON.parse(`"${value}"`);
+  } catch {
+    return value
+      .replace(/\\n/g, '\n')
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\');
+  }
+};
+
+const extractFieldFromRaw = (raw: string, field: 'chat' | 'thought' | 'ui'): string | null => {
+  const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = raw.match(new RegExp(`"${escaped}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)`));
+  if (!match) return null;
+  return decodeJsonStringFragment(match[1]);
+};
+
+const parseSSEBlock = (block: string): { event: string; data: unknown } | null => {
+  let event = 'message';
+  const dataLines: string[] = [];
+
+  for (const line of block.split(/\r?\n/)) {
+    if (line.startsWith('event:')) {
+      event = line.slice(6).trim();
+      continue;
+    }
+    if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trimStart());
+    }
+  }
+
+  if (dataLines.length === 0) {
+    return { event, data: null };
+  }
+
+  try {
+    return { event, data: JSON.parse(dataLines.join('\n')) };
+  } catch {
+    return null;
+  }
+};
+
+const toChatMessages = (
+  sourceHistory: Array<APIHistoryMessage & { parsedFrame?: ParsedFrame }>,
+  now: number
+): ChatMessage[] => {
+  return sourceHistory
+    .filter((msg) => msg.role === 'user' || msg.role === 'assistant')
+    .map((msg, index) => ({
+      id: `msg_hist_${index}_${now}`,
+      role: msg.role as 'user' | 'assistant',
+      content: msg.parsedFrame?.chat ?? msg.content,
+      reasoning: msg.parsedFrame?.thought,
+      frame: msg.parsedFrame
+        ? {
+            thought: msg.parsedFrame.thought,
+            chat: msg.parsedFrame.chat,
+            ui: msg.parsedFrame.ui,
+            action: msg.parsedFrame.action,
+          }
+        : undefined,
+      timestamp: msg.timestamp || now,
+    }));
+};
+
+const createInitialContextPool = (): ContextPoolData => ({
+  requestMessages: [
+    {
+      role: 'system',
+      content: TML_SYSTEM_PROMPT,
+    },
+  ],
+  responseRaw: '',
+  responseFrame: {
+    thought: '',
+    chat: '',
+    ui: '',
+  },
+});
+
+const formatSnapshotPreview = (snapshot: string): string => {
+  const lines = snapshot.split('\n').slice(0, 20);
+  const normalized = lines.map((line) => line.slice(0, 30).padEnd(30)).join('\n');
+  return `\n\n[PERCEPTION_LOOP_CONTEXT]\n[SNAPSHOT]\n${normalized}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`;
+};
+
+const createRequestMessagesFromChat = (
+  history: ChatMessage[],
+  currentUserInput?: string,
+  currentSnapshot?: string
+): Array<{ role: string; content: unknown }> => {
+  const requestMessages: Array<{ role: string; content: unknown }> = [
+    { role: 'system', content: TML_SYSTEM_PROMPT },
+  ];
+
+  for (const msg of history) {
+    if (msg.role !== 'user' && msg.role !== 'assistant') continue;
+    requestMessages.push({
+      role: msg.role,
+      content: msg.content,
+    });
+  }
+
+  if (currentUserInput && currentUserInput.trim()) {
+    requestMessages.push({ role: 'user', content: currentUserInput });
+  }
+
+  // UX preview parity with backend: append one perception snapshot after user
+  // from turn 2 onward (first turn has no snapshot injection).
+  const hasAssistantHistory = history.some((msg) => msg.role === 'assistant');
+  if (hasAssistantHistory && currentSnapshot && currentSnapshot.trim().length > 0) {
+    requestMessages.push({
+      role: 'system',
+      content: formatSnapshotPreview(currentSnapshot),
+    });
+  }
+
+  return requestMessages;
+};
+
 // ==========================================
 // Hook implementation
 // ==========================================
@@ -80,14 +227,13 @@ export function useAIOSChat() {
   const [availableSessions, setAvailableSessions] = useState<AvailableSession[]>([]);
   const [currentTerminalOutput, setCurrentTerminalOutput] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [isRawMode, setIsRawMode] = useState(false);
-  const [isJsonMode, setIsJsonMode] = useState(false);
+  const [viewMode, setViewMode] = useState<'normal' | 'raw' | 'json' | 'agent'>('normal');
   const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
-  const [currentMetrics, setCurrentMetrics] = useState<any>(null);
+  const [currentMetrics, setCurrentMetrics] = useState<unknown>(null);
   const [historySessionId, setHistorySessionId] = useState<string | null>(null);
   const [rawStream, setRawStream] = useState<string>('');
   const [jsonFrame, setJsonFrame] = useState<ParsedJsonFrame | null>(null);
-  const [contextPool, setContextPool] = useState<ContextPoolData | null>(null);
+  const [contextPool, setContextPool] = useState<ContextPoolData | null>(() => createInitialContextPool());
 
   // Refs
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -154,8 +300,9 @@ export function useAIOSChat() {
     setMessages([]);
     setLoadedSessionId(null);
     setHistorySessionId(null);
+    setViewMode('normal');
     setJsonFrame(null);
-    setContextPool(null);
+    setContextPool(createInitialContextPool());
     setCurrentTerminalOutput("NEW SESSION INITIALIZED\nWAITING FOR INPUT...");
   }, []);
 
@@ -171,14 +318,24 @@ export function useAIOSChat() {
       content: message,
       timestamp: Date.now(),
     };
+    
+    // Construct initial context pool for immediate feedback in JSON/AGENT modes
+    const initialRequestMessages = createRequestMessagesFromChat(messages, message, currentTerminalOutput);
+    
     setMessages((prev) => [...prev, userMessage]);
     setInputValue('');
     setIsLoading(true);
     setRawStream('');
     setJsonFrame(null);
-    setContextPool(null);
-
-    const TIMEOUT_MS = 45000;
+    setContextPool({
+      requestMessages: initialRequestMessages,
+      responseRaw: '',
+      responseFrame: {
+        thought: '',
+        chat: '',
+        ui: '',
+      },
+    });
 
     try {
       if (abortControllerRef.current) {
@@ -204,8 +361,7 @@ export function useAIOSChat() {
       const reader = response.body?.getReader();
       if (!reader) throw new Error('No response body');
 
-      const newSessionId = response.headers.get('X-Session-ID');
-      const activeSessionId = newSessionId || session?.id || null;
+      const newSessionId = normalizeSessionId(response.headers.get('X-Session-ID'));
       if (newSessionId) {
         if (!session || session.id !== newSessionId) {
           setSession({ id: newSessionId, created: !session });
@@ -218,201 +374,239 @@ export function useAIOSChat() {
       const decoder = new TextDecoder();
       let sawUI = false;
       let sawChat = false;
-      let controlBuffer = '';
+      let sseBuffer = '';
+      let activeSessionId = newSessionId || session?.id || null;
+      let lastUpdate = 0;
+      const UPDATE_THROTTLE = 16; // ~60fps
 
-      const handleParsedHistory = (payload: string) => {
-        try {
-          const parsed = JSON.parse(payload) as Array<APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string; action?: Record<string, unknown> } }>;
-          const mapped = parsed
-            .filter((msg) => msg.role === 'user' || msg.role === 'assistant')
-            .map((msg, index) => ({
-              id: `msg_hist_${index}_${Date.now()}`,
-              role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
-              content: msg.parsedFrame?.chat ?? msg.content,
-              reasoning: msg.parsedFrame?.thought,
-              frame: msg.parsedFrame
-                ? {
-                    thought: msg.parsedFrame.thought,
-                    chat: msg.parsedFrame.chat,
-                    ui: msg.parsedFrame.ui,
-                    action: msg.parsedFrame.action,
-                  }
-                : undefined,
-              timestamp: msg.timestamp || Date.now(),
-            }));
-          setMessages(mapped);
-
-          const lastAssistant = [...parsed].reverse().find((m) => m.role === 'assistant' && m.parsedFrame?.ui);
-          if (lastAssistant?.parsedFrame?.ui) {
-            setJsonFrame({
-              thought: lastAssistant.parsedFrame?.thought,
-              chat: lastAssistant.parsedFrame?.chat,
-              ui: lastAssistant.parsedFrame?.ui,
-            });
-            import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
-              const parser = new StreamingTMLParser();
-              parser.feed(lastAssistant.parsedFrame!.ui!);
-              parser.flush();
-              setCurrentTerminalOutput(parser.getFrame());
-            });
-          }
-        } catch {}
+      const renderFrameUI = (ui: string) => {
+        import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
+          const parser = new StreamingTMLParser();
+          parser.feed(ui);
+          parser.flush();
+          setCurrentTerminalOutput(parser.getFrame());
+        });
       };
 
-      const consumeControlBlocks = () => {
-        let plainChunk = '';
-        const blocks = [
-          { open: '[METADATA]', close: '[/METADATA]' },
-          { open: '[PARSED_HISTORY]', close: '[/PARSED_HISTORY]' },
-          { open: '[CONTEXT_POOL]', close: '[/CONTEXT_POOL]' },
-        ] as const;
+      const applyFrame = (frame: ParsedFrame, force = false) => {
+        const now = Date.now();
+        if (!force && now - lastUpdate <= UPDATE_THROTTLE) {
+          return;
+        }
+        lastUpdate = now;
 
-        while (controlBuffer.length > 0) {
-          let nextIndex = -1;
-          let nextBlock: (typeof blocks)[number] | null = null;
+        const thoughtContent = typeof frame.thought === 'string' ? frame.thought : undefined;
+        const chatContent = typeof frame.chat === 'string' ? frame.chat : undefined;
 
-          for (const block of blocks) {
-            const idx = controlBuffer.indexOf(block.open);
-            if (idx !== -1 && (nextIndex === -1 || idx < nextIndex)) {
-              nextIndex = idx;
-              nextBlock = block;
+        setJsonFrame((prev) => ({
+          thought: thoughtContent ?? prev?.thought,
+          chat: chatContent ?? prev?.chat,
+          ui: typeof frame.ui === 'string' ? frame.ui : prev?.ui,
+        }));
+
+        setContextPool((prev) => ({
+          requestMessages: prev?.requestMessages || initialRequestMessages,
+          responseRaw: accumulatedRaw,
+          responseFrame: frame,
+        }));
+
+        if (typeof frame.ui === 'string' && frame.ui.length > 0) {
+          sawUI = true;
+          renderFrameUI(frame.ui);
+        }
+
+        setMessages((prev) => {
+          const existing = prev.find((m) => m.id === 'streaming_id');
+
+          const updatedMsg: ChatMessage = {
+            id: 'streaming_id',
+            role: 'assistant',
+            content: chatContent || '',
+            reasoning: thoughtContent,
+            frame: {
+              thought: thoughtContent,
+              chat: chatContent,
+              ui: typeof frame.ui === 'string' ? frame.ui : undefined,
+              action: frame.action && typeof frame.action === 'object' ? frame.action : undefined,
+            },
+            metadata: currentMetrics || existing?.metadata,
+            timestamp: existing?.timestamp || Date.now(),
+          };
+
+          if (existing) {
+            if (existing.content === (chatContent || '') && existing.reasoning === thoughtContent) {
+              return prev;
+            }
+            return prev.map((m) => (m.id === 'streaming_id' ? updatedMsg : m));
+          }
+          return [...prev, updatedMsg];
+        });
+
+        if (chatContent && chatContent.length > 0) {
+          sawChat = true;
+        }
+      };
+
+      const applyFallback = () => {
+        setMessages((prev) => {
+          const existing = prev.find((m) => m.id === 'streaming_id');
+          const fallbackChat = extractFieldFromRaw(accumulatedRaw, 'chat');
+          const fallbackThought = extractFieldFromRaw(accumulatedRaw, 'thought');
+          const fallbackUI = extractFieldFromRaw(accumulatedRaw, 'ui');
+          const fallbackMsg: ChatMessage = {
+            id: 'streaming_id',
+            role: 'assistant',
+            content: fallbackChat ?? existing?.content ?? '',
+            reasoning: fallbackThought ?? existing?.reasoning,
+            frame: {
+              thought: fallbackThought ?? existing?.frame?.thought,
+              chat: fallbackChat ?? existing?.frame?.chat,
+              ui: fallbackUI ?? existing?.frame?.ui,
+              action: existing?.frame?.action,
+            },
+            metadata: currentMetrics || existing?.metadata,
+            timestamp: existing?.timestamp || Date.now(),
+          };
+          if (existing) {
+            return prev.map((m) => (m.id === 'streaming_id' ? fallbackMsg : m));
+          }
+          return [...prev, fallbackMsg];
+        });
+      };
+
+      const processSSEEvent = (eventName: string, payload: unknown) => {
+        if (eventName === 'response.started') {
+          if (payload && typeof payload === 'object' && 'sessionId' in payload) {
+            const startedId = normalizeSessionId((payload as { sessionId?: string | null }).sessionId ?? null);
+            if (startedId) {
+              activeSessionId = startedId;
+              if (!session || session.id !== startedId) {
+                setSession({ id: startedId, created: !session });
+                setLoadedSessionId(startedId);
+                storage.set('aios_session_id', startedId);
+              }
+            }
+          }
+          return;
+        }
+
+        if (eventName === 'response.output_text.delta') {
+          if (payload && typeof payload === 'object' && 'delta' in payload && typeof (payload as { delta: unknown }).delta === 'string') {
+            const delta = (payload as { delta: string }).delta;
+            accumulatedRaw += delta;
+            setRawStream((prev) => prev + delta);
+
+            const frame = parseFrameFromRaw(accumulatedRaw);
+            if (frame) {
+              applyFrame(frame);
+            } else if (accumulatedRaw.trim().length > 0) {
+              applyFallback();
+            }
+          }
+          return;
+        }
+
+        if (eventName === 'response.completed') {
+          if (payload && typeof payload === 'object') {
+            const completed = payload as {
+              finalContent?: string;
+              metadata?: unknown;
+              contextPool?: ContextPoolData;
+              parsedHistory?: Array<APIHistoryMessage & { parsedFrame?: ParsedFrame }>;
+            };
+
+            if (typeof completed.finalContent === 'string') {
+              accumulatedRaw = completed.finalContent;
+              setRawStream(completed.finalContent);
+            }
+
+            if (completed.metadata) {
+              setCurrentMetrics(completed.metadata);
+            }
+
+            if (completed.contextPool) {
+              setContextPool((prev) => ({
+                ...prev,
+                ...completed.contextPool,
+                requestMessages: completed.contextPool.requestMessages || prev?.requestMessages || initialRequestMessages,
+              }));
+            }
+
+            if (completed.parsedHistory && completed.parsedHistory.length > 0) {
+              const lastAssistant = [...completed.parsedHistory].reverse().find(
+                (m) => m.role === 'assistant' && m.parsedFrame?.ui
+              );
+              if (lastAssistant?.parsedFrame?.ui) {
+                sawUI = true;
+                renderFrameUI(lastAssistant.parsedFrame.ui);
+              }
             }
           }
 
-          if (!nextBlock || nextIndex === -1) {
-            plainChunk += controlBuffer;
-            controlBuffer = '';
-            break;
+          const finalFrame = parseFrameFromRaw(accumulatedRaw);
+          if (finalFrame) {
+            applyFrame(finalFrame, true);
+          } else if (accumulatedRaw.trim().length > 0) {
+            applyFallback();
           }
-
-          if (nextIndex > 0) {
-            plainChunk += controlBuffer.slice(0, nextIndex);
-          }
-
-          const payloadStart = nextIndex + nextBlock.open.length;
-          const closeIndex = controlBuffer.indexOf(nextBlock.close, payloadStart);
-          if (closeIndex === -1) {
-            controlBuffer = controlBuffer.slice(nextIndex);
-            break;
-          }
-
-          const payload = controlBuffer.slice(payloadStart, closeIndex).trim();
-          controlBuffer = controlBuffer.slice(closeIndex + nextBlock.close.length);
-
-          if (!payload) {
-            continue;
-          }
-
-          if (nextBlock.open === '[METADATA]') {
-            try {
-              setCurrentMetrics(JSON.parse(payload));
-            } catch {}
-            continue;
-          }
-
-          if (nextBlock.open === '[PARSED_HISTORY]') {
-            handleParsedHistory(payload);
-            continue;
-          }
-
-          if (nextBlock.open === '[CONTEXT_POOL]') {
-            try {
-              setContextPool(JSON.parse(payload) as ContextPoolData);
-            } catch {}
-          }
+          return;
         }
 
-        return plainChunk;
+        if (eventName === 'response.error') {
+          const message = payload && typeof payload === 'object' && 'message' in payload
+            ? String((payload as { message?: unknown }).message ?? 'Stream error')
+            : 'Stream error';
+          throw new Error(message);
+        }
       };
-      
+
       while (true) {
         const { done, value } = await reader.read();
         const chunk = decoder.decode(value || new Uint8Array(), { stream: !done });
+
         if (chunk) {
-          setRawStream((prev) => prev + chunk);
+          sseBuffer += chunk;
+          let separatorIndex = sseBuffer.indexOf('\n\n');
+
+          while (separatorIndex !== -1) {
+            const block = sseBuffer.slice(0, separatorIndex).trim();
+            sseBuffer = sseBuffer.slice(separatorIndex + 2);
+            if (block.length > 0) {
+              const parsed = parseSSEBlock(block);
+              if (parsed) {
+                processSSEEvent(parsed.event, parsed.data);
+              }
+            }
+            separatorIndex = sseBuffer.indexOf('\n\n');
+          }
         }
 
-        controlBuffer += chunk;
-        const processableChunk = consumeControlBlocks();
-        accumulatedRaw += processableChunk;
-
-        try {
-          const frame = parse(accumulatedRaw);
-          if (frame && typeof frame === 'object') {
-            setJsonFrame((prev) => ({
-              thought: typeof frame.thought === 'string' ? frame.thought : prev?.thought,
-              chat: typeof frame.chat === 'string' ? frame.chat : prev?.chat,
-              ui: typeof frame.ui === 'string' ? frame.ui : prev?.ui,
-            }));
-          }
-          if (frame.ui) {
-            import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
-              const parser = new StreamingTMLParser();
-              parser.feed(frame.ui);
-              parser.flush();
-              setCurrentTerminalOutput(parser.getFrame());
-            });
-            sawUI = true;
-          }
-
-          setMessages((prev) => {
-            const existing = prev.find(m => m.id === 'streaming_id');
-            const updatedMsg = {
-              id: 'streaming_id',
-              role: 'assistant' as const,
-              content: frame.chat || '',
-              reasoning: frame.thought || undefined,
-              frame: {
-                thought: typeof frame.thought === 'string' ? frame.thought : undefined,
-                chat: typeof frame.chat === 'string' ? frame.chat : undefined,
-                ui: typeof frame.ui === 'string' ? frame.ui : undefined,
-                action: frame.action && typeof frame.action === 'object' ? frame.action as Record<string, unknown> : undefined,
-              },
-              metadata: currentMetrics || existing?.metadata,
-              timestamp: existing?.timestamp || Date.now()
-            };
-
-            if (existing) {
-              return prev.map(m => m.id === 'streaming_id' ? updatedMsg : m);
+        if (done) {
+          const trailing = sseBuffer.trim();
+          if (trailing.length > 0) {
+            const parsed = parseSSEBlock(trailing);
+            if (parsed) {
+              processSSEEvent(parsed.event, parsed.data);
             }
-            return [...prev, updatedMsg];
-          });
-          if (frame.chat) {
-            sawChat = true;
           }
-        } catch (e) {}
-
-        if (done) break;
+          break;
+        }
       }
 
       let finalChat: string | null = null;
       if (!sawChat) {
-        try {
-          const finalFrame = JSON.parse(accumulatedRaw);
-          if (finalFrame && typeof finalFrame.chat === 'string') {
-            finalChat = finalFrame.chat;
-          }
-          if (finalFrame && typeof finalFrame === 'object') {
-            setJsonFrame((prev) => ({
-              thought: typeof finalFrame.thought === 'string' ? finalFrame.thought : prev?.thought,
-              chat: typeof finalFrame.chat === 'string' ? finalFrame.chat : prev?.chat,
-              ui: typeof finalFrame.ui === 'string' ? finalFrame.ui : prev?.ui,
-            }));
-          }
-        } catch {
-          try {
-            const finalFrame = parse(accumulatedRaw);
-            if (finalFrame && typeof finalFrame.chat === 'string') {
-              finalChat = finalFrame.chat;
-            }
-            if (finalFrame && typeof finalFrame === 'object') {
-              setJsonFrame((prev) => ({
-                thought: typeof finalFrame.thought === 'string' ? finalFrame.thought : prev?.thought,
-                chat: typeof finalFrame.chat === 'string' ? finalFrame.chat : prev?.chat,
-                ui: typeof finalFrame.ui === 'string' ? finalFrame.ui : prev?.ui,
-              }));
-            }
-          } catch {}
+        const finalFrame = parseFrameFromRaw(accumulatedRaw);
+        if (finalFrame?.chat) {
+          finalChat = finalFrame.chat;
+        } else {
+          finalChat = extractFieldFromRaw(accumulatedRaw, 'chat');
+        }
+        if (finalFrame) {
+          setJsonFrame((prev) => ({
+            thought: finalFrame.thought ?? prev?.thought,
+            chat: finalFrame.chat ?? prev?.chat,
+            ui: finalFrame.ui ?? prev?.ui,
+          }));
         }
       }
 
@@ -455,7 +649,7 @@ export function useAIOSChat() {
       setIsLoading(false);
       abortControllerRef.current = null;
     }
-  }, [inputValue, isLoading, session, mutateSessions, currentMetrics]);
+  }, [inputValue, isLoading, session, mutateSessions, currentMetrics, messages, currentTerminalOutput]);
 
   // ==========================================
   // Effects
@@ -472,26 +666,10 @@ export function useAIOSChat() {
 
       if (historyData && historySessionId && historySessionId === session?.id && historySessionId !== loadedSessionId) {
         const now = Date.now();
-        const sourceHistory = (isJsonMode && historyData.parsedHistory?.length)
+        const sourceHistory = (historyData.parsedHistory && historyData.parsedHistory.length > 0)
           ? historyData.parsedHistory
           : historyData.history;
-        const historyMessages: ChatMessage[] = sourceHistory
-          .filter((msg: APIHistoryMessage) => msg.role === 'user' || msg.role === 'assistant')
-          .map((msg: APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string; action?: Record<string, unknown> } }, index: number) => ({
-            id: `msg_hist_${index}_${now}`,
-            role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
-            content: msg.parsedFrame?.chat ?? msg.content,
-            reasoning: msg.parsedFrame?.thought,
-            frame: msg.parsedFrame
-              ? {
-                  thought: msg.parsedFrame.thought,
-                  chat: msg.parsedFrame.chat,
-                  ui: msg.parsedFrame.ui,
-                  action: msg.parsedFrame.action,
-                }
-              : undefined,
-            timestamp: msg.timestamp || now
-          }));
+        const historyMessages = toChatMessages(sourceHistory as Array<APIHistoryMessage & { parsedFrame?: ParsedFrame }>, now);
 
       setMessages(historyMessages);
       setSession({ id: historySessionId, created: false });
@@ -560,16 +738,14 @@ export function useAIOSChat() {
     availableSessions,
     currentTerminalOutput,
     error,
-    isRawMode,
-    isJsonMode,
+    viewMode,
     historyLoading,
     currentMetrics,
     rawStream,
     jsonFrame,
     contextPool,
     setInputValue,
-    setIsRawMode,
-    setIsJsonMode,
+    setViewMode,
     handleNewSession,
     handleSessionSelect,
     handleSubmit,

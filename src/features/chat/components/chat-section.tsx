@@ -2,10 +2,14 @@
 
 import React from 'react';
 import dynamic from 'next/dynamic';
+import type { Tool } from 'ai';
 import { ChatMessage } from '../hooks/use-aios-chat';
-import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
-import { cn } from '@/lib/utils';
+import { ChatSectionHeader } from './chat-header';
+import { ChatSectionInput } from './chat-input';
+import { MessageItem } from './message-item';
+import { Agent, AgentContent, AgentHeader, AgentInstructions, AgentTools, AgentTool } from '@/components/agent/agent';
+import { Badge } from '@/components/ui/badge';
+import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
 
 const Conversation = dynamic(
   () => import('@/components/chat/conversation').then(mod => mod.Conversation),
@@ -22,66 +26,9 @@ const ConversationScrollButton = dynamic(
   { ssr: false }
 );
 
-const Message = dynamic(
-  () => import('@/components/chat/message').then(mod => mod.Message),
-  { ssr: false }
-);
-
-const MessageContent = dynamic(
-  () => import('@/components/chat/message').then(mod => mod.MessageContent),
-  { ssr: false }
-);
-
-const MessageResponse = dynamic(
-  () => import('@/components/chat/message').then(mod => mod.MessageResponse),
-  { ssr: false }
-);
-
-const TMLRenderer = dynamic(
-  () => import('@/components/terminal/tml-renderer').then(mod => mod.TMLRenderer),
-  { ssr: false }
-);
-
-function formatTMLForDisplay(tml: string): string {
-  if (!tml || !tml.includes('<')) return tml;
-
-  const tokens = tml.match(/<\/?[^>]+>|[^<]+/g) || [];
-  const lines: string[] = [];
-  let depth = 0;
-
-  for (const token of tokens) {
-    const value = token.trim();
-    if (!value) continue;
-
-    const isTag = value.startsWith('<') && value.endsWith('>');
-    const isClosing = isTag && value.startsWith('</');
-    const isSelfClosing = isTag && value.endsWith('/>');
-
-    if (isClosing) {
-      depth = Math.max(0, depth - 1);
-    }
-
-    const indent = '  '.repeat(depth);
-    lines.push(`${indent}${value}`);
-
-    if (isTag && !isClosing && !isSelfClosing) {
-      depth += 1;
-    }
-  }
-
-  return lines.join('\n');
-}
-
 interface ChatSectionProps {
   messages: ChatMessage[];
-  isRawMode: boolean;
-  isJsonMode: boolean;
-  rawStream?: string;
-  jsonFrame?: {
-    thought?: string;
-    chat?: string;
-    ui?: string;
-  } | null;
+  viewMode?: 'normal' | 'raw' | 'json' | 'agent';
   contextPool?: {
     requestMessages: Array<{
       role: string;
@@ -95,8 +42,7 @@ interface ChatSectionProps {
       action?: Record<string, unknown>;
     };
   } | null;
-  onToggleRaw: (val: boolean) => void;
-  onToggleJson: (val: boolean) => void;
+  onViewModeChange: (mode: 'normal' | 'raw' | 'json' | 'agent') => void;
   inputValue: string;
   onInputChange: (val: string) => void;
   onSend: () => void;
@@ -106,158 +52,151 @@ interface ChatSectionProps {
 
 export function ChatSection({
   messages,
-  isRawMode,
-  isJsonMode,
-  rawStream,
-  jsonFrame,
+  viewMode = 'normal',
   contextPool,
-  onToggleRaw,
-  onToggleJson,
+  onViewModeChange,
   inputValue,
   onInputChange,
   onSend,
   isLoading,
   error,
 }: ChatSectionProps) {
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      onSend();
-    }
+  const isRawMode = viewMode === 'raw';
+  const isJsonMode = viewMode === 'json';
+  const isAgentMode = viewMode === 'agent';
+
+  const agentCapabilities = {
+    name: 'AIOS Kernel',
+    version: 'v1.0.2-perception',
+    model: 'Pro/MiniMaxAI/MiniMax-M2.1',
+    instructions: 'You are the AIOS Kernel controlling a 30x20 terminal. Missions: Operate terminal via TML, maintain perception loop, and manage metabolic efficiency.',
+    tools: [
+      {
+        name: 'UPDATE_UI',
+        description: 'Update the terminal UI with a new VDOM tree (Box, Text, Stack, etc.)',
+        jsonSchema: {
+          type: 'object',
+          properties: {
+            root: { type: 'object', description: 'VDOM root node' },
+            focusedId: { type: 'string' }
+          }
+        }
+      },
+      {
+        name: 'EXEC_SYS',
+        description: 'Execute system commands (clear, echo, navigate, set_context)',
+        jsonSchema: {
+          type: 'object',
+          properties: {
+            command: { type: 'string' },
+            args: { type: 'array', items: { type: 'string' } }
+          }
+        }
+      }
+    ]
   };
 
   return (
-    <div className="w-full h-full flex flex-col bg-white">
-      <div className="h-[46px] px-8 border-b border-zinc-100 flex items-center justify-between bg-white shrink-0">
-        <h2 className="text-[10px] font-mono text-zinc-300 uppercase tracking-[0.3em]">
-          Log_Trace_Neural
-        </h2>
-        <div className="flex items-center gap-6">
-          <div className="flex items-center gap-4">
-            <Label htmlFor="json-mode" className="text-[9px] font-mono text-zinc-300 cursor-pointer uppercase tracking-tighter">Json_Stream</Label>
-            <Switch 
-              id="json-mode" 
-              checked={isJsonMode} 
-              onCheckedChange={onToggleJson}
-              className="scale-[0.6] opacity-50 hover:opacity-100 transition-opacity"
-            />
-          </div>
-          <div className="flex items-center gap-4">
-            <Label htmlFor="raw-mode" className="text-[9px] font-mono text-zinc-300 cursor-pointer uppercase tracking-tighter">Raw_Data</Label>
-            <Switch 
-              id="raw-mode" 
-              checked={isRawMode} 
-              onCheckedChange={onToggleRaw}
-              className="scale-[0.6] opacity-50 hover:opacity-100 transition-opacity"
-            />
-          </div>
-        </div>
-      </div>
+    <div className="w-full h-full flex flex-col bg-white overflow-hidden font-mono">
+      <ChatSectionHeader 
+        viewMode={viewMode}
+        onViewModeChange={onViewModeChange}
+      />
       
-      <Conversation className="flex-1 overflow-y-auto px-8">
+      <Conversation className="flex-1 overflow-y-auto px-6">
         <ConversationContent>
-          {isJsonMode ? (
-            <div className="my-8 p-6 bg-zinc-50/50 text-zinc-500 font-mono text-[10px] leading-relaxed rounded-sm overflow-auto max-h-[70vh] whitespace-pre border border-zinc-100 selection:bg-zinc-100">
-              {JSON.stringify(
-                contextPool ?? {
-                  requestMessages: [],
-                  responseRaw: '',
-                  responseFrame: null,
-                },
-                null,
-                2
-              )}
+          {isRawMode && (
+            <div className="max-w-3xl mx-auto w-full pt-6 pb-2">
+              <div className="bg-zinc-50 border border-zinc-100 rounded p-4 font-mono text-[11px] text-zinc-400">
+                <div className="text-[9px] uppercase tracking-widest font-bold mb-2 text-zinc-300 border-b border-zinc-100 pb-1">
+                  [SYSTEM_PROMPT_BUFFER]
+                </div>
+                <div className="whitespace-pre-wrap leading-relaxed">
+                  {(contextPool?.requestMessages?.find(m => m.role === 'system')?.content as string) || TML_SYSTEM_PROMPT}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {isAgentMode ? (
+            <div className="py-8 max-w-3xl mx-auto w-full">
+              <Agent className="border-zinc-200 shadow-sm bg-zinc-50/50">
+                <AgentHeader
+                  model={agentCapabilities.model}
+                  name={agentCapabilities.name}
+                />
+                <AgentContent className="space-y-6">
+                  <div className="flex items-center justify-between">
+                    <div className="text-[10px] text-zinc-400 uppercase tracking-widest font-semibold">
+                      Agent Capabilities & Manifest
+                    </div>
+                    <Badge variant="secondary" className="text-[9px] h-5 px-2">
+                      {agentCapabilities.version.toUpperCase()}
+                    </Badge>
+                  </div>
+
+                  <AgentInstructions>
+                    {agentCapabilities.instructions}
+                  </AgentInstructions>
+
+                  <AgentTools defaultValue={['UPDATE_UI']}>
+                    {agentCapabilities.tools.map((tool) => (
+                      <AgentTool 
+                        key={tool.name} 
+                        value={tool.name}
+                        tool={tool as unknown as Tool}
+                      />
+                    ))}
+                  </AgentTools>
+
+                  <div className="pt-2 border-t border-zinc-100 flex justify-between items-center">
+                    <div className="text-[9px] text-zinc-400 font-mono">
+                      CORE_RUNTIME: ACTIVE
+                    </div>
+                    <div className="text-[9px] text-zinc-400 font-mono">
+                      TPU_ACCELERATION: ENABLED
+                    </div>
+                  </div>
+                </AgentContent>
+              </Agent>
+            </div>
+          ) : isJsonMode ? (
+            <div className="py-8 max-w-3xl mx-auto w-full">
+              <pre className="text-zinc-400 text-[10px] leading-relaxed overflow-auto max-h-[70vh]">
+                {JSON.stringify(contextPool ?? {}, null, 2)}
+              </pre>
             </div>
           ) : (
-            <div className="flex flex-col min-h-full py-4">
-              {messages.length === 0 && (
-                <div className="flex-1 flex flex-col items-center justify-center text-zinc-200 gap-2 py-32">
-                  <span className="text-4xl grayscale opacity-20">⚡</span>
-                  <p className="text-[10px] font-mono uppercase tracking-[0.2em]">Idle_System</p>
+            <div className="flex flex-col min-h-full py-4 max-w-3xl mx-auto w-full">
+              <div className="space-y-1">
+                {messages.map((msg) => (
+                  <MessageItem 
+                    key={msg.id} 
+                    message={msg} 
+                    isRawMode={isRawMode} 
+                  />
+                ))}
+              </div>
+              
+              {isLoading && (
+                <div className="py-4 text-[10px] text-zinc-300 animate-pulse">
+                  SYSTEM_BUSY...
                 </div>
               )}
-              
-              {messages.map((msg) => {
-                const isTML = /<(Box|Stack|List|Text|Input|Ref)/i.test(msg.content);
-                return (
-                  <Message key={msg.id} from={msg.role} className="border-zinc-50">
-                    <MessageContent className={isRawMode ? "w-full" : "min-h-[20px]"}>
-                      {isRawMode ? (
-                        <div className="font-mono text-[11px] leading-relaxed text-zinc-500 p-0 whitespace-pre-wrap break-words w-full">
-                          {msg.role === 'assistant' ? (
-                            (() => {
-                              const thought = msg.frame?.thought ?? msg.reasoning ?? '';
-                              const chat = msg.frame?.chat ?? msg.content ?? '';
-                              const ui = msg.frame?.ui ?? '';
-                              const action = msg.frame?.action ?? {};
-                              const formattedUI = formatTMLForDisplay(ui);
-                              const uiPreview = formattedUI.length > 5000
-                                ? `${formattedUI.slice(0, 5000)}\n... [TRUNCATED]`
-                                : formattedUI;
-                              return (
-                                <>
-                                  <div className="text-zinc-400">[THOUGHT]</div>
-                                  <div>{thought || '(empty)'}</div>
-                                  <div className="mt-2 text-zinc-400">[CHAT]</div>
-                                  <div>{chat || '(empty)'}</div>
-                                  <div className="mt-2 text-zinc-400">[UI]</div>
-                                  <div>{uiPreview || '(empty)'}</div>
-                                  <div className="mt-2 text-zinc-400">[ACTION]</div>
-                                  <div>{JSON.stringify(action, null, 2)}</div>
-                                </>
-                              );
-                            })()
-                          ) : (
-                            msg.content
-                          )}
-                        </div>
-                      ) : (
-                        msg.role === 'user' || !isTML ? (
-                          <div className={cn(
-                            "font-mono text-[13px] leading-relaxed tracking-tight",
-                            msg.role === 'user' ? "text-zinc-900 font-medium" : "text-zinc-600"
-                          )}>
-                            <MessageResponse>{msg.content || (msg.reasoning ? "*(Thinking...)*" : "*(UI Updated)*")}</MessageResponse>
-                          </div>
-                        ) : (
-                          <TMLRenderer 
-                            content={msg.content} 
-                            className="p-0"
-                          />
-                        )
-                      )}
-                    </MessageContent>
-                  </Message>
-                );
-              })}
             </div>
           )}
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
 
-      {/* Command Prompt Input */}
-      <div className="px-8 py-8 border-t border-zinc-100 bg-white">
-        {error && (
-          <div className="mb-6 text-[10px] text-red-500 font-mono flex items-center gap-2 opacity-80">
-            <span className="font-bold">! ERR_SIGNAL:</span>
-            <span>{error}</span>
-          </div>
-        )}
-        <div className="relative flex items-center group">
-          <span className="shrink-0 text-zinc-300 font-mono mr-4 select-none group-focus-within:text-zinc-900 transition-colors">
-            $
-          </span>
-          <input
-            type="text"
-            value={inputValue}
-            onChange={(e) => onInputChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={isLoading}
-            autoFocus
-            placeholder={isLoading ? "processing..." : "system_input_required_"}
-            className="flex-1 bg-transparent text-sm font-mono focus:outline-none text-zinc-800 placeholder:text-zinc-200 disabled:opacity-30"
-          />
-        </div>
+      <div className="max-w-3xl mx-auto w-full border-t border-zinc-50">
+        <ChatSectionInput 
+          value={inputValue}
+          onChange={onInputChange}
+          onSend={onSend}
+          isLoading={isLoading}
+          error={error}
+        />
       </div>
     </div>
   );

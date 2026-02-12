@@ -46,7 +46,7 @@ import {
   applyUIUpdates,
   addToolResultsToHistory,
 } from './tool-processor';
-import type { LLMMessage } from './snapshot-inject';
+import type { LLMContentPart, LLMMessage } from './snapshot-inject';
 import { injectSnapshot } from './snapshot-inject';
 import {
   extractTMLFromResponse,
@@ -319,6 +319,10 @@ function buildMessages(
   instructionRole: 'system' | 'developer' = 'system',
   contentParts?: Array<{ type: string; [key: string]: unknown }>
 ): LLMMessage[] {
+  const normalizeContentParts = (content: unknown): LLMContentPart[] => {
+    return Array.isArray(content) ? (content as LLMContentPart[]) : [];
+  };
+
   const messages: LLMMessage[] = [];
 
   // System message
@@ -329,25 +333,30 @@ function buildMessages(
   for (const msg of recentHistory) {
     if (msg.role === 'user') {
       if (Array.isArray(msg.content)) {
-        messages.push({ role: 'user', content: msg.content as any });
+        messages.push({ role: 'user', content: normalizeContentParts(msg.content) });
       } else {
         messages.push({ role: 'user', content: String(msg.content) });
       }
     } else if (msg.role === 'assistant') {
       if (Array.isArray(msg.content)) {
-        messages.push({ role: 'assistant', content: msg.content as any });
+        messages.push({ role: 'assistant', content: normalizeContentParts(msg.content) });
       } else {
         messages.push({ role: 'assistant', content: String(msg.content) });
       }
     } else if (msg.role === 'developer') {
       if (Array.isArray(msg.content)) {
-        messages.push({ role: 'developer', content: msg.content as any });
+        messages.push({ role: 'developer', content: normalizeContentParts(msg.content) });
       } else {
         messages.push({ role: 'developer', content: String(msg.content) });
       }
     } else if (msg.role === 'system') {
+      // Defensive guard: old sessions may still contain perception-loop snapshots
+      // persisted as system history entries. Skip them to avoid duplicate injection.
+      if (typeof msg.content === 'string' && msg.content.includes('[PERCEPTION_LOOP_CONTEXT]')) {
+        continue;
+      }
       if (Array.isArray(msg.content)) {
-        messages.push({ role: 'system', content: msg.content as any });
+        messages.push({ role: 'system', content: normalizeContentParts(msg.content) });
       } else {
         messages.push({ role: 'system', content: String(msg.content) });
       }
@@ -368,14 +377,6 @@ function buildMessages(
       }
     }
 
-    // Optimization: Inject historic snapshot after the message it belongs to
-    // This maintains causal consistency in the stable prefix.
-    if (msg.snapshot) {
-      messages.push({
-        role: 'system',
-        content: `\n\n[PERCEPTION_LOOP_CONTEXT]\n[SNAPSHOT]\n${msg.snapshot}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`,
-      });
-    }
   }
 
   // Current input (if not already in history)
@@ -388,15 +389,24 @@ function buildMessages(
 
   if (needsCurrentInput) {
     if (contentParts && contentParts.length > 0) {
-      messages.push({ role: 'user', content: contentParts as any });
+      messages.push({ role: 'user', content: contentParts as LLMContentPart[] });
     } else {
       messages.push({ role: 'user', content: currentInput });
     }
   }
 
   // Inject snapshot for perception loop at the END for KV Cache optimization
+  // Skip first turn: initial bootstrap input should not include session seed snapshot.
+  const shouldInjectSnapshot = session.turnCount > 0;
   const metabolicImpact = extractMetabolicImpact(session);
-  return injectSnapshot(messages, snapshot, undefined, session, metabolicImpact, 'end');
+  return injectSnapshot(
+    messages,
+    shouldInjectSnapshot ? snapshot : undefined,
+    undefined,
+    session,
+    metabolicImpact,
+    'end'
+  );
 }
 
 // ==========================================
@@ -534,10 +544,17 @@ function createErrorEvent(error: string): ErrorEvent {
 // ==========================================
 
 function estimateMessageTokens(messages: LLMMessage[]): number {
+  const getTextPart = (part: LLMContentPart): string => {
+    if ('text' in part && typeof part.text === 'string') {
+      return part.text;
+    }
+    return '';
+  };
+
   const text = messages.map((m) => {
     if (typeof m.content === 'string') return m.content;
     return m.content
-      .map((part) => (part && typeof part === 'object' && 'text' in part ? String((part as any).text ?? '') : ''))
+      .map((part) => getTextPart(part))
       .join('');
   }).join('');
   return Math.ceil(text.length / 4);
@@ -551,6 +568,14 @@ export function normalizeSystemFrameResponse(raw: string): { json: string; frame
   const action = (parsed?.action && typeof parsed.action === 'object') ? (parsed.action as Record<string, unknown>) : {};
   const frame = { thought, chat, ui, action };
   return { json: JSON.stringify(frame), frame };
+}
+
+function serializeHistoryFrameWithoutThought(frame: { chat: string; ui: string; action: Record<string, unknown> }): string {
+  return JSON.stringify({
+    chat: frame.chat,
+    ui: frame.ui,
+    action: frame.action,
+  });
 }
 
 // ==========================================
@@ -719,14 +744,11 @@ export class TMLAgent {
     // 1. Get current snapshot for causal persistence
     const snapshot = getSessionSnapshot(ctx.session);
 
-    // 2. Add user message to history with attached snapshot
+    // 2. Add user message to history
     const userContent = ctx.contentParts && ctx.contentParts.length > 0
       ? ctx.contentParts
       : ctx.message;
     const userMessage = createUserMessage(userContent);
-    if (snapshot) {
-      (userMessage as any).snapshot = snapshot;
-    }
 
     let session: SessionWithTML = addMessageToHistory(
       ctx.session,
@@ -779,7 +801,16 @@ export class TMLAgent {
     // 9. Update session
     session = updateSessionWithTML(session, tmlState);
     session = this.attachAuditMetrics(session);
-    session = addMessageToHistory(session, createAssistantMessage(normalized.json));
+    session = addMessageToHistory(
+      session,
+      createAssistantMessage(
+        serializeHistoryFrameWithoutThought({
+          chat: normalized.frame.chat,
+          ui: normalized.frame.ui,
+          action: normalized.frame.action,
+        })
+      )
+    );
     session = incrementTurn(session);
 
     // 10. Apply Base Metabolic Rate (BMR) - deduct energy per turn
@@ -874,9 +905,6 @@ export class TMLAgent {
       : ctx.message;
 
     const userMessage = createUserMessage(userContent);
-    if (snapshot) {
-      (userMessage as any).snapshot = snapshot;
-    }
 
     let session: SessionWithTML = addMessageToHistory(
       ctx.session,
@@ -923,15 +951,15 @@ export class TMLAgent {
     // Use OpenAI Structured Outputs
     const stream = await this.llmClient.getRawClient().chat.completions.create({
       model: this.config.model,
-      messages: messages as any,
+      messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
       temperature: this.config.temperature,
       ...buildMaxTokenParams(this.config, options.maxTokens, options.maxCompletionTokens),
       stream: true,
       ...(responseFormat ? { response_format: responseFormat } : {}),
-      stream_options: { include_usage: true } as any,
+      stream_options: { include_usage: true },
     });
 
-    let finalUsage: any = undefined;
+    let finalUsage: FinalEvent['usage'] | undefined;
 
     for await (const chunk of stream) {
       if (signal?.aborted) {
@@ -939,7 +967,18 @@ export class TMLAgent {
       }
 
       if (chunk.usage) {
-        finalUsage = chunk.usage;
+        finalUsage = {
+          prompt_tokens: chunk.usage.prompt_tokens,
+          completion_tokens: chunk.usage.completion_tokens,
+          total_tokens: chunk.usage.total_tokens,
+          ...(chunk.usage.prompt_tokens_details
+            ? {
+                prompt_tokens_details: {
+                  cached_tokens: chunk.usage.prompt_tokens_details.cached_tokens,
+                },
+              }
+            : {}),
+        };
       }
 
       const delta = chunk.choices[0]?.delta;
@@ -1014,7 +1053,16 @@ export class TMLAgent {
     // CRITICAL FIX: Save the FULL accumulatedContent (JSON) to history, 
     // not just chatContent. This allows the model to see its own past 
     // thoughts and UI markup in the next turn's context.
-    session = addMessageToHistory(session, createAssistantMessage(normalizedFinal.json)) as SessionWithTML;
+    session = addMessageToHistory(
+      session,
+      createAssistantMessage(
+        serializeHistoryFrameWithoutThought({
+          chat: normalizedFinal.frame.chat,
+          ui: normalizedFinal.frame.ui,
+          action: normalizedFinal.frame.action,
+        })
+      )
+    ) as SessionWithTML;
     session = incrementTurn(session) as SessionWithTML;
 
     // 7.5. Apply Base Metabolic Rate (BMR) - deduct energy per turn

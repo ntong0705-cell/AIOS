@@ -20,23 +20,14 @@
  */
 
 import { TMLBridgeImpl } from '@/services/ui-bridge/tml-bridge';
+import { createTMLSession } from '@/services/kernel/agent-tml';
 import type { ISession } from '@/schemas/core';
-import { cache } from 'react';
 
 // Global TML bridge instance
 const bridge = new TMLBridgeImpl();
 
 // Constants for input validation
 const MAX_MESSAGE_LENGTH = 4000;
-
-/**
- * Cached session retrieval using React.cache()
- * Prevents duplicate data fetching within the same request in Server Components
- */
-const getCachedSession = cache(async (sessionId: string): Promise<ISession | undefined> => {
-  // TMLBridgeImpl stores sessions in memory Map
-  return bridge['sessions'].get(sessionId);
-});
 
 /**
  * POST handler for AIOS chat endpoint.
@@ -84,21 +75,35 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
+    // Resolve or create session before starting stream so response header is always valid.
+    let resolvedSession = sessionId ? bridge['sessions'].get(sessionId) : undefined;
+    if (!resolvedSession) {
+      resolvedSession = createTMLSession();
+      bridge['sessions'].set(resolvedSession.id, resolvedSession);
+    }
+    const activeSessionId = resolvedSession.id;
+
+    const encoder = new TextEncoder();
+    const toSSE = (event: string, payload: unknown): Uint8Array => {
+      return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
     // Process input through TML bridge stream
     const stream = new ReadableStream<Uint8Array>({
       start: async (controller) => {
         try {
           let finalSession: ISession | undefined;
 
-          let lastMetadata: any = null;
-          let lastContextPool: any = null;
+          let lastMetadata: unknown = null;
+          let lastContextPool: unknown = null;
+          let accumulatedRaw = '';
 
-          for await (const frame of bridge.processTMLStream(sessionId, sanitizedMessage)) {
-            const encoder = new TextEncoder();
-            
+          controller.enqueue(toSSE('response.started', { sessionId: activeSessionId }));
+
+          for await (const frame of bridge.processTMLStream(activeSessionId, sanitizedMessage)) {
             if (frame.type === 'error') {
               const errorMsg = typeof frame.ansi === 'string' ? frame.ansi : 'Internal Kernel Error';
-              controller.enqueue(encoder.encode(`{"error": ${JSON.stringify(errorMsg)}}`));
+              controller.enqueue(toSSE('response.error', { message: errorMsg }));
               controller.close();
               return;
             }
@@ -112,34 +117,25 @@ export async function POST(request: Request): Promise<Response> {
             // In the new protocol, TMLBridge should yield events that we simply forward.
             // If it's a partial token, send it raw.
             if (frame.type === 'tml_partial' && frame.content) {
-              controller.enqueue(encoder.encode(frame.content));
+              accumulatedRaw += frame.content;
+              controller.enqueue(
+                toSSE('response.output_text.delta', {
+                  delta: frame.content,
+                })
+              );
             }
 
             if (frame.type === 'final' && frame.metadata) {
               lastMetadata = frame.metadata;
               lastContextPool = frame.metadata.contextPool || null;
-              finalSession = bridge['sessions'].get(
-                sessionId || Array.from(bridge['sessions'].keys()).pop() || ''
-              );
+              finalSession = bridge['sessions'].get(activeSessionId);
             }
           }
 
-          // At the very end, if we have metadata, send it as a special final chunk
-          // or ideally the LLM already included it if we used structured output correctly.
-          // For now, let's stick to raw JSON stream and use a delimiter if needed for metadata.
-          if (lastMetadata) {
-            const metaString = `\n[METADATA]${JSON.stringify(lastMetadata)}[/METADATA]`;
-            controller.enqueue(new TextEncoder().encode(metaString));
-          }
-
-          if (lastContextPool) {
-            const contextString = `\n[CONTEXT_POOL]${JSON.stringify(lastContextPool)}[/CONTEXT_POOL]`;
-            controller.enqueue(new TextEncoder().encode(contextString));
-          }
-
-          // Append parsed history so clients can inspect structured frames without a separate GET.
+          // Append parsed history as structured event data.
+          let parsedHistory: unknown[] = [];
           if (finalSession) {
-            const parsedHistory = finalSession.history.map((msg) => {
+            parsedHistory = finalSession.history.map((msg) => {
               if (msg.role !== 'assistant' || typeof msg.content !== 'string') {
                 return msg;
               }
@@ -151,31 +147,41 @@ export async function POST(request: Request): Promise<Response> {
                 return msg;
               }
             });
-
-            const historyString = `\n[PARSED_HISTORY]${JSON.stringify(parsedHistory)}[/PARSED_HISTORY]`;
-            controller.enqueue(new TextEncoder().encode(historyString));
           }
 
+          controller.enqueue(
+            toSSE('response.completed', {
+              sessionId: activeSessionId,
+              finalContent: accumulatedRaw,
+              metadata: lastMetadata,
+              contextPool: lastContextPool,
+              parsedHistory,
+            })
+          );
           controller.close();
         } catch (error) {
           console.error('Stream error:', error);
-          controller.error(error);
+          controller.enqueue(
+            toSSE('response.error', {
+              message: error instanceof Error ? error.message : 'Stream error',
+            })
+          );
+          controller.close();
         }
       },
     });
 
     // Get session for header
-    const session = sessionId
-      ? bridge['sessions'].get(sessionId)
-      : Array.from(bridge['sessions'].values()).pop();
+    const session = bridge['sessions'].get(activeSessionId);
 
     // Return streaming response with session ID in header
     return new Response(stream, {
       headers: {
-        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
         'X-Content-Type-Options': 'nosniff',
-        'X-Session-ID': session?.id || 'unknown',
+        'X-Session-ID': session?.id || activeSessionId,
         'Access-Control-Allow-Origin': process.env.ALLOWED_ORIGIN ?? '*',
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
@@ -248,7 +254,7 @@ export async function GET(request: Request): Promise<Response> {
       }), {
         headers: { 'Content-Type': 'application/json' },
       });
-    } catch (error) {
+    } catch {
       return new Response(JSON.stringify({ error: 'Failed to fetch history' }), {
         status: 500,
         headers: { 'Content-Type': 'application/json' },
@@ -257,7 +263,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   // Get all available sessions
-  const sessions = Array.from(bridge['sessions'].entries()).map(([id, session]) => ({
+  const sessions = Array.from(bridge['sessions'].entries()).map(([id]) => ({
     id,
     mtime: Date.now(), // Sessions are in-memory, use current time
   }));

@@ -21,17 +21,13 @@ export default function AIOSPage(): React.ReactElement {
     availableSessions,
     currentTerminalOutput,
     error,
-    isRawMode,
-    isJsonMode,
+    viewMode,
     historyLoading,
-    rawStream,
-    jsonFrame,
     contextPool,
     
     // Actions
     setInputValue,
-    setIsRawMode,
-    setIsJsonMode,
+    setViewMode,
     handleNewSession,
     handleSessionSelect,
     handleSubmit,
@@ -63,13 +59,9 @@ export default function AIOSPage(): React.ReactElement {
         <div className="w-[62%] h-full flex flex-col min-w-0">
           <ChatSection 
             messages={messages}
-            isRawMode={isRawMode}
-            isJsonMode={isJsonMode}
-            rawStream={rawStream}
-            jsonFrame={jsonFrame}
+            viewMode={viewMode}
             contextPool={contextPool}
-            onToggleRaw={setIsRawMode}
-            onToggleJson={setIsJsonMode}
+            onViewModeChange={setViewMode}
             inputValue={inputValue}
             onInputChange={setInputValue}
             onSend={handleSubmit}

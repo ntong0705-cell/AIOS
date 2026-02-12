@@ -123,12 +123,18 @@ export type ReasoningTriggerProps = ComponentProps<
 
 const defaultGetThinkingMessage = (isStreaming: boolean, duration?: number) => {
   if (isStreaming || duration === 0) {
-    return <Shimmer duration={1}>Thinking...</Shimmer>;
+    return (
+      <span className="flex items-center gap-1.5">
+        <span className="h-1 w-1 rounded-full bg-green-500 animate-pulse" />
+        <span className="font-mono text-[10px] uppercase tracking-wider text-green-600/70">Processing_Trace...</span>
+      </span>
+    );
   }
-  if (duration === undefined) {
-    return <p>Thought for a few seconds</p>;
-  }
-  return <p>Thought for {duration} seconds</p>;
+  return (
+    <span className="font-mono text-[10px] uppercase tracking-wider opacity-50">
+      Cognitive_Trace {duration !== undefined ? `[${duration}s]` : '[Done]'}
+    </span>
+  );
 };
 
 export const ReasoningTrigger = memo(
@@ -143,21 +149,21 @@ export const ReasoningTrigger = memo(
     return (
       <CollapsibleTrigger
         className={cn(
-          'text-muted-foreground hover:text-foreground flex w-full items-center gap-2 text-sm transition-colors',
+          'flex items-center gap-2 transition-all hover:opacity-100 opacity-60',
           className
         )}
         {...props}
       >
         {children ?? (
           <>
-            <BrainIcon className="size-4" />
             {getThinkingMessage(isStreaming, duration)}
-            <ChevronDownIcon
-              className={cn(
-                'size-4 transition-transform',
-                isOpen ? 'rotate-180' : 'rotate-0'
-              )}
-            />
+            <div className={cn(
+              "h-px flex-1 bg-zinc-100 transition-all",
+              isOpen ? "opacity-100" : "opacity-0"
+            )} />
+            <span className="font-mono text-[9px] text-zinc-300">
+              {isOpen ? '[-]' : '[+]'}
+            </span>
           </>
         )}
       </CollapsibleTrigger>
@@ -175,8 +181,8 @@ export const ReasoningContent = memo(
   ({ className, children, ...props }: ReasoningContentProps) => (
     <CollapsibleContent
       className={cn(
-        'mt-4 text-sm',
-        'data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-muted-foreground data-[state=closed]:animate-out data-[state=open]:animate-in outline-none',
+        'mt-2 text-[11px] font-mono leading-relaxed',
+        'data-[state=closed]:animate-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-1 text-zinc-500/80 border-l border-zinc-100 pl-4 py-1',
         className
       )}
       {...props}
