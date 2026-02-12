@@ -86,6 +86,20 @@ export interface FinalEvent extends BaseStreamEvent {
   session: ISession;
   success: true;
   finalContent: string;
+  /** Debug payload: actual context pool sent to the model and raw model output */
+  contextPool?: {
+    requestMessages: Array<{
+      role: string;
+      content: unknown;
+    }>;
+    responseRaw: string;
+    responseFrame?: {
+      thought?: string;
+      chat?: string;
+      ui?: string;
+      action?: Record<string, unknown>;
+    };
+  };
   /** Token usage statistics from the LLM provider */
   usage?: {
     prompt_tokens: number;

@@ -42,11 +42,59 @@ const TMLRenderer = dynamic(
   { ssr: false }
 );
 
+function formatTMLForDisplay(tml: string): string {
+  if (!tml || !tml.includes('<')) return tml;
+
+  const tokens = tml.match(/<\/?[^>]+>|[^<]+/g) || [];
+  const lines: string[] = [];
+  let depth = 0;
+
+  for (const token of tokens) {
+    const value = token.trim();
+    if (!value) continue;
+
+    const isTag = value.startsWith('<') && value.endsWith('>');
+    const isClosing = isTag && value.startsWith('</');
+    const isSelfClosing = isTag && value.endsWith('/>');
+
+    if (isClosing) {
+      depth = Math.max(0, depth - 1);
+    }
+
+    const indent = '  '.repeat(depth);
+    lines.push(`${indent}${value}`);
+
+    if (isTag && !isClosing && !isSelfClosing) {
+      depth += 1;
+    }
+  }
+
+  return lines.join('\n');
+}
+
 interface ChatSectionProps {
   messages: ChatMessage[];
   isRawMode: boolean;
   isJsonMode: boolean;
   rawStream?: string;
+  jsonFrame?: {
+    thought?: string;
+    chat?: string;
+    ui?: string;
+  } | null;
+  contextPool?: {
+    requestMessages: Array<{
+      role: string;
+      content: unknown;
+    }>;
+    responseRaw: string;
+    responseFrame?: {
+      thought?: string;
+      chat?: string;
+      ui?: string;
+      action?: Record<string, unknown>;
+    };
+  } | null;
   onToggleRaw: (val: boolean) => void;
   onToggleJson: (val: boolean) => void;
   inputValue: string;
@@ -61,6 +109,8 @@ export function ChatSection({
   isRawMode,
   isJsonMode,
   rawStream,
+  jsonFrame,
+  contextPool,
   onToggleRaw,
   onToggleJson,
   inputValue,
@@ -107,17 +157,15 @@ export function ChatSection({
         <ConversationContent>
           {isJsonMode ? (
             <div className="my-8 p-6 bg-zinc-50/50 text-zinc-500 font-mono text-[10px] leading-relaxed rounded-sm overflow-auto max-h-[70vh] whitespace-pre border border-zinc-100 selection:bg-zinc-100">
-              {JSON.stringify({
-                session_id: messages[0]?.id.split('_').pop(),
-                metrics: messages.find(m => m.metadata)?.metadata || "pending...",
-                history: messages.map(m => ({
-                  role: m.role,
-                  content: m.content,
-                  reasoning: m.reasoning ? (m.reasoning.length > 1000 ? m.reasoning.slice(0, 1000) + '... [TRUNCATED]' : m.reasoning) : undefined,
-                  usage: m.metadata?.usage
-                })),
-                raw_stream: rawStream || ""
-              }, null, 2)}
+              {JSON.stringify(
+                contextPool ?? {
+                  requestMessages: [],
+                  responseRaw: '',
+                  responseFrame: null,
+                },
+                null,
+                2
+              )}
             </div>
           ) : (
             <div className="flex flex-col min-h-full py-4">
@@ -135,7 +183,32 @@ export function ChatSection({
                     <MessageContent className={isRawMode ? "w-full" : "min-h-[20px]"}>
                       {isRawMode ? (
                         <div className="font-mono text-[11px] leading-relaxed text-zinc-500 p-0 whitespace-pre-wrap break-words w-full">
-                          {msg.content || (msg.reasoning ? `[REASONING_ONLY_NODE]\n${msg.reasoning}` : "[PURE_UI_UPDATE_SIGNAL]")}
+                          {msg.role === 'assistant' ? (
+                            (() => {
+                              const thought = msg.frame?.thought ?? msg.reasoning ?? '';
+                              const chat = msg.frame?.chat ?? msg.content ?? '';
+                              const ui = msg.frame?.ui ?? '';
+                              const action = msg.frame?.action ?? {};
+                              const formattedUI = formatTMLForDisplay(ui);
+                              const uiPreview = formattedUI.length > 5000
+                                ? `${formattedUI.slice(0, 5000)}\n... [TRUNCATED]`
+                                : formattedUI;
+                              return (
+                                <>
+                                  <div className="text-zinc-400">[THOUGHT]</div>
+                                  <div>{thought || '(empty)'}</div>
+                                  <div className="mt-2 text-zinc-400">[CHAT]</div>
+                                  <div>{chat || '(empty)'}</div>
+                                  <div className="mt-2 text-zinc-400">[UI]</div>
+                                  <div>{uiPreview || '(empty)'}</div>
+                                  <div className="mt-2 text-zinc-400">[ACTION]</div>
+                                  <div>{JSON.stringify(action, null, 2)}</div>
+                                </>
+                              );
+                            })()
+                          ) : (
+                            msg.content
+                          )}
                         </div>
                       ) : (
                         msg.role === 'user' || !isTML ? (

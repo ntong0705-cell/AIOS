@@ -1033,7 +1033,14 @@ export class TMLAgent {
     }
 
     // 9. Emit final event
-    const finalEvent = this.createFinalEvent(session as ISession, normalizedFinal.json);
+    const finalEvent = this.createFinalEvent(session as ISession, normalizedFinal.json, {
+      requestMessages: messages.map((msg) => ({
+        role: msg.role,
+        content: msg.content,
+      })),
+      responseRaw: accumulatedContent,
+      responseFrame: normalizedFinal.frame,
+    });
     if (finalUsage) {
       finalEvent.usage = finalUsage;
     }
@@ -1073,13 +1080,18 @@ export class TMLAgent {
     };
   }
 
-  private createFinalEvent(session: ISession, content: string): FinalEvent {
+  private createFinalEvent(
+    session: ISession,
+    content: string,
+    contextPool?: FinalEvent['contextPool']
+  ): FinalEvent {
     return {
       type: 'final',
       timestamp: Date.now(),
       session,
       success: true,
       finalContent: content,
+      contextPool,
     };
   }
 

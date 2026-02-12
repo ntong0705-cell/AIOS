@@ -16,6 +16,12 @@ export interface ChatMessage {
   timestamp: number;
   reasoning?: string;
   metadata?: any;
+  frame?: {
+    thought?: string;
+    chat?: string;
+    ui?: string;
+    action?: Record<string, unknown>;
+  };
 }
 
 export interface SessionInfo {
@@ -36,9 +42,29 @@ export interface APIHistoryMessage {
 
 export interface APIHistoryResponse {
   history: APIHistoryMessage[];
-  parsedHistory?: Array<APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string } }>;
+  parsedHistory?: Array<APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string; action?: Record<string, unknown> } }>;
   ui?: any;
   lastSnapshot?: string;
+}
+
+interface ParsedJsonFrame {
+  thought?: string;
+  chat?: string;
+  ui?: string;
+}
+
+interface ContextPoolData {
+  requestMessages: Array<{
+    role: string;
+    content: unknown;
+  }>;
+  responseRaw: string;
+  responseFrame?: {
+    thought?: string;
+    chat?: string;
+    ui?: string;
+    action?: Record<string, unknown>;
+  };
 }
 
 // ==========================================
@@ -60,6 +86,8 @@ export function useAIOSChat() {
   const [currentMetrics, setCurrentMetrics] = useState<any>(null);
   const [historySessionId, setHistorySessionId] = useState<string | null>(null);
   const [rawStream, setRawStream] = useState<string>('');
+  const [jsonFrame, setJsonFrame] = useState<ParsedJsonFrame | null>(null);
+  const [contextPool, setContextPool] = useState<ContextPoolData | null>(null);
 
   // Refs
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -126,6 +154,8 @@ export function useAIOSChat() {
     setMessages([]);
     setLoadedSessionId(null);
     setHistorySessionId(null);
+    setJsonFrame(null);
+    setContextPool(null);
     setCurrentTerminalOutput("NEW SESSION INITIALIZED\nWAITING FOR INPUT...");
   }, []);
 
@@ -145,6 +175,8 @@ export function useAIOSChat() {
     setInputValue('');
     setIsLoading(true);
     setRawStream('');
+    setJsonFrame(null);
+    setContextPool(null);
 
     const TIMEOUT_MS = 45000;
 
@@ -186,6 +218,112 @@ export function useAIOSChat() {
       const decoder = new TextDecoder();
       let sawUI = false;
       let sawChat = false;
+      let controlBuffer = '';
+
+      const handleParsedHistory = (payload: string) => {
+        try {
+          const parsed = JSON.parse(payload) as Array<APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string; action?: Record<string, unknown> } }>;
+          const mapped = parsed
+            .filter((msg) => msg.role === 'user' || msg.role === 'assistant')
+            .map((msg, index) => ({
+              id: `msg_hist_${index}_${Date.now()}`,
+              role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
+              content: msg.parsedFrame?.chat ?? msg.content,
+              reasoning: msg.parsedFrame?.thought,
+              frame: msg.parsedFrame
+                ? {
+                    thought: msg.parsedFrame.thought,
+                    chat: msg.parsedFrame.chat,
+                    ui: msg.parsedFrame.ui,
+                    action: msg.parsedFrame.action,
+                  }
+                : undefined,
+              timestamp: msg.timestamp || Date.now(),
+            }));
+          setMessages(mapped);
+
+          const lastAssistant = [...parsed].reverse().find((m) => m.role === 'assistant' && m.parsedFrame?.ui);
+          if (lastAssistant?.parsedFrame?.ui) {
+            setJsonFrame({
+              thought: lastAssistant.parsedFrame?.thought,
+              chat: lastAssistant.parsedFrame?.chat,
+              ui: lastAssistant.parsedFrame?.ui,
+            });
+            import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
+              const parser = new StreamingTMLParser();
+              parser.feed(lastAssistant.parsedFrame!.ui!);
+              parser.flush();
+              setCurrentTerminalOutput(parser.getFrame());
+            });
+          }
+        } catch {}
+      };
+
+      const consumeControlBlocks = () => {
+        let plainChunk = '';
+        const blocks = [
+          { open: '[METADATA]', close: '[/METADATA]' },
+          { open: '[PARSED_HISTORY]', close: '[/PARSED_HISTORY]' },
+          { open: '[CONTEXT_POOL]', close: '[/CONTEXT_POOL]' },
+        ] as const;
+
+        while (controlBuffer.length > 0) {
+          let nextIndex = -1;
+          let nextBlock: (typeof blocks)[number] | null = null;
+
+          for (const block of blocks) {
+            const idx = controlBuffer.indexOf(block.open);
+            if (idx !== -1 && (nextIndex === -1 || idx < nextIndex)) {
+              nextIndex = idx;
+              nextBlock = block;
+            }
+          }
+
+          if (!nextBlock || nextIndex === -1) {
+            plainChunk += controlBuffer;
+            controlBuffer = '';
+            break;
+          }
+
+          if (nextIndex > 0) {
+            plainChunk += controlBuffer.slice(0, nextIndex);
+          }
+
+          const payloadStart = nextIndex + nextBlock.open.length;
+          const closeIndex = controlBuffer.indexOf(nextBlock.close, payloadStart);
+          if (closeIndex === -1) {
+            controlBuffer = controlBuffer.slice(nextIndex);
+            break;
+          }
+
+          const payload = controlBuffer.slice(payloadStart, closeIndex).trim();
+          controlBuffer = controlBuffer.slice(closeIndex + nextBlock.close.length);
+
+          if (!payload) {
+            continue;
+          }
+
+          if (nextBlock.open === '[METADATA]') {
+            try {
+              setCurrentMetrics(JSON.parse(payload));
+            } catch {}
+            continue;
+          }
+
+          if (nextBlock.open === '[PARSED_HISTORY]') {
+            handleParsedHistory(payload);
+            continue;
+          }
+
+          if (nextBlock.open === '[CONTEXT_POOL]') {
+            try {
+              setContextPool(JSON.parse(payload) as ContextPoolData);
+            } catch {}
+          }
+        }
+
+        return plainChunk;
+      };
       
       while (true) {
         const { done, value } = await reader.read();
@@ -193,51 +331,20 @@ export function useAIOSChat() {
         if (chunk) {
           setRawStream((prev) => prev + chunk);
         }
-        
-        let processableChunk = chunk;
-        if (chunk.includes('[METADATA]')) {
-          const parts = chunk.split('[METADATA]');
-          processableChunk = parts[0];
-          const metaPart = parts[1].replace('[/METADATA]', '').trim();
-          try {
-            const metadata = JSON.parse(metaPart);
-            setCurrentMetrics(metadata);
-          } catch (e) {}
-        }
 
-        if (chunk.includes('[PARSED_HISTORY]')) {
-          const parts = chunk.split('[PARSED_HISTORY]');
-          processableChunk = parts[0];
-          const historyPart = parts[1].replace('[/PARSED_HISTORY]', '').trim();
-          try {
-            const parsed = JSON.parse(historyPart) as Array<APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string } }>;
-            const mapped = parsed
-              .filter((msg) => msg.role === 'user' || msg.role === 'assistant')
-              .map((msg, index) => ({
-                id: `msg_hist_${index}_${Date.now()}`,
-                role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
-                content: msg.parsedFrame?.chat ?? msg.content,
-                reasoning: msg.parsedFrame?.thought,
-                timestamp: msg.timestamp || Date.now(),
-              }));
-            setMessages(mapped);
-
-            const lastAssistant = [...parsed].reverse().find((m) => m.role === 'assistant' && m.parsedFrame?.ui);
-            if (lastAssistant?.parsedFrame?.ui) {
-              import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
-                const parser = new StreamingTMLParser();
-                parser.feed(lastAssistant.parsedFrame!.ui!);
-                parser.flush();
-                setCurrentTerminalOutput(parser.getFrame());
-              });
-            }
-          } catch (e) {}
-        }
-        
+        controlBuffer += chunk;
+        const processableChunk = consumeControlBlocks();
         accumulatedRaw += processableChunk;
 
         try {
           const frame = parse(accumulatedRaw);
+          if (frame && typeof frame === 'object') {
+            setJsonFrame((prev) => ({
+              thought: typeof frame.thought === 'string' ? frame.thought : prev?.thought,
+              chat: typeof frame.chat === 'string' ? frame.chat : prev?.chat,
+              ui: typeof frame.ui === 'string' ? frame.ui : prev?.ui,
+            }));
+          }
           if (frame.ui) {
             import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
               const parser = new StreamingTMLParser();
@@ -255,6 +362,12 @@ export function useAIOSChat() {
               role: 'assistant' as const,
               content: frame.chat || '',
               reasoning: frame.thought || undefined,
+              frame: {
+                thought: typeof frame.thought === 'string' ? frame.thought : undefined,
+                chat: typeof frame.chat === 'string' ? frame.chat : undefined,
+                ui: typeof frame.ui === 'string' ? frame.ui : undefined,
+                action: frame.action && typeof frame.action === 'object' ? frame.action as Record<string, unknown> : undefined,
+              },
               metadata: currentMetrics || existing?.metadata,
               timestamp: existing?.timestamp || Date.now()
             };
@@ -279,11 +392,25 @@ export function useAIOSChat() {
           if (finalFrame && typeof finalFrame.chat === 'string') {
             finalChat = finalFrame.chat;
           }
+          if (finalFrame && typeof finalFrame === 'object') {
+            setJsonFrame((prev) => ({
+              thought: typeof finalFrame.thought === 'string' ? finalFrame.thought : prev?.thought,
+              chat: typeof finalFrame.chat === 'string' ? finalFrame.chat : prev?.chat,
+              ui: typeof finalFrame.ui === 'string' ? finalFrame.ui : prev?.ui,
+            }));
+          }
         } catch {
           try {
             const finalFrame = parse(accumulatedRaw);
             if (finalFrame && typeof finalFrame.chat === 'string') {
               finalChat = finalFrame.chat;
+            }
+            if (finalFrame && typeof finalFrame === 'object') {
+              setJsonFrame((prev) => ({
+                thought: typeof finalFrame.thought === 'string' ? finalFrame.thought : prev?.thought,
+                chat: typeof finalFrame.chat === 'string' ? finalFrame.chat : prev?.chat,
+                ui: typeof finalFrame.ui === 'string' ? finalFrame.ui : prev?.ui,
+              }));
             }
           } catch {}
         }
@@ -350,11 +477,19 @@ export function useAIOSChat() {
           : historyData.history;
         const historyMessages: ChatMessage[] = sourceHistory
           .filter((msg: APIHistoryMessage) => msg.role === 'user' || msg.role === 'assistant')
-          .map((msg: APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string } }, index: number) => ({
+          .map((msg: APIHistoryMessage & { parsedFrame?: { thought?: string; chat?: string; ui?: string; action?: Record<string, unknown> } }, index: number) => ({
             id: `msg_hist_${index}_${now}`,
             role: msg.role === 'assistant' || msg.role === 'user' ? msg.role : 'assistant',
             content: msg.parsedFrame?.chat ?? msg.content,
             reasoning: msg.parsedFrame?.thought,
+            frame: msg.parsedFrame
+              ? {
+                  thought: msg.parsedFrame.thought,
+                  chat: msg.parsedFrame.chat,
+                  ui: msg.parsedFrame.ui,
+                  action: msg.parsedFrame.action,
+                }
+              : undefined,
             timestamp: msg.timestamp || now
           }));
 
@@ -368,6 +503,11 @@ export function useAIOSChat() {
       } else {
         const lastParsed = historyData.parsedHistory?.slice().reverse().find((m) => m.role === 'assistant' && m.parsedFrame?.ui);
         if (lastParsed?.parsedFrame?.ui) {
+          setJsonFrame({
+            thought: lastParsed.parsedFrame?.thought,
+            chat: lastParsed.parsedFrame?.chat,
+            ui: lastParsed.parsedFrame?.ui,
+          });
           import('@/services/tml/parser').then(({ StreamingTMLParser }) => {
             const parser = new StreamingTMLParser();
             parser.feed(lastParsed.parsedFrame!.ui!);
@@ -425,6 +565,8 @@ export function useAIOSChat() {
     historyLoading,
     currentMetrics,
     rawStream,
+    jsonFrame,
+    contextPool,
     setInputValue,
     setIsRawMode,
     setIsJsonMode,

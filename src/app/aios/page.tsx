@@ -25,6 +25,8 @@ export default function AIOSPage(): React.ReactElement {
     isJsonMode,
     historyLoading,
     rawStream,
+    jsonFrame,
+    contextPool,
     
     // Actions
     setInputValue,
@@ -64,6 +66,8 @@ export default function AIOSPage(): React.ReactElement {
             isRawMode={isRawMode}
             isJsonMode={isJsonMode}
             rawStream={rawStream}
+            jsonFrame={jsonFrame}
+            contextPool={contextPool}
             onToggleRaw={setIsRawMode}
             onToggleJson={setIsJsonMode}
             inputValue={inputValue}

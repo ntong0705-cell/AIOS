@@ -86,6 +86,7 @@ export class TMLBridgeImpl implements TMLBridge {
     const stream = this.agent.processStream({ message, session });
     let finalSession: ISession | undefined;
     let finalUsage: any = undefined;
+    let finalContextPool: any = undefined;
     let accumulatedReasoning = '';
 
     for await (const event of stream) {
@@ -105,6 +106,7 @@ export class TMLBridgeImpl implements TMLBridge {
         case 'final':
           finalSession = event.session;
           finalUsage = event.usage;
+          finalContextPool = event.contextPool;
           break;
 
         case 'error':
@@ -137,6 +139,7 @@ export class TMLBridgeImpl implements TMLBridge {
           styleHeat: this.calculateStyleHeat(styleUsage),
           usage: finalUsage,
           reasoning: accumulatedReasoning || undefined,
+          contextPool: finalContextPool,
         },
       };
     }

@@ -91,6 +91,7 @@ export async function POST(request: Request): Promise<Response> {
           let finalSession: ISession | undefined;
 
           let lastMetadata: any = null;
+          let lastContextPool: any = null;
 
           for await (const frame of bridge.processTMLStream(sessionId, sanitizedMessage)) {
             const encoder = new TextEncoder();
@@ -116,6 +117,7 @@ export async function POST(request: Request): Promise<Response> {
 
             if (frame.type === 'final' && frame.metadata) {
               lastMetadata = frame.metadata;
+              lastContextPool = frame.metadata.contextPool || null;
               finalSession = bridge['sessions'].get(
                 sessionId || Array.from(bridge['sessions'].keys()).pop() || ''
               );
@@ -128,6 +130,11 @@ export async function POST(request: Request): Promise<Response> {
           if (lastMetadata) {
             const metaString = `\n[METADATA]${JSON.stringify(lastMetadata)}[/METADATA]`;
             controller.enqueue(new TextEncoder().encode(metaString));
+          }
+
+          if (lastContextPool) {
+            const contextString = `\n[CONTEXT_POOL]${JSON.stringify(lastContextPool)}[/CONTEXT_POOL]`;
+            controller.enqueue(new TextEncoder().encode(contextString));
           }
 
           // Append parsed history so clients can inspect structured frames without a separate GET.

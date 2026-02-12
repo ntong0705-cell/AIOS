@@ -172,6 +172,19 @@ export interface ANSIFrame {
     activeRefs?: string[];
     styleHeat?: number;
     reasoning?: string;
+    contextPool?: {
+      requestMessages: Array<{
+        role: string;
+        content: unknown;
+      }>;
+      responseRaw: string;
+      responseFrame?: {
+        thought?: string;
+        chat?: string;
+        ui?: string;
+        action?: Record<string, unknown>;
+      };
+    };
     usage?: {
       prompt_tokens: number;
       completion_tokens: number;
