@@ -25,7 +25,6 @@ export {
 
 // Mutations
 export {
-  sanitizeContextUpdates,
   updateSessionUI,
   addMessageToHistory,
   createUserMessage,
@@ -38,15 +37,11 @@ export {
 // Formatters
 export {
   formatHistoryForPrompt,
-  historyToLangChainMessages,
 } from './formatters';
 
 // Visual Heat
 export {
   calculatePixelDensity,
   calculateVisualHeat,
-  calculateStyleHeat,
-  calculateVisualHeatWithStyle,
-  consumeEnergyWithHeat,
 } from './visual-heat';
-export type { HeatConfig, StyleHeatConfig } from './visual-heat';
+export type { HeatConfig } from './visual-heat';

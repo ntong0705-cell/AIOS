@@ -72,6 +72,8 @@ import { MetabolicExhaustionError } from './errors';
 import { getDiagnostics } from './diagnostics';
 import { calculatePixelDensity } from '@/schemas/constants';
 import { applyBaseMetabolicRate, isEnergyDepleted, forceInterruptMode } from '@/services/session/metabolism';
+import { dehydrateAssistantContent, formatSnapshot } from '@/lib/context-utils';
+import { dehydrateMessages } from './snapshot-inject';
 
 // ==========================================
 // Types
@@ -319,67 +321,25 @@ function buildMessages(
   instructionRole: 'system' | 'developer' = 'system',
   contentParts?: Array<{ type: string; [key: string]: unknown }>
 ): LLMMessage[] {
-  const normalizeContentParts = (content: unknown): LLMContentPart[] => {
-    return Array.isArray(content) ? (content as LLMContentPart[]) : [];
-  };
-
   const messages: LLMMessage[] = [];
 
-  // System message
+  // 1. System message
   messages.push({ role: instructionRole, content: buildSystemPrompt(context, extraInstruction) });
 
-  // Conversation history
+  // 2. Conversation history with DEHYDRATION
+  // We use the shared logic to strip thoughts and old snapshots
   const recentHistory = session.history.slice(-maxHistoryMessages);
-  for (const msg of recentHistory) {
-    if (msg.role === 'user') {
-      if (Array.isArray(msg.content)) {
-        messages.push({ role: 'user', content: normalizeContentParts(msg.content) });
-      } else {
-        messages.push({ role: 'user', content: String(msg.content) });
-      }
-    } else if (msg.role === 'assistant') {
-      if (Array.isArray(msg.content)) {
-        messages.push({ role: 'assistant', content: normalizeContentParts(msg.content) });
-      } else {
-        messages.push({ role: 'assistant', content: String(msg.content) });
-      }
-    } else if (msg.role === 'developer') {
-      if (Array.isArray(msg.content)) {
-        messages.push({ role: 'developer', content: normalizeContentParts(msg.content) });
-      } else {
-        messages.push({ role: 'developer', content: String(msg.content) });
-      }
-    } else if (msg.role === 'system') {
-      // Defensive guard: old sessions may still contain perception-loop snapshots
-      // persisted as system history entries. Skip them to avoid duplicate injection.
-      if (typeof msg.content === 'string' && msg.content.includes('[PERCEPTION_LOOP_CONTEXT]')) {
-        continue;
-      }
-      if (Array.isArray(msg.content)) {
-        messages.push({ role: 'system', content: normalizeContentParts(msg.content) });
-      } else {
-        messages.push({ role: 'system', content: String(msg.content) });
-      }
-    } else if (msg.role === 'tool') {
-      const toolContent = 'result' in msg ? JSON.stringify(msg.result ?? null) : '';
-      const toolCallId = 'toolCallId' in msg ? msg.toolCallId : undefined;
-      if (toolCallId) {
-        messages.push({
-          role: 'tool',
-          content: toolContent,
-          tool_call_id: toolCallId,
-        });
-      } else {
-        messages.push({
-          role: 'system',
-          content: `Tool result (${('toolName' in msg ? msg.toolName : 'unknown')}): ${toolContent}`,
-        });
-      }
-    }
+  
+  // Convert history to LLMMessage format for dehydration
+  const historyToDehydrate: LLMMessage[] = recentHistory.map(msg => ({
+    role: msg.role as any,
+    content: typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content)
+  }));
 
-  }
+  const dehydratedHistory = dehydrateMessages(historyToDehydrate);
+  messages.push(...dehydratedHistory);
 
-  // Current input (if not already in history)
+  // 3. Current input (if not already in history)
   const lastMessage = recentHistory[recentHistory.length - 1];
   const needsCurrentInput = !lastMessage ||
     lastMessage.role !== 'user' ||
@@ -395,7 +355,7 @@ function buildMessages(
     }
   }
 
-  // Inject snapshot for perception loop at the END for KV Cache optimization
+  // 4. Inject snapshot for perception loop at the END for KV Cache optimization
   // Skip first turn: initial bootstrap input should not include session seed snapshot.
   const shouldInjectSnapshot = session.turnCount > 0;
   const metabolicImpact = extractMetabolicImpact(session);
@@ -568,14 +528,6 @@ export function normalizeSystemFrameResponse(raw: string): { json: string; frame
   const action = (parsed?.action && typeof parsed.action === 'object') ? (parsed.action as Record<string, unknown>) : {};
   const frame = { thought, chat, ui, action };
   return { json: JSON.stringify(frame), frame };
-}
-
-function serializeHistoryFrameWithoutThought(frame: { chat: string; ui: string; action: Record<string, unknown> }): string {
-  return JSON.stringify({
-    chat: frame.chat,
-    ui: frame.ui,
-    action: frame.action,
-  });
 }
 
 // ==========================================
@@ -804,7 +756,7 @@ export class TMLAgent {
     session = addMessageToHistory(
       session,
       createAssistantMessage(
-        serializeHistoryFrameWithoutThought({
+        dehydrateAssistantContent({
           chat: normalized.frame.chat,
           ui: normalized.frame.ui,
           action: normalized.frame.action,
@@ -1050,13 +1002,12 @@ export class TMLAgent {
     // 7. Update session
     session = updateSessionWithTML(session, tmlState);
     
-    // CRITICAL FIX: Save the FULL accumulatedContent (JSON) to history, 
-    // not just chatContent. This allows the model to see its own past 
-    // thoughts and UI markup in the next turn's context.
+    // CRITICAL FIX: Save the dehydrated content to history.
+    // This allows the model to see its own past results while keeping context stable.
     session = addMessageToHistory(
       session,
       createAssistantMessage(
-        serializeHistoryFrameWithoutThought({
+        dehydrateAssistantContent({
           chat: normalizedFinal.frame.chat,
           ui: normalizedFinal.frame.ui,
           action: normalizedFinal.frame.action,

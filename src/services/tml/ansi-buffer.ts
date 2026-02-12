@@ -3,7 +3,7 @@
  * A 30x20 physical terminal buffer for rendering TML content.
  */
 
-import { ANSI_ESCAPE_CODES, ANSI_RESET } from '@/schemas/constants';
+import { ANSI_ESCAPE_CODES, ANSI_RESET, TERMINAL } from '@/schemas/constants';
 import { getStringWidth, cropString } from '@/lib/char-utils';
 import { getTMLDiagnostics } from './diagnostics-sink';
 
@@ -33,8 +33,8 @@ export class AnsiBuffer {
   private defaultStyle: AnsiStyle;
 
   constructor(width?: number, height?: number, traceId?: string) {
-    this.width = width ?? 30;
-    this.height = height ?? 20;
+    this.width = width ?? TERMINAL.WIDTH;
+    this.height = height ?? TERMINAL.HEIGHT;
     this.traceId = traceId;
     this.defaultStyle = {};
     this.buffer = this.createEmptyBuffer();

@@ -490,11 +490,6 @@ export function registerTagRenderer(name: string, renderer: TagRenderer): void {
   tagRenderers[name] = renderer;
 }
 
-/** Check if text is whitespace-only */
-function isWhitespaceOnly(text: string): boolean {
-  return /^\s*$/.test(text);
-}
-
 /** Calculate the actual height used by a tag based on its children */
 export function calculateTagHeight(tag: TMLTag, availableHeight: number): number {
   const explicitHeight = tag.attributes.height ? parseInt(tag.attributes.height, 10) : undefined;

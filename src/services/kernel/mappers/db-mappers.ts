@@ -10,6 +10,7 @@ import type { ISession, IUIState, SystemMode } from '@/schemas/core';
 import type { Message, UserMessage, AssistantMessage, ToolMessage, SystemMessage } from '@/schemas/agent';
 import type { Session, Message as DBMessage } from '@/db/schema';
 import { createDefaultUIState } from '@/services/session/factory';
+import { safeJsonParse as safeJsonParseBase } from '@/lib/utils';
 
 // ==========================================
 // Safe JSON Parsing Utilities
@@ -23,11 +24,7 @@ import { createDefaultUIState } from '@/services/session/factory';
  */
 export function safeJsonParse<T>(jsonString: string | null | undefined, fallback: T): T {
   if (!jsonString) return fallback;
-  try {
-    return JSON.parse(jsonString) as T;
-  } catch {
-    return fallback;
-  }
+  return safeJsonParseBase<T>(jsonString) ?? fallback;
 }
 
 const CONTENT_JSON_PREFIX = '__aios_json__:';

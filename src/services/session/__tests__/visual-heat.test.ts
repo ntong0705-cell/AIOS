@@ -37,10 +37,10 @@ function createMockSession(energy: number = 100): ISession {
   };
 }
 
-// Create a 600-character snapshot (30x20)
+// Create a 3200-character snapshot (80x40) - matches TERMINAL.CELLS in constants.ts
 function createSnapshot(fillChar: string | null, count: number): string {
   const filled = fillChar ? fillChar.repeat(count) : '';
-  const spaces = ' '.repeat(600 - count);
+  const spaces = ' '.repeat(3200 - count);
   return filled + spaces;
 }
 
@@ -50,7 +50,7 @@ function createSnapshot(fillChar: string | null, count: number): string {
 
 describe('calculatePixelDensity', () => {
   it('should return 0 for empty screen (all spaces)', () => {
-    const snapshot = ' '.repeat(600);
+    const snapshot = ' '.repeat(3200);
     const density = calculatePixelDensity(snapshot);
     expect(density).toBe(0);
   });
@@ -61,28 +61,28 @@ describe('calculatePixelDensity', () => {
   });
 
   it('should return 1 for fully filled screen', () => {
-    const snapshot = '█'.repeat(600);
+    const snapshot = '█'.repeat(3200);
     const density = calculatePixelDensity(snapshot);
     expect(density).toBe(1);
   });
 
   it('should calculate correct density for partial fill', () => {
-    // 300 non-space characters = 50% density
-    const snapshot = createSnapshot('X', 300);
+    // 1600 non-space characters = 50% density
+    const snapshot = createSnapshot('X', 1600);
     const density = calculatePixelDensity(snapshot);
     expect(density).toBe(0.5);
   });
 
   it('should ignore newlines and tabs in density calculation', () => {
-    const snapshot = 'X'.repeat(100) + '\n\n\t\r' + ' '.repeat(496);
+    const snapshot = 'X'.repeat(100) + '\n\n\t\r' + ' '.repeat(3096);
     const density = calculatePixelDensity(snapshot);
-    // Only 100 non-whitespace characters
-    expect(density).toBeCloseTo(100 / 600, 6);
+    // Only 100 non-whitespace characters out of 3200
+    expect(density).toBeCloseTo(100 / 3200, 6);
   });
 
   it('should cap density at 1 for overflow', () => {
-    // More than 600 non-space characters (shouldn't happen but test safety)
-    const snapshot = '█'.repeat(700);
+    // More than 3200 non-space characters (shouldn't happen but test safety)
+    const snapshot = '█'.repeat(3500);
     const density = calculatePixelDensity(snapshot);
     expect(density).toBe(1);
   });
@@ -100,57 +100,57 @@ describe('calculateVisualHeat', () => {
   };
 
   it('should calculate base heat for empty screen with tokens', () => {
-    const snapshot = ' '.repeat(600);
+    const snapshot = ' '.repeat(3200);
     const heat = calculateVisualHeat(snapshot, 10, defaultConfig);
     // tokens × tokenWeight = 10 × 0.1 = 1
     expect(heat).toBeCloseTo(1, 2);
   });
 
   it('should calculate heat with pixel contribution', () => {
-    // 300 characters at 50% density
-    const snapshot = createSnapshot('X', 300);
+    // 1600 characters at 50% density
+    const snapshot = createSnapshot('X', 1600);
     const heat = calculateVisualHeat(snapshot, 10, defaultConfig);
     // tokenHeat = 10 × 0.1 = 1
-    // pixelHeat = 300 × 0.5 × 0.05 = 7.5
-    // total = 8.5
-    expect(heat).toBeCloseTo(8.5, 2);
+    // pixelHeat = 1600 × 0.5 × 0.05 = 40
+    // total = 41
+    expect(heat).toBeCloseTo(41, 2);
   });
 
   it('should apply high density penalty at 83% density', () => {
-    // 500 █ + 100 spaces = 83.33% density
-    const snapshot = createSnapshot('█', 500);
+    // 2667 █ + 533 spaces = 83.33% density
+    const snapshot = createSnapshot('█', 2667);
     const heat = calculateVisualHeat(snapshot, 0, defaultConfig);
-    // density = 500/600 = 0.8333
-    // charCount = 500
+    // density = 2667/3200 = 0.8333
+    // charCount = 2667
     // tokenHeat = 0
-    // pixelHeat = 500 × 0.8333 × 0.05 = 20.833
+    // pixelHeat = 2667 × 0.8333 × 0.05 = 111.1
     // penalty = (0.8333 - 0.8) × 100 = 3.333
-    // total = 24.166
-    expect(heat).toBeGreaterThan(20);
-    expect(snapshot.replace(/ /g, '').length).toBe(500);
-    expect(calculatePixelDensity(snapshot)).toBeCloseTo(500 / 600, 4);
+    // total = 114.4 (capped at 100)
+    expect(heat).toBe(100);
+    expect(snapshot.replace(/ /g, '').length).toBe(2667);
+    expect(calculatePixelDensity(snapshot)).toBeCloseTo(2667 / 3200, 4);
   });
 
   it('should not apply penalty below threshold', () => {
-    // 480 characters = 80% density (exactly at threshold, no penalty)
-    const snapshot = createSnapshot('X', 480);
+    // 2560 characters = 80% density (exactly at threshold, no penalty)
+    const snapshot = createSnapshot('X', 2560);
     const heat = calculateVisualHeat(snapshot, 0, defaultConfig);
     // density = 0.8, no penalty
-    // pixelHeat = 480 × 0.8 × 0.05 = 19.2
-    expect(heat).toBeCloseTo(19.2, 2);
+    // pixelHeat = 2560 × 0.8 × 0.05 = 102.4 (capped at 100)
+    expect(heat).toBe(100);
   });
 
   it('should cap heat at 100', () => {
     // Extreme case: full screen with many tokens
-    const snapshot = '█'.repeat(600);
+    const snapshot = '█'.repeat(3200);
     const heat = calculateVisualHeat(snapshot, 1000, defaultConfig);
     expect(heat).toBe(100);
   });
 
   it('should use default config when not provided', () => {
-    const snapshot = createSnapshot('X', 300);
+    const snapshot = createSnapshot('X', 1600);
     const heat = calculateVisualHeat(snapshot, 10);
-    expect(heat).toBeCloseTo(8.5, 2);
+    expect(heat).toBeCloseTo(41, 2);
   });
 
   it('should respect custom config values', () => {
@@ -159,12 +159,12 @@ describe('calculateVisualHeat', () => {
       pixelWeight: 0.1,
       densityThreshold: 0.9,
     };
-    const snapshot = createSnapshot('X', 300);
+    const snapshot = createSnapshot('X', 1600);
     const heat = calculateVisualHeat(snapshot, 10, customConfig);
     // tokenHeat = 10 × 0.2 = 2
-    // pixelHeat = 300 × 0.5 × 0.1 = 15
-    // total = 17 (no penalty since 0.5 < 0.9)
-    expect(heat).toBeCloseTo(17, 2);
+    // pixelHeat = 1600 × 0.5 × 0.1 = 80
+    // total = 82 (no penalty since 0.5 < 0.9)
+    expect(heat).toBeCloseTo(82, 2);
   });
 });
 
@@ -175,7 +175,7 @@ describe('calculateVisualHeat', () => {
 describe('consumeEnergyWithHeat', () => {
   it('should reduce session energy after consumption', () => {
     const session = createMockSession(100);
-    const snapshot = createSnapshot('X', 300);
+    const snapshot = createSnapshot('X', 1600);
 
     const updatedSession = consumeEnergyWithHeat(session, 10, snapshot);
 
@@ -187,9 +187,9 @@ describe('consumeEnergyWithHeat', () => {
     const session2 = createMockSession(100);
 
     // Low density screen
-    const lowDensitySnapshot = createSnapshot('X', 100);
+    const lowDensitySnapshot = createSnapshot('X', 500);
     // High density screen
-    const highDensitySnapshot = createSnapshot('█', 500);
+    const highDensitySnapshot = createSnapshot('█', 2667);
 
     const updated1 = consumeEnergyWithHeat(session1, 10, lowDensitySnapshot);
     const updated2 = consumeEnergyWithHeat(session2, 10, highDensitySnapshot);
@@ -200,7 +200,7 @@ describe('consumeEnergyWithHeat', () => {
 
   it('should not go below 0 energy', () => {
     const session = createMockSession(5);
-    const snapshot = '█'.repeat(600);
+    const snapshot = '█'.repeat(3200);
 
     const updatedSession = consumeEnergyWithHeat(session, 1000, snapshot);
 
@@ -212,9 +212,9 @@ describe('consumeEnergyWithHeat', () => {
     const session2 = createMockSession(100);
 
     // Just below threshold (79%)
-    const belowThreshold = createSnapshot('X', 474); // 474/600 = 0.79
+    const belowThreshold = createSnapshot('X', 2528); // 2528/3200 = 0.79
     // Just above threshold (81%)
-    const aboveThreshold = createSnapshot('X', 486); // 486/600 = 0.81
+    const aboveThreshold = createSnapshot('X', 2592); // 2592/3200 = 0.81
 
     const updated1 = consumeEnergyWithHeat(session1, 10, belowThreshold);
     const updated2 = consumeEnergyWithHeat(session2, 10, aboveThreshold);
@@ -225,7 +225,7 @@ describe('consumeEnergyWithHeat', () => {
 
   it('should use custom config when provided', () => {
     const session = createMockSession(100);
-    const snapshot = createSnapshot('X', 300);
+    const snapshot = createSnapshot('X', 1600);
 
     const customConfig: Partial<HeatConfig> = {
       tokenWeight: 0.5, // Higher token weight

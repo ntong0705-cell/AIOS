@@ -29,12 +29,12 @@ import {
 } from '@/services/tml/pipeline';
 import {
   injectSnapshot,
-  createPerceptionBlock,
   extractSnapshotFromBlock,
   convertTMLMessagesToLLMMessages,
   attachSnapshotToMessage,
   type LLMMessage,
 } from '@/services/kernel/snapshot-inject';
+import { createPerceptionBlock } from '@/lib/context-utils';
 import type { TMLMessage } from '@/schemas/tml';
 
 // ==========================================
@@ -54,7 +54,7 @@ describe('Snapshot Injection', () => {
       expect(result).toEqual(messages);
     });
 
-    it('should inject snapshot after system prompt', () => {
+    it('should inject snapshot at the end (Tail Injection)', () => {
       const messages: LLMMessage[] = [
         { role: 'system', content: 'System prompt' },
         { role: 'user', content: 'Hello' },
@@ -65,14 +65,14 @@ describe('Snapshot Injection', () => {
 
       expect(result).toHaveLength(3);
       expect(result[0]).toEqual({ role: 'system', content: 'System prompt' });
-      expect(result[1].role).toBe('system');
-      expect(result[1].content).toContain('[SNAPSHOT]');
-      expect(result[1].content).toContain('Test Snapshot');
-      expect(result[1].content).toContain('[/SNAPSHOT]');
-      expect(result[2]).toEqual({ role: 'user', content: 'Hello' });
+      expect(result[1]).toEqual({ role: 'user', content: 'Hello' });
+      expect(result[2].role).toBe('system');
+      expect(result[2].content).toContain('[SNAPSHOT]');
+      expect(result[2].content).toContain('Test Snapshot');
+      expect(result[2].content).toContain('[/SNAPSHOT]');
     });
 
-    it('should inject at beginning if no system prompt', () => {
+    it('should handle messages without system prompt', () => {
       const messages: LLMMessage[] = [
         { role: 'user', content: 'Hello' },
       ];
@@ -81,31 +81,31 @@ describe('Snapshot Injection', () => {
       const result = injectSnapshot(messages, snapshot);
 
       expect(result).toHaveLength(2);
-      expect(result[0].role).toBe('system');
-      expect(result[0].content).toContain('[SNAPSHOT]');
-      expect(result[1]).toEqual({ role: 'user', content: 'Hello' });
+      expect(result[0]).toEqual({ role: 'user', content: 'Hello' });
+      expect(result[1].role).toBe('system');
+      expect(result[1].content).toContain('[SNAPSHOT]');
     });
 
-    it('should format snapshot to 30x20 constraints', () => {
+    it('should format snapshot to 80x40 constraints', () => {
       const messages: LLMMessage[] = [
         { role: 'system', content: 'System' },
       ];
-      // Create a snapshot with more than 20 lines and lines longer than 30 chars
-      const snapshot = Array(25).fill('A'.repeat(40)).join('\n');
+      // Create a snapshot with more than 40 lines and lines longer than 80 chars
+      const snapshot = Array(50).fill('A'.repeat(100)).join('\n');
 
       const result = injectSnapshot(messages, snapshot);
 
-      const injectedContent = result[1].content;
+      const injectedContent = result[result.length - 1].content;
       // Extract just the snapshot part
-      const snapshotMatch = injectedContent.match(/\[SNAPSHOT\]\n([\s\S]*?)\n\[\/SNAPSHOT\]/);
+      const snapshotMatch = (injectedContent as string).match(/\[SNAPSHOT\]\n([\s\S]*?)\n\[\/SNAPSHOT\]/);
       expect(snapshotMatch).toBeTruthy();
       
       const snapshotLines = snapshotMatch![1].split('\n');
-      expect(snapshotLines.length).toBeLessThanOrEqual(20);
+      expect(snapshotLines.length).toBeLessThanOrEqual(40);
 
-      // Each line should be at most 30 chars (padded)
+      // Each line should be at most 80 chars (padded)
       for (const line of snapshotLines) {
-        expect(line.length).toBeLessThanOrEqual(30);
+        expect(line.length).toBe(80);
       }
     });
   });
@@ -194,8 +194,8 @@ describe('Snapshot Injection', () => {
 
       const result = attachSnapshotToMessage(message, snapshot);
 
-      // Snapshot is formatted (padded to 30 chars)
-      expect(result.snapshot).toBe('Test                          ');
+      // Snapshot is formatted (padded to 80 chars)
+      expect(result.snapshot).toBe('Test'.padEnd(80));
       expect(result.role).toBe('assistant');
       expect(result.content).toBe('Hello');
     });
@@ -207,11 +207,11 @@ describe('Snapshot Injection', () => {
         timestamp: 1,
       };
       // Long line that should be truncated
-      const snapshot = 'A'.repeat(50);
+      const snapshot = 'A'.repeat(100);
 
       const result = attachSnapshotToMessage(message, snapshot);
 
-      expect(result.snapshot!.length).toBeLessThanOrEqual(30);
+      expect(result.snapshot!.length).toBeLessThanOrEqual(80);
     });
   });
 });
@@ -351,7 +351,7 @@ describe('Visual Heat Calculation', () => {
 
   describe('calculatePixelDensity', () => {
     it('should calculate pixel density from non-space characters', () => {
-      // 100 non-space chars in 600 total cells = ~0.167
+      // 100 non-space chars in 3200 total cells = ~0.03125
       const result = calculatePixelDensity(100);
 
       expect(result).toBeGreaterThan(0);
@@ -359,8 +359,8 @@ describe('Visual Heat Calculation', () => {
     });
 
     it('should return 1.0 for max density', () => {
-      // 600+ non-space chars should cap at 1.0
-      const result = calculatePixelDensity(700);
+      // 3200+ non-space chars should cap at 1.0
+      const result = calculatePixelDensity(3500);
 
       expect(result).toBe(1.0);
     });
@@ -569,10 +569,10 @@ describe('TML Perception Loop Flow', () => {
     ];
     const messagesWithSnapshot = injectSnapshot(messages, initialSnapshot);
 
-    // 4. Verify snapshot was injected
+    // 4. Verify snapshot was injected at the end
     expect(messagesWithSnapshot).toHaveLength(3);
-    expect(messagesWithSnapshot[1].content).toContain('[SNAPSHOT]');
-    expect(messagesWithSnapshot[1].content).toContain(initialSnapshot!);
+    expect(messagesWithSnapshot[2].content).toContain('[SNAPSHOT]');
+    expect(messagesWithSnapshot[2].content).toContain(initialSnapshot!);
 
     // 5. Simulate LLM response with TML
     const llmResponse = `<Box border="single" title="Status">
@@ -636,7 +636,7 @@ describe('TML Perception Loop Flow', () => {
     ];
     const messagesWithSnapshot = injectSnapshot(messages, turn1State.snapshot);
 
-    expect(messagesWithSnapshot[1].content).toContain('Turn 1 Snapshot');
+    expect(messagesWithSnapshot[2].content).toContain('Turn 1 Snapshot');
 
     // Turn 2 response
     const turn2TML = '<Box border="double">Turn 2</Box>';

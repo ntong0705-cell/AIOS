@@ -4,8 +4,9 @@
  */
 
 import { getStringWidth, cropString, wrapText, padToWidth } from '@/lib/char-utils';
+import { BORDER_CHARS } from '@/schemas/constants';
 
-export { getStringWidth, cropString, wrapText, padToWidth };
+export { getStringWidth, cropString, wrapText, padToWidth, BORDER_CHARS };
 
 /**
  * Truncate text with an ellipsis if it exceeds maxWidth.
@@ -36,14 +37,6 @@ export function cropToDimensions(text: string, width: number, height: number): s
 
   return croppedLines.join('\n');
 }
-
-/** Border character sets */
-export const BORDER_CHARS = {
-  single: { topLeft: '┌', topRight: '┐', bottomLeft: '└', bottomRight: '┘', horizontal: '─', vertical: '│' },
-  double: { topLeft: '╔', topRight: '╗', bottomLeft: '╚', bottomRight: '╝', horizontal: '═', vertical: '║' },
-  round: { topLeft: '╭', topRight: '╮', bottomLeft: '╰', bottomRight: '╯', horizontal: '─', vertical: '│' },
-  classic: { topLeft: '+', topRight: '+', bottomLeft: '+', bottomRight: '+', horizontal: '-', vertical: '|' },
-};
 
 /**
  * Get border characters for a specific style.

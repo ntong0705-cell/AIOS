@@ -38,7 +38,7 @@ describe('Snapshot Perception Loop', () => {
       expect(timestamp).toBeLessThanOrEqual(after);
     });
 
-    it('should format snapshot to 30x20', () => {
+    it('should format snapshot to 80x40', () => {
       const longSnapshot = 'A'.repeat(100) + '\n' + 'B'.repeat(100);
       const block = createPerceptionBlock(longSnapshot, 1);
 
@@ -46,24 +46,24 @@ describe('Snapshot Perception Loop', () => {
       const lines = block.split('\n');
       const contentLines = lines.slice(1, -1);
 
-      // Each line should be at most 30 chars
+      // Each line should be at most 80 chars
       contentLines.forEach(line => {
-        expect(line.length).toBeLessThanOrEqual(30);
+        expect(line.length).toBeLessThanOrEqual(80);
       });
 
-      // Should have at most 20 lines
-      expect(contentLines.length).toBeLessThanOrEqual(20);
+      // Should have at most 40 lines
+      expect(contentLines.length).toBeLessThanOrEqual(40);
     });
 
-    it('should pad short lines to 30 characters', () => {
+    it('should pad short lines to 80 characters', () => {
       const shortSnapshot = 'Short';
       const block = createPerceptionBlock(shortSnapshot, 1);
 
       const lines = block.split('\n');
       const contentLine = lines[1]; // First content line after [SNAPSHOT] tag
 
-      expect(contentLine.length).toBe(30);
-      expect(contentLine).toBe('Short'.padEnd(30));
+      expect(contentLine.length).toBe(80);
+      expect(contentLine).toBe('Short'.padEnd(80));
     });
   });
 
@@ -224,19 +224,19 @@ Line 2
 
       const result = attachSnapshotToMessage(message, snapshot);
 
-      expect(result.snapshot).toBe(snapshot.padEnd(30));
+      expect(result.snapshot).toBe(snapshot.padEnd(80));
       expect(result.role).toBe('user');
       expect(result.content).toBe('Hello');
     });
 
-    it('should format attached snapshot to 30x20', () => {
+    it('should format attached snapshot to 80x40', () => {
       const message = { role: 'user' as const, content: 'Hello', timestamp: Date.now() };
       const longSnapshot = 'A'.repeat(100);
 
       const result = attachSnapshotToMessage(message, longSnapshot);
 
-      // Should be truncated to 30 chars and padded
-      expect(result.snapshot!.length).toBe(30);
+      // Should be truncated to 80 chars and padded
+      expect(result.snapshot!.length).toBe(80);
     });
   });
 
@@ -316,40 +316,40 @@ Line 2
   });
 
   describe('Snapshot Formatting', () => {
-    it('should truncate long lines to 30 chars', () => {
-      const longLine = 'A'.repeat(50);
+    it('should truncate long lines to 80 chars', () => {
+      const longLine = 'A'.repeat(100);
       const block = createPerceptionBlock(longLine, 1);
 
       const lines = block.split('\n');
       const contentLine = lines[1];
 
-      expect(contentLine.length).toBe(30);
-      expect(contentLine).toBe('A'.repeat(30));
+      expect(contentLine.length).toBe(80);
+      expect(contentLine).toBe('A'.repeat(80));
     });
 
-    it('should truncate more than 20 lines', () => {
-      const manyLines = Array(30).fill('Line').join('\n');
+    it('should truncate more than 40 lines', () => {
+      const manyLines = Array(50).fill('Line').join('\n');
       const block = createPerceptionBlock(manyLines, 1);
 
       const lines = block.split('\n');
-      // [SNAPSHOT] tag, 20 lines, [/SNAPSHOT] tag
+      // [SNAPSHOT] tag, 40 lines, [/SNAPSHOT] tag
       const contentLines = lines.slice(1, -1);
 
-      expect(contentLines.length).toBeLessThanOrEqual(20);
+      expect(contentLines.length).toBeLessThanOrEqual(40);
     });
 
     it('should handle multiline snapshot with mixed lengths', () => {
       const mixedSnapshot = `Short
 ${'Medium length line'}
-${'A'.repeat(50)}`;
+${'A'.repeat(100)}`;
 
       const block = createPerceptionBlock(mixedSnapshot, 1);
       const lines = block.split('\n');
       const contentLines = lines.slice(1, -1);
 
-      // All lines should be exactly 30 chars (padded or truncated)
+      // All lines should be exactly 80 chars (padded or truncated)
       contentLines.forEach(line => {
-        expect(line.length).toBe(30);
+        expect(line.length).toBe(80);
       });
     });
   });

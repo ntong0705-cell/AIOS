@@ -37,7 +37,7 @@ describe('TML End-to-End', () => {
       expect(result[2].role).toBe('user');
     });
 
-    it('should maintain 30x20 constraint across turns', async () => {
+    it('should maintain 80x40 constraint across turns', async () => {
       const session = createTMLSession();
       const parser = new StreamingTMLParser();
 
@@ -50,10 +50,10 @@ describe('TML End-to-End', () => {
         const snapshot = parser.getSnapshot();
         const lines = snapshot.split('\n');
 
-        // Verify 30x20 constraint
-        expect(lines.length).toBeLessThanOrEqual(20);
+        // Verify 80x40 constraint
+        expect(lines.length).toBeLessThanOrEqual(40);
         lines.forEach(line => {
-          expect(line.length).toBeLessThanOrEqual(30);
+          expect(line.length).toBeLessThanOrEqual(80);
         });
 
         parser.reset();
@@ -96,8 +96,8 @@ describe('TML End-to-End', () => {
       // Create a buffer filled with non-space characters (>80% density)
       const buffer = new AnsiBuffer();
       // Fill entire buffer with X's (100% density)
-      for (let y = 0; y < 20; y++) {
-        buffer.writeLine(y, 'X'.repeat(30), 0);
+      for (let y = 0; y < 40; y++) {
+        buffer.writeLine(y, 'X'.repeat(80), 0);
       }
       const denseSnapshot = buffer.snapshot();
       const tokenCount = 10;
@@ -108,7 +108,7 @@ describe('TML End-to-End', () => {
       const heat = calculateVisualHeat(tokenCount, pixelDensity);
 
       // Should have heat due to density
-      // With 100% density (600 non-space chars):
+      // With 100% density (3200 non-space chars):
       // heat = 10 * 0.1 + 1.0 * 100 * 0.05 = 1 + 5 = 6
       expect(heat).toBeGreaterThan(5);
       expect(isHighDensity(pixelDensity)).toBe(true);
@@ -117,10 +117,10 @@ describe('TML End-to-End', () => {
     it('should calculate pixel density correctly', () => {
       // Empty: 0 non-space chars
       expect(calculatePixelDensity(0)).toBe(0);
-      // Half full: 300 non-space chars out of 600 total
-      expect(calculatePixelDensity(300)).toBe(0.5);
-      // Full: 600 non-space chars
-      expect(calculatePixelDensity(600)).toBe(1);
+      // Half full: 1600 non-space chars out of 3200 total
+      expect(calculatePixelDensity(1600)).toBe(0.5);
+      // Full: 3200 non-space chars
+      expect(calculatePixelDensity(3200)).toBe(1);
     });
   });
 
@@ -187,26 +187,26 @@ describe('TML End-to-End', () => {
   });
 
   describe('Physical Constraints', () => {
-    it('should hard-clip content exceeding 30x20', async () => {
+    it('should hard-clip content exceeding 80x40', async () => {
       const buffer = new AnsiBuffer();
 
       // Try to write beyond boundaries
-      buffer.writeLine(25, 'This should be clipped', 0); // y=25 > 20
-      buffer.writeLine(5, 'x'.repeat(50), 0); // x+len > 30
+      buffer.writeLine(45, 'This should be clipped', 0); // y=45 > 40
+      buffer.writeLine(5, 'x'.repeat(100), 0); // x+len > 80
 
       const snapshot = buffer.snapshot();
       const lines = snapshot.split('\n');
 
-      // Should be exactly 20 lines
-      expect(lines.length).toBe(20);
+      // Should be exactly 40 lines
+      expect(lines.length).toBe(40);
 
-      // Each line should be exactly 30 chars
+      // Each line should be exactly 80 chars
       lines.forEach(line => {
-        expect(line.length).toBeLessThanOrEqual(30);
+        expect(line.length).toBeLessThanOrEqual(80);
       });
 
-      // Line 25 should not exist (0-indexed, so lines[25] is the 26th line)
-      expect(lines[25]).toBeUndefined();
+      // Line 45 should not exist
+      expect(lines[45]).toBeUndefined();
     });
 
     it('should handle wide characters correctly', async () => {
@@ -218,36 +218,36 @@ describe('TML End-to-End', () => {
       const firstLine = snapshot.split('\n')[0];
 
       // Should handle wide chars without exceeding bounds
-      expect(firstLine.length).toBeLessThanOrEqual(30);
+      expect(firstLine.length).toBeLessThanOrEqual(80);
     });
 
     it('should clip wide characters at right edge', () => {
       const buffer = new AnsiBuffer();
 
-      // Write at position 29 (last column), wide char should be clipped
-      const result = buffer.write(29, 0, '中'); // CJK char is 2 columns
+      // Write at position 79 (last column), wide char should be clipped
+      const result = buffer.write(79, 0, '中'); // CJK char is 2 columns
 
       // Should return 0 because wide char doesn't fit
       expect(result).toBe(0);
     });
 
-    it('should enforce 30x20 in StreamingTMLParser', () => {
+    it('should enforce 80x40 in StreamingTMLParser', () => {
       const parser = new StreamingTMLParser();
 
       // Create TML that would exceed bounds
-      const longTML = '<Box>' + 'A'.repeat(1000) + '</Box>';
+      const longTML = '<Box>' + 'A'.repeat(4000) + '</Box>';
       parser.feed(longTML);
       parser.flush();
 
       const snapshot = parser.getSnapshot();
       const lines = snapshot.split('\n');
 
-      // Should be constrained to 20 lines
-      expect(lines.length).toBeLessThanOrEqual(20);
+      // Should be constrained to 40 lines
+      expect(lines.length).toBeLessThanOrEqual(40);
 
-      // Each line should be constrained to 30 chars
+      // Each line should be constrained to 80 chars
       lines.forEach(line => {
-        expect(line.length).toBeLessThanOrEqual(30);
+        expect(line.length).toBeLessThanOrEqual(80);
       });
     });
   });

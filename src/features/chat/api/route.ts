@@ -21,11 +21,15 @@ import { createSession, incrementTurn } from '@/services/session/factory';
 import { InMemorySessionStore } from '@/services/stores/memory';
 import { DrizzleSessionStore } from '@/services/stores/drizzle';
 import { initializeDatabase, isDatabaseInitialized } from '@/db';
+import { dehydrateMessages, injectSnapshot } from '@/services/kernel/snapshot-inject';
+import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
 
 const siliconflow = createOpenAI({
   apiKey: process.env.SILICONFLOW_API_KEY || process.env.OPENAI_API_KEY,
   baseURL: process.env.AIOS_BASE_URL || 'https://api.siliconflow.cn/v1',
 });
+
+const model = siliconflow(process.env.AIOS_MODEL || 'Pro/MiniMaxAI/MiniMax-M2.1');
 
 export const maxDuration = 60;
 
@@ -137,33 +141,37 @@ export async function POST(req: Request) {
     const inputMessages = messages || (message ? [{ role: 'user', content: message }] : []);
     
     // Construct optimized message list for KV Cache
-    const optimizedMessages: any[] = [
-      { role: 'system', content: "You are the AIOS Kernel. Output JSON with {thought, chat, ui}." }
+    // 1. System Prompt
+    const systemMessage = { 
+      role: 'system' as const, 
+      content: TML_SYSTEM_PROMPT 
+    };
+
+    // 2. Build history with REAL-TIME OFFLOAD
+    // Use the shared dehydration logic to strip thoughts and ensure clean history
+    const history = inputMessages.slice(0, -1);
+    const dehydratedHistory = dehydrateMessages(history);
+
+    // 3. Current User Message
+    const lastUserMsg = inputMessages[inputMessages.length - 1];
+
+    // 4. Assemble Base Context
+    const baseMessages = [
+      systemMessage,
+      ...dehydratedHistory,
+      lastUserMsg
     ];
 
-    // Build history with snapshots
-    const history = inputMessages.slice(0, -1);
-    for (const msg of history) {
-      optimizedMessages.push(msg);
-      if (msg.snapshot) {
-        optimizedMessages.push({
-          role: 'system',
-          content: `\n\n[PERCEPTION_LOOP_CONTEXT]\n[SNAPSHOT]\n${msg.snapshot}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`
-        });
-      }
-    }
-
-    // Add current user message
-    const lastUserMsg = inputMessages[inputMessages.length - 1];
-    optimizedMessages.push(lastUserMsg);
-
-    // Append CURRENT snapshot at the very end (Optimization: Append mode)
-    if (currentSnapshot) {
-      optimizedMessages.push({
-        role: 'system',
-        content: `\n\n[PERCEPTION_LOOP_CONTEXT]\n[SNAPSHOT]\n${currentSnapshot}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`
-      });
-    }
+    // 5. Inject Snapshot at Tail (Perception Injection)
+    // This uses the standard injector which adds Clip Events, Debug Info, and Active Refs
+    const optimizedMessages = injectSnapshot(
+      baseMessages,
+      currentSnapshot,
+      undefined, // registry (not available in route context yet)
+      session,
+      undefined, // metabolic (will be tracked in stream)
+      'end'      // Explicitly request tail injection
+    );
 
     // Track token consumption for metabolism
     let totalTokens = 0;

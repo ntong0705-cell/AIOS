@@ -5,6 +5,8 @@ import useSWR from 'swr';
 import { storage } from '@/lib/storage';
 import { parse } from 'partial-json-parser';
 import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
+import { TERMINAL } from '@/schemas/constants';
+import { formatSnapshot, dehydrateAssistantContent } from '@/lib/context-utils';
 
 // ==========================================
 // Types
@@ -175,8 +177,7 @@ const createInitialContextPool = (): ContextPoolData => ({
 });
 
 const formatSnapshotPreview = (snapshot: string): string => {
-  const lines = snapshot.split('\n').slice(0, 20);
-  const normalized = lines.map((line) => line.slice(0, 30).padEnd(30)).join('\n');
+  const normalized = formatSnapshot(snapshot);
   return `\n\n[PERCEPTION_LOOP_CONTEXT]\n[SNAPSHOT]\n${normalized}\n[/SNAPSHOT]\n[/PERCEPTION_LOOP_CONTEXT]`;
 };
 
@@ -191,9 +192,21 @@ const createRequestMessagesFromChat = (
 
   for (const msg of history) {
     if (msg.role !== 'user' && msg.role !== 'assistant') continue;
+    
+    let content = msg.content;
+    
+    // Client-side Dehydration for accurate Context Pool preview
+    if (msg.role === 'assistant' && msg.frame) {
+      content = dehydrateAssistantContent({
+        chat: msg.frame.chat || '',
+        ui: msg.frame.ui || ''
+        // thought is offloaded
+      });
+    }
+
     requestMessages.push({
       role: msg.role,
-      content: msg.content,
+      content,
     });
   }
 
@@ -204,7 +217,8 @@ const createRequestMessagesFromChat = (
   // UX preview parity with backend: append one perception snapshot after user
   // from turn 2 onward (first turn has no snapshot injection).
   const hasAssistantHistory = history.some((msg) => msg.role === 'assistant');
-  if (hasAssistantHistory && currentSnapshot && currentSnapshot.trim().length > 0) {
+  const hasCurrentUserInput = Boolean(currentUserInput && currentUserInput.trim());
+  if (hasAssistantHistory && hasCurrentUserInput && currentSnapshot && currentSnapshot.trim().length > 0) {
     requestMessages.push({
       role: 'system',
       content: formatSnapshotPreview(currentSnapshot),
@@ -212,6 +226,27 @@ const createRequestMessagesFromChat = (
   }
 
   return requestMessages;
+};
+
+const createContextPoolFromHistory = (
+  sourceHistory: Array<APIHistoryMessage & { parsedFrame?: ParsedFrame }>
+): ContextPoolData => {
+  const historyMessages = toChatMessages(sourceHistory, Date.now());
+  const requestMessages = createRequestMessagesFromChat(historyMessages);
+  const lastAssistant = [...sourceHistory].reverse().find((msg) => msg.role === 'assistant');
+  const responseRaw = typeof lastAssistant?.content === 'string' ? lastAssistant.content : '';
+  const parsed = lastAssistant?.parsedFrame ?? parseFrameFromRaw(responseRaw) ?? undefined;
+
+  return {
+    requestMessages,
+    responseRaw,
+    responseFrame: {
+      thought: parsed?.thought ?? '',
+      chat: parsed?.chat ?? responseRaw,
+      ui: parsed?.ui ?? '',
+      action: parsed?.action,
+    },
+  };
 };
 
 // ==========================================
@@ -664,14 +699,18 @@ export function useAIOSChat() {
   useEffect(() => {
     if (isLoading) return;
 
-      if (historyData && historySessionId && historySessionId === session?.id && historySessionId !== loadedSessionId) {
+    if (historyData && historySessionId && historySessionId === session?.id && historySessionId !== loadedSessionId) {
         const now = Date.now();
         const sourceHistory = (historyData.parsedHistory && historyData.parsedHistory.length > 0)
           ? historyData.parsedHistory
           : historyData.history;
         const historyMessages = toChatMessages(sourceHistory as Array<APIHistoryMessage & { parsedFrame?: ParsedFrame }>, now);
+        const restoredContextPool = createContextPoolFromHistory(
+          sourceHistory as Array<APIHistoryMessage & { parsedFrame?: ParsedFrame }>
+        );
 
       setMessages(historyMessages);
+      setContextPool(restoredContextPool);
       setSession({ id: historySessionId, created: false });
       setLoadedSessionId(historySessionId);
       storage.set('aios_session_id', historySessionId);

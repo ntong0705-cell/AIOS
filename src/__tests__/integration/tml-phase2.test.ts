@@ -34,7 +34,7 @@ describe('TML Phase 2 Integration', () => {
       expect(refs[0].id).toBe('menu');
       expect(refs[0].x).toBe(0);
       expect(refs[0].y).toBe(0);
-      expect(refs[0].width).toBe(30);
+      expect(refs[0].width).toBe(80);
       expect(refs[0].height).toBeGreaterThan(0);
     });
 
@@ -156,7 +156,7 @@ describe('TML Phase 2 Integration', () => {
         buffer,
         { fg: 'red' },
         [{ type: 'text', content: 'Red Text' }],
-        { x: 0, y: 0, width: 30, height: 20 }
+        { x: 0, y: 0, width: 80, height: 40 }
       );
 
       const output = buffer.render();
@@ -172,7 +172,7 @@ describe('TML Phase 2 Integration', () => {
         buffer,
         { bg: 'blue' },
         [{ type: 'text', content: 'Blue BG' }],
-        { x: 0, y: 0, width: 30, height: 20 }
+        { x: 0, y: 0, width: 80, height: 40 }
       );
 
       const output = buffer.render();
@@ -187,7 +187,7 @@ describe('TML Phase 2 Integration', () => {
         buffer,
         { type: 'bold' },
         [{ type: 'text', content: 'Bold Text' }],
-        { x: 0, y: 0, width: 30, height: 20 }
+        { x: 0, y: 0, width: 80, height: 40 }
       );
 
       const output = buffer.render();
@@ -202,7 +202,7 @@ describe('TML Phase 2 Integration', () => {
         buffer,
         { fg: '#FF0000' },
         [{ type: 'text', content: 'Hex Red' }],
-        { x: 0, y: 0, width: 30, height: 20 }
+        { x: 0, y: 0, width: 80, height: 40 }
       );
 
       const output = buffer.render();
@@ -400,18 +400,18 @@ describe('TML Phase 2 Integration', () => {
       expect(frame).toContain('Bold Text');
     });
 
-    it('should maintain 30x20 constraints', () => {
+    it('should maintain 80x40 constraints', () => {
       const parser = new StreamingTMLParser();
 
-      parser.feed('<Box>'.repeat(50));
+      parser.feed('<Box>'.repeat(100));
       parser.flush();
 
       const snapshot = parser.getSnapshot();
       const lines = snapshot.split('\n');
 
-      expect(lines.length).toBeLessThanOrEqual(20);
+      expect(lines.length).toBeLessThanOrEqual(40);
       lines.forEach(line => {
-        expect(line.length).toBeLessThanOrEqual(30);
+        expect(line.length).toBeLessThanOrEqual(80);
       });
     });
   });
@@ -461,7 +461,7 @@ function calculateTestHeat(usage: StyleUsage): number {
 
   const brightPenalty = (usage.brightColors / usage.totalCells) * 50;
   const effectPenalty = (usage.effects / usage.totalCells) * 100;
-  const baseHeat = (usage.totalCells / 600) * 100;
+  const baseHeat = (usage.totalCells / 3200) * 100;
 
   return Math.min(100, Math.round(baseHeat + brightPenalty + effectPenalty));
 }

@@ -11,18 +11,18 @@
 
 /**
  * Terminal dimensions - these are HARD CONSTRAINTS that cannot be violated.
- * The system operates within a 30x20 character grid (600 cells total).
+ * The system operates within an 80x40 character grid (3200 cells total).
  *
  * Design Principle: "Physicalism" - the terminal is a physical device with
  * immutable boundaries. Content exceeding these bounds is HARD-CLIPPED.
  */
 export const TERMINAL = {
-  /** Width in characters (columns) - 30 chars */
-  WIDTH: 30,
-  /** Height in characters (rows) - 20 rows */
-  HEIGHT: 20,
+  /** Width in characters (columns) - 80 chars */
+  WIDTH: 80,
+  /** Height in characters (rows) - 40 rows */
+  HEIGHT: 40,
   /** Total cell count (WIDTH × HEIGHT) */
-  CELLS: 600,
+  CELLS: 3200,
 } as const;
 
 /** Terminal dimension type derived from constants */
@@ -145,6 +145,11 @@ export const BORDER_CHARS = {
     topLeft: '╭', topRight: '╮',
     bottomLeft: '╰', bottomRight: '╯',
     horizontal: '─', vertical: '│',
+  },
+  classic: {
+    topLeft: '+', topRight: '+',
+    bottomLeft: '+', bottomRight: '+',
+    horizontal: '-', vertical: '|',
   },
   none: {
     topLeft: '', topRight: '',
@@ -316,22 +321,6 @@ export const REF_SYMBOLS = {
 // ==========================================
 
 /**
- * Calculate visual heat from token count and pixel density
- *
- * @param tokenCount - Number of tokens in the response
- * @param pixelDensity - Ratio of non-space chars (0.0 - 1.0)
- * @returns Visual heat score (0 - 100)
- */
-export function calculateVisualHeat(
-  tokenCount: number,
-  pixelDensity: number
-): number {
-  const tokenCost = tokenCount * METABOLISM.TOKEN_WEIGHT;
-  const densityCost = pixelDensity * 100 * METABOLISM.PIXEL_WEIGHT;
-  return Math.min(tokenCost + densityCost, METABOLISM.MAX_HEAT);
-}
-
-/**
  * Check if pixel density exceeds the high-density threshold
  *
  * @param pixelDensity - Ratio of non-space chars (0.0 - 1.0)
@@ -341,15 +330,9 @@ export function isHighDensity(pixelDensity: number): boolean {
   return pixelDensity > METABOLISM.DENSITY_THRESHOLD;
 }
 
-/**
- * Calculate total cells used in a snapshot
- *
- * @param nonSpaceChars - Count of non-space characters
- * @returns Pixel density ratio (0.0 - 1.0)
- */
-export function calculatePixelDensity(nonSpaceChars: number): number {
-  return Math.min(nonSpaceChars / TERMINAL.CELLS, 1.0);
-}
+// Re-export visual heat calculations from visual-heat service
+// These are the canonical implementations
+export { calculateVisualHeat, calculatePixelDensity } from '@/services/session/visual-heat';
 
 /**
  * Validate that dimensions fit within terminal bounds

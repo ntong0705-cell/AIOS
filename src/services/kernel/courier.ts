@@ -404,47 +404,6 @@ export class Courier {
     }
 
     /**
-     * Generate a system heartbeat receipt for idle state.
-     * Returns a minimal TML receipt indicating system is alive.
-     */
-    public generateHeartbeatReceipt(): Receipt {
-        const timestamp = Date.now();
-        const mailId = `heartbeat_${timestamp}`;
-        const heartbeatTML = '<Box border="single"><Text>AIOS Heartbeat</Text></Box>';
-
-        return {
-            mailId,
-            sessionId: 'system',
-            success: true,
-            status: 'completed',
-            content: heartbeatTML,
-            data: { type: 'heartbeat', timestamp },
-            timestamp
-        };
-    }
-
-    /**
-     * Generate heartbeat if system is idle (no pending mails).
-     * Called by daemon when no mails to process.
-     * @returns Heartbeat receipt if idle, null otherwise
-     */
-    public generateHeartbeatIfIdle(): Receipt | null {
-        const inboxDir = path.join(this.busDir, 'inbox');
-
-        // Check if inbox is empty
-        if (!fs.existsSync(inboxDir)) {
-            return this.generateHeartbeatReceipt();
-        }
-
-        const pendingMails = fs.readdirSync(inboxDir).filter(f => f.endsWith('.mail'));
-        if (pendingMails.length === 0) {
-            return this.generateHeartbeatReceipt();
-        }
-
-        return null;
-    }
-
-    /**
      * Clean up old receipts to enforce retention limit.
      * Keeps only the most recent MAX_RECEIPT_RETENTION receipts.
      */

@@ -3,26 +3,10 @@
  * Color conversion tools for ANSI color support.
  */
 
-/** Built-in color name to ANSI code mapping */
-export const NAMED_COLORS: Record<string, string> = {
-  black: '\u001b[30m',
-  red: '\u001b[31m',
-  green: '\u001b[32m',
-  yellow: '\u001b[33m',
-  blue: '\u001b[34m',
-  magenta: '\u001b[35m',
-  cyan: '\u001b[36m',
-  white: '\u001b[37m',
-  gray: '\u001b[90m',
-  grey: '\u001b[90m',
-  brightRed: '\u001b[91m',
-  brightGreen: '\u001b[92m',
-  brightYellow: '\u001b[93m',
-  brightBlue: '\u001b[94m',
-  brightMagenta: '\u001b[95m',
-  brightCyan: '\u001b[96m',
-  brightWhite: '\u001b[97m',
-};
+import { ANSI_ESCAPE_CODES } from '@/schemas/constants';
+
+// Re-export for backward compatibility
+export const NAMED_COLORS = ANSI_ESCAPE_CODES;
 
 /** Bright color names for heat calculation */
 const BRIGHT_COLOR_NAMES = new Set([

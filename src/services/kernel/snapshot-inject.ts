@@ -10,6 +10,8 @@ import type { TMLMessage, IMetabolicImpact } from '@/schemas/tml';
 import type { ISession } from '@/schemas/core';
 import { getDiagnostics } from './diagnostics';
 import { getContextScanner } from './context-audit';
+import { formatSnapshot, dehydrateAssistantContent } from '@/lib/context-utils';
+import type { RefRegistry } from '@/services/tml/ref-registry';
 
 // ==========================================
 // Types
@@ -35,19 +37,20 @@ export interface LLMMessage {
 // Snapshot Injection
 // ==========================================
 
-import type { RefRegistry } from '@/services/tml/ref-registry';
-
 /**
  * Injects a terminal snapshot into the message list for the perception loop.
- * To support Prefix Caching, the snapshot should ideally be placed at the
- * end of the message list or attached to the final message.
+ *
+ * Strategy: "Perception-at-End" (KV Cache Friendly)
+ * By default, the snapshot is appended to the end of the message list. This ensures
+ * that the System Prompt and Message History remain stable in the context window,
+ * allowing for maximum Prefix Caching hits.
  *
  * @param messages - Original message array
- * @param snapshot - The 30x20 ASCII snapshot to inject
+ * @param snapshot - The 80x40 ASCII snapshot to inject
  * @param registry - Optional RefRegistry for including active refs
  * @param session - Optional ISession to check debug mode
  * @param metabolicImpact - Optional metabolic impact data for debug output
- * @param position - Injection position ('start' after system, or 'end'). Defaults to 'end' for caching.
+ * @param position - Injection position ('start' after system, or 'end'). Defaults to 'end'.
  * @returns Modified message array with snapshot injected
  */
 export function injectSnapshot(
@@ -56,7 +59,7 @@ export function injectSnapshot(
   registry?: RefRegistry,
   session?: ISession,
   metabolicImpact?: IMetabolicImpact,
-  position: 'start' | 'end' = 'start'
+  position: 'start' | 'end' = 'end'
 ): LLMMessage[] {
   if (!snapshot) return messages;
 
@@ -138,40 +141,6 @@ export function injectSnapshot(
 }
 
 /**
- * Formats a snapshot to fit within the 30x20 terminal constraints.
- * - Truncates to 20 lines max
-   * - Truncates each line to 30 chars max
- * - Pads lines to exactly 30 characters for consistent formatting
- *
- * @param snapshot - Raw snapshot string
- * @returns Formatted snapshot string
- */
-function formatSnapshot(snapshot: string): string {
-  const lines = snapshot.split('\n').slice(0, 20);
-  return lines.map(l => l.slice(0, 30).padEnd(30)).join('\n');
-}
-
-/**
- * Creates a perception snapshot block with metadata.
- * This is the full format used in prompts.
- *
- * @param snapshot - The 30x20 ASCII snapshot
- * @param turn - Current turn number
- * @returns Formatted perception block
- */
-export function createPerceptionBlock(
-  snapshot: string,
-  turn: number
-): string {
-  const timestamp = Date.now();
-  const formatted = formatSnapshot(snapshot);
-
-  return `[SNAPSHOT] turn=${turn} ts=${timestamp}
-${formatted}
-[/SNAPSHOT]`;
-}
-
-/**
  * Extracts the snapshot content from a perception block.
  * Used for parsing LLM responses that may contain snapshots.
  *
@@ -181,6 +150,45 @@ ${formatted}
 export function extractSnapshotFromBlock(block: string): string | undefined {
   const match = block.match(/\[SNAPSHOT\][\s\S]*?\n([\s\S]*?)\n?\[\/SNAPSHOT\]/);
   return match ? match[1].trim() : undefined;
+}
+
+/**
+ * Dehydrates message history for KV Cache optimization.
+ * 
+ * Performs two key operations:
+ * 1. Thought Offload: Parses assistant JSON messages and strips the "thought" field.
+ * 2. Snapshot Offload: Ensures historical snapshots are not included (handled by caller not re-injecting them).
+ * 
+ * @param messages - Raw message history
+ * @returns Optimized message list ready for inference
+ */
+export function dehydrateMessages(messages: LLMMessage[]): LLMMessage[] {
+  const optimized: LLMMessage[] = [];
+
+  for (const msg of messages) {
+    if (msg.role === 'assistant') {
+      try {
+        const contentStr = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
+        if (contentStr.trim().startsWith('{')) {
+          optimized.push({
+            role: 'assistant',
+            content: dehydrateAssistantContent(msg.content)
+          });
+        } else {
+          optimized.push(msg);
+        }
+      } catch (e) {
+        optimized.push(msg);
+      }
+    } else {
+      optimized.push({
+        role: msg.role,
+        content: msg.content
+      });
+    }
+  }
+
+  return optimized;
 }
 
 // ==========================================

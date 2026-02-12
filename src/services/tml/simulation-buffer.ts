@@ -63,12 +63,12 @@ export interface SimulationStats {
  *
  * @example
  * ```typescript
- * const simBuffer = new SimulationBuffer(30, 20);
+ * const simBuffer = new SimulationBuffer(80, 40);
  * simBuffer.write(0, 0, 'X'); // Tracked but not written
- * simBuffer.write(35, 0, 'Y'); // Out of bounds, clip event recorded
+ * simBuffer.write(85, 0, 'Y'); // Out of bounds, clip event recorded
  *
  * const events = simBuffer.getClipEvents();
- * console.log(events); // [{ type: 'CHARACTER', x: 35, y: 0, ... }]
+ * console.log(events); // [{ type: 'CHARACTER', x: 85, y: 0, ... }]
  * ```
  */
 export class SimulationBuffer {

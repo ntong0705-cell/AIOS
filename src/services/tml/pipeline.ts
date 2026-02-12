@@ -12,6 +12,7 @@ import { parseTML } from './parser';
 import { renderNodeTree, type RenderBuffer } from './tags';
 import { registerStyleRenderers } from './style-renderers';
 import { TERMINAL, calculateVisualHeat, calculatePixelDensity, METABOLISM, isHighDensity } from '@/schemas/constants';
+import { safeJsonParse } from '@/lib/utils';
 import type { DryRunReport } from '@/schemas/core';
 import type { IMetabolicImpact } from '@/schemas/tml';
 import type { IRenderTMLAction, IExecSysAction } from '@/schemas/tml';
@@ -394,21 +395,13 @@ function tryParseJsonObject(response: string): unknown | undefined {
   if (!trimmed) return undefined;
 
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-    try {
-      return JSON.parse(trimmed);
-    } catch {
-      return undefined;
-    }
+    return safeJsonParse<unknown>(trimmed) ?? undefined;
   }
 
   const match = trimmed.match(/\{[\s\S]*\}/);
   if (!match) return undefined;
 
-  try {
-    return JSON.parse(match[0]);
-  } catch {
-    return undefined;
-  }
+  return safeJsonParse<unknown>(match[0]) ?? undefined;
 }
 
 export function extractSystemFrameFromResponse(response: string): SystemFrame | undefined {

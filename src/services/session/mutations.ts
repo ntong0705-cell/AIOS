@@ -12,29 +12,6 @@ import { createLogger } from '@/lib/logger';
 const logger = createLogger('session-mutations');
 
 // ==========================================
-// Security Utilities
-// ==========================================
-
-/**
- * Sanitizes context updates to prevent prototype pollution.
- * Removes dangerous keys like __proto__, constructor, prototype.
- * @param updates - The updates object to sanitize
- * @returns Sanitized updates object
- */
-export function sanitizeContextUpdates(updates: Record<string, any>): Record<string, any> {
-  const dangerousKeys = ['__proto__', 'constructor', 'prototype'];
-  const sanitized: Record<string, any> = {};
-
-  for (const [key, value] of Object.entries(updates)) {
-    if (!dangerousKeys.includes(key)) {
-      sanitized[key] = value;
-    }
-  }
-
-  return sanitized;
-}
-
-// ==========================================
 // Activity Update Helper
 // ==========================================
 
@@ -153,11 +130,20 @@ export function updateSessionContext(
   updates: Record<string, any>
 ): ISession {
   return produce(session, (draft) => {
-    const sanitizedUpdates = sanitizeContextUpdates(updates);
-    Object.assign(draft.context, sanitizedUpdates);
+    // Sanitize updates to prevent prototype pollution
+    const dangerousKeys = ['__proto__', 'constructor', 'prototype'];
+    const sanitized: Record<string, any> = {};
+
+    for (const [key, value] of Object.entries(updates)) {
+      if (!dangerousKeys.includes(key)) {
+        sanitized[key] = value;
+      }
+    }
+
+    Object.assign(draft.context, sanitized);
     draft.context.lastActivity = Date.now();
-    
-    logger.debug({ sessionId: draft.id, keys: Object.keys(sanitizedUpdates) }, 'Context updated');
+
+    logger.debug({ sessionId: draft.id, keys: Object.keys(sanitized) }, 'Context updated');
   });
 }
 
