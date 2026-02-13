@@ -153,9 +153,9 @@ const messageFactories: Record<
 
   developer: (dbMessage, base) => ({
     ...base,
-    role: 'developer',
+    role: 'developer' as const,
     content: deserializeMessageContent(dbMessage.content),
-  } as Message),
+  }),
 };
 
 /**

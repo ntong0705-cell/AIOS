@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { formatTMLForDisplay } from '../utils/format-tml';
 
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-processing/reasoning';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 const Message = dynamic(() => import('@/components/chat/message').then(mod => mod.Message), { ssr: false });
 const MessageContent = dynamic(() => import('@/components/chat/message').then(mod => mod.MessageContent), { ssr: false });
@@ -25,34 +26,50 @@ export function MessageItem({ message, isRawMode }: MessageItemProps) {
   const frameUI = message.frame?.ui;
 
   if (isRawMode) {
+    const metadata = message.metadata as any;
+    const atomicTML = metadata?.atomicTML;
+    const hasSubAgent = Boolean(atomicTML);
+
     return (
       <div className={cn(
         "py-4 font-mono text-[11px] whitespace-pre-wrap border-b border-zinc-50",
-        message.role === 'system' ? "bg-zinc-50/50 px-4 -mx-4 text-zinc-400" : "text-zinc-500"
+        "text-zinc-500"
       )}>
         <div className={cn(
           "mb-1",
-          message.role === 'system' ? "text-zinc-400" : "text-zinc-300"
+          "text-zinc-300"
         )}>[{message.role.toUpperCase()}]</div>
         {message.role === 'assistant' ? (
           <div className="space-y-2">
             <div>{message.frame?.thought || message.reasoning}</div>
             <div className="text-zinc-800">{message.frame?.chat || message.content}</div>
-            {message.frame?.ui && (
-              <div className="text-zinc-400 opacity-50">{formatTMLForDisplay(message.frame.ui)}</div>
+            
+            {hasSubAgent ? (
+              <Tabs defaultValue="god-agent" className="w-full mt-2">
+                <TabsList variant="line" className="h-5 bg-transparent p-0 gap-3 border-none">
+                  <TabsTrigger value="god-agent" className="text-[9px] px-0 uppercase font-mono tracking-tighter h-full opacity-50 data-[state=active]:opacity-100">INTENT (GOD)</TabsTrigger>
+                  <TabsTrigger value="ui-architect" className="text-[9px] px-0 uppercase font-mono tracking-tighter h-full opacity-50 data-[state=active]:opacity-100">ATOMIC (UI-ARCH)</TabsTrigger>
+                </TabsList>
+                <TabsContent value="god-agent" className="mt-1 focus-visible:outline-none">
+                  {message.frame?.ui && (
+                    <div className="text-zinc-400 opacity-50">{formatTMLForDisplay(message.frame.ui)}</div>
+                  )}
+                </TabsContent>
+                <TabsContent value="ui-architect" className="mt-1 focus-visible:outline-none">
+                  <div className="text-zinc-400 opacity-50">{formatTMLForDisplay(atomicTML)}</div>
+                </TabsContent>
+              </Tabs>
+            ) : (
+              message.frame?.ui && (
+                <div className="text-zinc-400 opacity-50">{formatTMLForDisplay(message.frame.ui)}</div>
+              )
             )}
           </div>
         ) : (
-          <div className={cn(
-            message.role === 'system' ? "text-zinc-400 italic" : "text-zinc-800"
-          )}>{message.content}</div>
+          <div className="text-zinc-800">{message.content}</div>
         )}
       </div>
     );
-  }
-
-  if (message.role === 'system') {
-    return null; // Don't show system messages in normal mode
   }
 
   return (

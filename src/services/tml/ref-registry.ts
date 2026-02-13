@@ -25,6 +25,17 @@ export interface RefRect {
 }
 
 /**
+ * Extended rectangle for Slot elements with interaction metadata
+ * Includes type (click/focus/hover) and optional meta data
+ */
+export interface SlotRect extends RefRect {
+  /** Interaction type for the slot */
+  type: string;
+  /** Optional metadata for the slot */
+  meta?: Record<string, unknown>;
+}
+
+/**
  * Registry for tracking Ref spatial positions
  *
  * Uses a Map for O(1) ID-based lookups and maintains insertion order
@@ -41,9 +52,9 @@ export class RefRegistry {
    * and the new one will be treated as being on top (higher z-index)
    *
    * @param id - Unique identifier for the ref
-   * @param rect - Rectangle defining the ref's bounds
+   * @param rect - Rectangle defining the ref's bounds (can include Slot-specific properties)
    */
-  register(id: string, rect: RefRect): void {
+  register(id: string, rect: RefRect | SlotRect): void {
     // Ensure the rect has the correct id
     const rectWithId: RefRect = { ...rect, id };
 

@@ -1,10 +1,10 @@
 /**
  * INT-01: Semantic Link Verification Test
  *
- * Tests the Ref/semantic linking system:
- * 1. Create a TML structure with 3 list items, each with a Ref ID
+ * Tests the Slot/semantic linking system:
+ * 1. Create a TML structure with 3 list items, each with a Slot ID
  * 2. Render the TML and capture the ref registry state
- * 3. Verify each Ref has valid (x,y,w,h) bounding box coordinates
+ * 3. Verify each Slot has valid (x,y,w,h) bounding box coordinates
  * 4. Check that /sys/debug/neural_trace would contain spatial metadata
  */
 
@@ -21,13 +21,13 @@ describe('INT-01: Semantic Link Verification', () => {
     wireTMLDiagnostics();
   });
 
-  it('should register Ref tags with valid bounding box coordinates', () => {
-    // Create TML with 3 list items using Ref tags
+  it('should register Slot tags with valid bounding box coordinates', () => {
+    // Create TML with 3 list items using Slot tags
     const tml = `
-      <Box border="single" title="Test List">
-        <Ref id="item-1">Item One Content</Ref>
-        <Ref id="item-2">Item Two Content</Ref>
-        <Ref id="item-3">Item Three Content</Ref>
+      <Box b="b-s">
+        <Slot id="item-1">Item One Content</Slot>
+        <Slot id="item-2">Item Two Content</Slot>
+        <Slot id="item-3">Item Three Content</Slot>
       </Box>
     `;
 
@@ -39,10 +39,10 @@ describe('INT-01: Semantic Link Verification', () => {
     const registry = parser.getRefRegistry();
     const allRefs = registry.getAll();
 
-    // Verify all 3 Ref IDs are registered
+    // Verify all 3 Slot IDs are registered
     expect(allRefs.length).toBe(3);
 
-    // Verify each Ref has valid (x,y,w,h) coordinates
+    // Verify each Slot has valid (x,y,w,h) coordinates
     const item1 = registry.get('item-1');
     const item2 = registry.get('item-2');
     const item3 = registry.get('item-3');
@@ -73,19 +73,19 @@ describe('INT-01: Semantic Link Verification', () => {
     expect(item2!.y).toBeGreaterThan(item1!.y);
     expect(item3!.y).toBeGreaterThan(item2!.y);
 
-    console.log('=== INT-01: Ref Registry Contents ===');
+    console.log('=== INT-01: Slot Registry Contents ===');
     console.log(`Item 1: (${item1!.x},${item1!.y}) w=${item1!.width} h=${item1!.height}`);
     console.log(`Item 2: (${item2!.x},${item2!.y}) w=${item2!.width} h=${item2!.height}`);
     console.log(`Item 3: (${item3!.x},${item3!.y}) w=${item3!.width} h=${item3!.height}`);
   });
 
-  it('should render Ref index labels [1], [2], [3] in output', () => {
-    // Use RefIndexer via the VDOM pipeline
+  it('should render Slot content in output', () => {
+    // Use Slot tags via the VDOM pipeline
     const tml = `
-      <Box border="single">
-        <Ref id="task-1">First Task</Ref>
-        <Ref id="task-2">Second Task</Ref>
-        <Ref id="task-3">Third Task</Ref>
+      <Box b="b-s">
+        <Slot id="task-1">First Task</Slot>
+        <Slot id="task-2">Second Task</Slot>
+        <Slot id="task-3">Third Task</Slot>
       </Box>
     `;
 
@@ -107,8 +107,8 @@ describe('INT-01: Semantic Link Verification', () => {
     // Create TML with overflow to generate TML_CLIP events with spatial metadata
     const tml = `
       <Box border="single" width="100" height="50">
-        <Ref id="trace-test-1">Content A</Ref>
-        <Ref id="trace-test-2">Content B</Ref>
+        <Slot id="trace-test-1">Content A</Slot>
+        <Slot id="trace-test-2">Content B</Slot>
       </Box>
     `;
 
@@ -157,9 +157,9 @@ describe('INT-01: Semantic Link Verification', () => {
 
   it('should support hit testing via resolveAt()', () => {
     const tml = `
-      <Box border="single">
-        <Ref id="clickable-1">Button One</Ref>
-        <Ref id="clickable-2">Button Two</Ref>
+      <Box b="b-s">
+        <Slot id="clickable-1">Button One</Slot>
+        <Slot id="clickable-2">Button Two</Slot>
       </Box>
     `;
 
@@ -193,14 +193,14 @@ describe('INT-01: Semantic Link Verification', () => {
     console.log(`Hit at (${ref2!.x},${ref2!.y}): ${hit2?.id}`);
   });
 
-  it('should handle Ref tags in complex nested layouts', () => {
+  it('should handle Slot tags in complex nested layouts', () => {
     const tml = `
-      <Box border="single" title="Complex Layout">
-        <Ref id="header">Header Content</Ref>
-        <Box border="none">
-          <Ref id="nested-item">Nested Content</Ref>
+      <Box b="b-s">
+        <Slot id="header">Header Content</Slot>
+        <Box b="b-n">
+          <Slot id="nested-item">Nested Content</Slot>
         </Box>
-        <Ref id="footer">Footer Content</Ref>
+        <Slot id="footer">Footer Content</Slot>
       </Box>
     `;
 
@@ -210,7 +210,7 @@ describe('INT-01: Semantic Link Verification', () => {
 
     const registry = parser.getRefRegistry();
 
-    // All 4 Refs should be registered
+    // All 3 Slots should be registered
     expect(registry.get('header')).toBeDefined();
     expect(registry.get('nested-item')).toBeDefined();
     expect(registry.get('footer')).toBeDefined();
@@ -224,7 +224,7 @@ describe('INT-01: Semantic Link Verification', () => {
       expect(ref.height).toBeGreaterThan(0);
     });
 
-    console.log('=== INT-01: Complex Layout Refs ===');
+    console.log('=== INT-01: Complex Layout Slots ===');
     registry.getAll().forEach(ref => {
       console.log(`${ref.id}: (${ref.x},${ref.y}) w=${ref.width} h=${ref.height}`);
     });
@@ -249,12 +249,12 @@ export function runInt01Test(): {
     // Reset diagnostics
     KernelDiagnostics.reset();
 
-    // Create TML with 3 Ref items
+    // Create TML with 3 Slot items
     const tml = `
-      <Box border="single" title="INT-01 Test">
-        <Ref id="1">First list item with Ref ID [1]</Ref>
-        <Ref id="2">Second list item with Ref ID [2]</Ref>
-        <Ref id="3">Third list item with Ref ID [3]</Ref>
+      <Box b="b-s">
+        <Slot id="1">First list item with Slot ID [1]</Slot>
+        <Slot id="2">Second list item with Slot ID [2]</Slot>
+        <Slot id="3">Third list item with Slot ID [3]</Slot>
       </Box>
     `;
 
@@ -266,12 +266,12 @@ export function runInt01Test(): {
     const registry = parser.getRefRegistry();
     const allRefs = registry.getAll();
 
-    // Validate all 3 Refs exist
+    // Validate all 3 Slots exist
     if (allRefs.length !== 3) {
-      errors.push(`Expected 3 refs, got ${allRefs.length}`);
+      errors.push(`Expected 3 slots, got ${allRefs.length}`);
     }
 
-    // Validate each Ref has valid coordinates
+    // Validate each Slot has valid coordinates
     for (const ref of allRefs) {
       if (ref.x < 0 || ref.y < 0 || ref.width <= 0 || ref.height <= 0) {
         errors.push(`Invalid coordinates for ${ref.id}: (${ref.x},${ref.y},${ref.width},${ref.height})`);
@@ -291,10 +291,10 @@ export function runInt01Test(): {
 
     if (ref1 && ref2 && ref3) {
       if (!(ref2.y > ref1.y && ref3.y > ref2.y)) {
-        errors.push('Refs are not stacked sequentially');
+        errors.push('Slots are not stacked sequentially');
       }
     } else {
-      errors.push('Not all Ref IDs found in registry');
+      errors.push('Not all Slot IDs found in registry');
     }
 
     // Get neural trace events

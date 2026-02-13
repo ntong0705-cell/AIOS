@@ -89,25 +89,129 @@ export const TML_SYNTAX = {
 } as const;
 
 /**
- * Valid TML tag names
+ * Valid TML tag names - PA-TML (Physical-Atomic TML) 3-primitive system
+ * Reduced to atomic primitives: Box, Text, Slot
  */
 export const TML_TAGS = {
-  /** Container with optional border */
+  /** Container with optional border and layout */
   BOX: 'Box',
-  /** Linear layout container (row/col) */
-  STACK: 'Stack',
-  /** Interactive reference anchor */
-  REF: 'Ref',
   /** Text content */
   TEXT: 'Text',
-  /** List of selectable items */
-  LIST: 'List',
-  /** Input field */
-  INPUT: 'Input',
+  /** Slot for dynamic content injection */
+  SLOT: 'Slot',
 } as const;
 
 /** Valid TML tag name type */
 export type TMLTagName = (typeof TML_TAGS)[keyof typeof TML_TAGS];
+
+// ==========================================
+// 3b. PA-TML Semantic Tokens
+// ==========================================
+
+/**
+ * PA-TML Semantic Tokens for atomic layout system.
+ *
+ * These tokens provide a constraint-based layout system where:
+ * - WIDTH/HEIGHT: Define sizing behavior (FULL, HUG, AUTO)
+ * - DIR: Flex direction (ROW, COL)
+ * - ALIGN: Alignment along main axis (START, CENTER, END)
+ * - COLOR: Semantic color palette (PRIMARY, SUCCESS, WARNING, ERROR, MUTED)
+ * - GAP: Spacing between children (XS, SM, MD, LG)
+ * - PADDING: Internal spacing (XS, SM, MD, LG)
+ *
+ * Tokens are encoded as compact strings (e.g., 'w-f', 'dir-r') for efficient
+ * LLM consumption and parsing.
+ */
+export const SEMANTIC_TOKENS = {
+  /** Width constraints */
+  WIDTH: {
+    /** Full width - fill parent container (w-f) */
+    FULL: 'w-f',
+    /** Hug width - fit content (w-h) */
+    HUG: 'w-h',
+    /** Auto width - let layout engine decide (w-a) */
+    AUTO: 'w-a',
+  },
+  /** Height constraints */
+  HEIGHT: {
+    /** Full height - fill parent container (h-f) */
+    FULL: 'h-f',
+    /** Hug height - fit content (h-h) */
+    HUG: 'h-h',
+    /** Auto height - let layout engine decide (h-a) */
+    AUTO: 'h-a',
+  },
+  /** Direction / Flex direction */
+  DIR: {
+    /** Row layout - horizontal (dir-r) */
+    ROW: 'dir-r',
+    /** Column layout - vertical (dir-c) */
+    COL: 'dir-c',
+  },
+  /** Alignment along main axis */
+  ALIGN: {
+    /** Start alignment (align-s) */
+    START: 'align-s',
+    /** Center alignment (align-c) */
+    CENTER: 'align-c',
+    /** End alignment (align-e) */
+    END: 'align-e',
+  },
+  /** Semantic color palette */
+  COLOR: {
+    /** Primary color (c-1) */
+    PRIMARY: 'c-1',
+    /** Success color (c-2) */
+    SUCCESS: 'c-2',
+    /** Warning color (c-3) */
+    WARNING: 'c-3',
+    /** Error color (c-4) */
+    ERROR: 'c-4',
+    /** Muted/secondary color (c-5) */
+    MUTED: 'c-5',
+  },
+  /** Gap between children */
+  GAP: {
+    /** Extra small gap (gap-0) */
+    XS: 'gap-0',
+    /** Small gap (gap-1) */
+    SM: 'gap-1',
+    /** Medium gap (gap-2) */
+    MD: 'gap-2',
+    /** Large gap (gap-3) */
+    LG: 'gap-3',
+  },
+  /** Padding inside container */
+  PADDING: {
+    /** Extra small padding (p-0) */
+    XS: 'p-0',
+    /** Small padding (p-1) */
+    SM: 'p-1',
+    /** Medium padding (p-2) */
+    MD: 'p-2',
+    /** Large padding (p-3) */
+    LG: 'p-3',
+  },
+} as const;
+
+/** Semantic token value types */
+export type SemanticWidth = (typeof SEMANTIC_TOKENS.WIDTH)[keyof typeof SEMANTIC_TOKENS.WIDTH];
+export type SemanticHeight = (typeof SEMANTIC_TOKENS.HEIGHT)[keyof typeof SEMANTIC_TOKENS.HEIGHT];
+export type SemanticDir = (typeof SEMANTIC_TOKENS.DIR)[keyof typeof SEMANTIC_TOKENS.DIR];
+export type SemanticAlign = (typeof SEMANTIC_TOKENS.ALIGN)[keyof typeof SEMANTIC_TOKENS.ALIGN];
+export type SemanticColor = (typeof SEMANTIC_TOKENS.COLOR)[keyof typeof SEMANTIC_TOKENS.COLOR];
+export type SemanticGap = (typeof SEMANTIC_TOKENS.GAP)[keyof typeof SEMANTIC_TOKENS.GAP];
+export type SemanticPadding = (typeof SEMANTIC_TOKENS.PADDING)[keyof typeof SEMANTIC_TOKENS.PADDING];
+
+/** All semantic token values as a union type */
+export type SemanticToken =
+  | SemanticWidth
+  | SemanticHeight
+  | SemanticDir
+  | SemanticAlign
+  | SemanticColor
+  | SemanticGap
+  | SemanticPadding;
 
 /**
  * Valid border styles for Box tags

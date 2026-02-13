@@ -9,6 +9,7 @@ import { ChatSectionInput } from './chat-input';
 import { MessageItem } from './message-item';
 import { Agent, AgentContent, AgentHeader, AgentInstructions, AgentTools, AgentTool } from '@/components/agent/agent';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
 
 const Conversation = dynamic(
@@ -41,6 +42,13 @@ interface ChatSectionProps {
       ui?: string;
       action?: Record<string, unknown>;
     };
+    atomicTML?: string;
+    subAgentPool?: Array<{
+      name: string;
+      requestMessages: Array<{ role: string; content: string; name?: string }>;
+      responseRaw: string;
+      responseParsed?: any;
+    }>;
   } | null;
   onViewModeChange: (mode: 'normal' | 'raw' | 'json' | 'agent') => void;
   inputValue: string;
@@ -107,14 +115,43 @@ export function ChatSection({
         <ConversationContent>
           {isRawMode && (
             <div className="max-w-3xl mx-auto w-full pt-6 pb-2">
-              <div className="bg-zinc-50 border border-zinc-100 rounded p-4 font-mono text-[11px] text-zinc-400">
-                <div className="text-[9px] uppercase tracking-widest font-bold mb-2 text-zinc-300 border-b border-zinc-100 pb-1">
-                  [SYSTEM_PROMPT_BUFFER]
+              <Tabs defaultValue="god-agent" className="w-full">
+                <div className="flex items-center justify-between mb-4">
+                  <div className="text-[10px] text-zinc-300 uppercase tracking-widest font-bold">Prompt_Buffer_Inspector</div>
+                  <TabsList variant="line" className="h-6 bg-transparent p-0 gap-4">
+                    <TabsTrigger value="god-agent" className="text-[9px] px-0 uppercase font-mono tracking-tighter h-full">GODAgent</TabsTrigger>
+                    {contextPool?.subAgentPool?.map(sub => (
+                      <TabsTrigger key={sub.name} value={sub.name.toLowerCase()} className="text-[9px] px-0 uppercase font-mono tracking-tighter h-full">
+                        {sub.name}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
                 </div>
-                <div className="whitespace-pre-wrap leading-relaxed">
-                  {(contextPool?.requestMessages?.find(m => m.role === 'system')?.content as string) || TML_SYSTEM_PROMPT}
-                </div>
-              </div>
+
+                <TabsContent value="god-agent" className="mt-0 focus-visible:outline-none">
+                  <div className="bg-zinc-50 border border-zinc-100 rounded p-4 font-mono text-[11px] text-zinc-400">
+                    <div className="text-[9px] uppercase tracking-widest font-bold mb-2 text-zinc-300 border-b border-zinc-100 pb-1">
+                      [SYSTEM_PROMPT_BUFFER]
+                    </div>
+                    <div className="whitespace-pre-wrap leading-relaxed">
+                      {(contextPool?.requestMessages?.find(m => m.role === 'system')?.content as string) || TML_SYSTEM_PROMPT}
+                    </div>
+                  </div>
+                </TabsContent>
+
+                {contextPool?.subAgentPool?.map(sub => (
+                  <TabsContent key={sub.name} value={sub.name.toLowerCase()} className="mt-0 focus-visible:outline-none">
+                    <div className="bg-zinc-50 border border-zinc-100 rounded p-4 font-mono text-[11px] text-zinc-400">
+                      <div className="text-[9px] uppercase tracking-widest font-bold mb-2 text-zinc-300 border-b border-zinc-100 pb-1">
+                        [{sub.name.toUpperCase()}_PROMPT_BUFFER]
+                      </div>
+                      <div className="whitespace-pre-wrap leading-relaxed">
+                        {sub.requestMessages.find(m => m.role === 'system')?.content || ''}
+                      </div>
+                    </div>
+                  </TabsContent>
+                ))}
+              </Tabs>
             </div>
           )}
 
@@ -139,7 +176,7 @@ export function ChatSection({
                     {agentCapabilities.instructions}
                   </AgentInstructions>
 
-                  <AgentTools defaultValue={['UPDATE_UI']}>
+                  <AgentTools type="multiple" defaultValue={['UPDATE_UI']}>
                     {agentCapabilities.tools.map((tool) => (
                       <AgentTool 
                         key={tool.name} 
@@ -162,9 +199,48 @@ export function ChatSection({
             </div>
           ) : isJsonMode ? (
             <div className="py-8 max-w-3xl mx-auto w-full">
-              <pre className="text-zinc-400 text-[10px] leading-relaxed overflow-auto max-h-[70vh]">
-                {JSON.stringify(contextPool ?? {}, null, 2)}
-              </pre>
+              <Tabs defaultValue="god-agent" className="w-full">
+                <div className="flex items-center justify-between mb-4 border-b border-zinc-100 pb-2">
+                  <div className="text-[10px] text-zinc-300 uppercase tracking-widest font-bold">Context_Pool_Inspector</div>
+                  <TabsList variant="line" className="h-6 bg-transparent p-0 gap-4">
+                    <TabsTrigger value="god-agent" className="text-[9px] px-0 uppercase font-mono tracking-tighter h-full">GODAgent</TabsTrigger>
+                    {contextPool?.subAgentPool?.map(sub => (
+                      <TabsTrigger key={sub.name} value={sub.name.toLowerCase()} className="text-[9px] px-0 uppercase font-mono tracking-tighter h-full">
+                        {sub.name}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </div>
+
+                <TabsContent value="god-agent" className="mt-0 focus-visible:outline-none">
+                  <pre className="text-zinc-400 text-[10px] leading-relaxed overflow-auto max-h-[70vh] bg-zinc-50/50 p-4 rounded border border-zinc-100/50">
+                    {JSON.stringify({
+                      requestMessages: contextPool?.requestMessages?.map(m => ({
+                        role: (m as any).name || m.role,
+                        content: m.content
+                      })),
+                      responseRaw: contextPool?.responseRaw,
+                      responseFrame: contextPool?.responseFrame
+                    }, null, 2)}
+                  </pre>
+                </TabsContent>
+
+                {contextPool?.subAgentPool?.map(sub => (
+                  <TabsContent key={sub.name} value={sub.name.toLowerCase()} className="mt-0 focus-visible:outline-none">
+                    <pre className="text-zinc-400 text-[10px] leading-relaxed overflow-auto max-h-[70vh] bg-zinc-50/50 p-4 rounded border border-zinc-100/50">
+                      {JSON.stringify({
+                        subAgent: sub.name,
+                        requestMessages: sub.requestMessages.map(m => ({
+                          role: m.name || m.role,
+                          content: m.content
+                        })),
+                        responseRaw: sub.responseRaw,
+                        responseParsed: sub.responseParsed
+                      }, null, 2)}
+                    </pre>
+                  </TabsContent>
+                ))}
+              </Tabs>
             </div>
           ) : (
             <div className="flex flex-col min-h-full py-4 max-w-3xl mx-auto w-full">

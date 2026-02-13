@@ -36,7 +36,25 @@ export {
 } from '@/services/stores';
 
 // Types
-export type { AgentConfig, AgentInput, AgentOutput, ToolResult } from '@/schemas/agent';
+export type { AgentConfig, AgentInput, ToolResult } from '@/schemas/agent';
+
+// UI-Architect Sub-Agent
+export {
+  UIArchitectAgent,
+  createUIArchitectAgent,
+  translateToAtomicTML,
+  semanticToAtomicTML,
+  UI_ARCHITECT_PROMPT,
+} from './ui-architect';
+
+export type {
+  UIArchitectConfig,
+  SemanticTML,
+  SemanticComponent,
+  SemanticComponentType,
+  ComponentState,
+  AtomicTMLOutput,
+} from './ui-architect';
 
 // Diagnostics
 export { KernelDiagnostics as Diagnostics } from './diagnostics';

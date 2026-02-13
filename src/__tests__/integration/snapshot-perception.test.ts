@@ -68,7 +68,7 @@ describe('Snapshot Perception Loop', () => {
   });
 
   describe('injectSnapshot', () => {
-    it('should inject snapshot after system prompt', () => {
+    it('should inject snapshot at the end', () => {
       const messages: LLMMessage[] = [
         { role: 'system', content: 'System prompt' },
         { role: 'user', content: 'User message' },
@@ -77,13 +77,12 @@ describe('Snapshot Perception Loop', () => {
       const snapshot = 'Current screen';
       const result = injectSnapshot(messages, snapshot);
 
+      expect(result).toHaveLength(3);
       expect(result[0].role).toBe('system');
-      expect(result[0].content).toBe('System prompt');
-      expect(result[1].role).toBe('system');
-      expect(result[1].content).toContain('[SNAPSHOT]');
-      expect(result[1].content).toContain('Current screen');
-      expect(result[2].role).toBe('user');
-      expect(result[2].content).toBe('User message');
+      expect(result[1].role).toBe('user');
+      expect(result[2].role).toBe('system');
+      expect(result[2].content).toContain('[SNAPSHOT]');
+      expect(result[2].content).toContain('Current screen');
     });
 
     it('should handle messages without system prompt', () => {
@@ -94,10 +93,10 @@ describe('Snapshot Perception Loop', () => {
       const snapshot = 'Current screen';
       const result = injectSnapshot(messages, snapshot);
 
-      // Should insert at beginning
-      expect(result[0].role).toBe('system');
-      expect(result[0].content).toContain('[SNAPSHOT]');
-      expect(result[1].role).toBe('user');
+      expect(result).toHaveLength(2);
+      expect(result[0].role).toBe('user');
+      expect(result[1].role).toBe('system');
+      expect(result[1].content).toContain('[SNAPSHOT]');
     });
 
     it('should handle empty messages array', () => {

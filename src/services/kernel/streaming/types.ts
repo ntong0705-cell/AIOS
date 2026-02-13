@@ -99,6 +99,13 @@ export interface FinalEvent extends BaseStreamEvent {
       ui?: string;
       action?: Record<string, unknown>;
     };
+    atomicTML?: string;
+    subAgentPool?: Array<{
+      name: string;
+      requestMessages: Array<{ role: string; content: string }>;
+      responseRaw: string;
+      responseParsed?: any;
+    }>;
   };
   /** Token usage statistics from the LLM provider */
   usage?: {
@@ -140,6 +147,8 @@ export interface StreamingInput {
   message: string;
   session: ISession;
   context?: Record<string, any>;
+  /** Whether this input is a Slot-based interaction (e.g., @click) */
+  isInteraction?: boolean;
 }
 
 /**

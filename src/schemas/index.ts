@@ -29,6 +29,7 @@ export {
   METABOLISM,
   TML_SYNTAX,
   TML_TAGS,
+  SEMANTIC_TOKENS,
   BORDER_STYLES,
   BORDER_CHARS,
   ANSI_COLORS,
@@ -55,6 +56,15 @@ export type {
   ActionType,
   RootView,
   RefFormat,
+  // PA-TML Semantic Token Types
+  SemanticWidth,
+  SemanticHeight,
+  SemanticDir,
+  SemanticAlign,
+  SemanticColor,
+  SemanticGap,
+  SemanticPadding,
+  SemanticToken,
 } from './constants';
 
 // VDOM Zod schemas (legacy)
@@ -99,6 +109,18 @@ export type {
 export {
   isTMLState,
   isTMLAction,
+  isBoxNode,
+  isTextNode,
+  isSlotNode,
+  isLeafNode,
+  resolveWidthToken,
+  resolveHeightToken,
+  resolveDirToken,
+  resolveAlignToken,
+  resolveColorToken,
+  resolveGapToken,
+  resolvePaddingToken,
+  resolveSemanticTokens,
   TML_PROMPT_MINIMAL,
 } from './tml';
 
@@ -108,29 +130,29 @@ export type {
   ITMLState,
   TMLMessageRole,
   TMLMessage,
-  TMLPerceptionSnapshot,
   IRenderTMLAction,
   IExecSysAction,
   TMLAgentAction,
-  TMLTag,
-  ITMLBoxAttrs,
-  ITMLStackAttrs,
-  ITMLRefAttrs,
-  ITMLTextAttrs,
-  ITMLListAttrs,
-  ITMLInputAttrs,
-  ITMLParseResult,
-  ITMLNode,
-  ANSIFrameType,
   ANSIFrame,
+  // PA-TML atomic types
+  TMLNodeType,
+  ITMLNodeBase,
+  ITMLBoxNode,
+  ITMLTextNode,
+  ITMLSlotNode,
+  ITMLNode,
+  ITMLDocument,
+  ITMLNodeLegacy,
+  // PA-TML layout types
+  ResolvedSemanticTokens,
+  LayoutConstraints,
+  ChildLayout,
 } from './tml';
 
 // Agent & kernel types
 export type {
   AgentConfig,
-  ReActState,
   AgentInput,
-  AgentOutput,
   ToolDefinition,
   ToolResult,
   ToolCall,
@@ -141,8 +163,6 @@ export type {
   ToolMessage,
   SystemMessage,
   Message,
-  KernelEvents,
-  EventHandler,
 } from './agent';
 
 // ==========================================
@@ -152,8 +172,6 @@ export type {
 // Receipt types
 export type { Receipt } from './receipt';
 
-// Message types (additional exports)
-export type { LLMMessage } from './message';
 
 // Session types (additional exports)
 export type { ISessionStore } from './session';

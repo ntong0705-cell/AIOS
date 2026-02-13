@@ -54,24 +54,6 @@ export interface AgentConfig {
 }
 
 /**
- * The state of a ReAct thought-action-observation loop
- */
-export interface ReActState {
-  /** Current step in the loop */
-  step: number;
-  /** Maximum number of steps allowed */
-  maxSteps: number;
-  /** Whether the loop has completed */
-  done: boolean;
-  /** The final answer or conclusion */
-  finalAnswer?: string;
-  /** Actions taken during this loop */
-  actions: IAgentAction[];
-  /** Intermediate thoughts/reasoning */
-  thoughts: string[];
-}
-
-/**
  * Input to the agent's process method
  */
 export interface AgentInput {
@@ -86,20 +68,8 @@ export interface AgentInput {
   session: ISession;
   /** Optional system context */
   context?: Record<string, any>;
-}
-
-/**
- * Output from the agent's process method
- */
-export interface AgentOutput {
-  /** Actions to execute */
-  actions: IAgentAction[];
-  /** Updated session state */
-  session: ISession;
-  /** Whether the agent finished successfully */
-  success: boolean;
-  /** Any error message */
-  error?: string;
+  /** Whether this input is a Slot-based interaction (e.g., @click) */
+  isInteraction?: boolean;
 }
 
 // ==========================================
@@ -158,29 +128,3 @@ export type { SessionOptions } from './session';
 
 export type { BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage, Message } from './message';
 
-// ==========================================
-// Kernel Event Types
-// ==========================================
-
-/**
- * Events emitted by the kernel
- */
-export interface KernelEvents {
-  /** Emitted when processing starts */
-  'processing:start': { sessionId: string; input: string };
-  /** Emitted when a thought is generated */
-  'thinking': { sessionId: string; thought: string };
-  /** Emitted when a tool is called */
-  'tool:call': { sessionId: string; tool: string; params: any };
-  /** Emitted when a tool returns */
-  'tool:result': { sessionId: string; tool: string; result: ToolResult };
-  /** Emitted when processing completes */
-  'processing:end': { sessionId: string; actions: IAgentAction[] };
-  /** Emitted on error */
-  'error': { sessionId: string; error: Error };
-}
-
-/**
- * Event handler type
- */
-export type EventHandler<T> = (data: T) => void;

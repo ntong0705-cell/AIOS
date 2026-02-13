@@ -560,7 +560,7 @@ export function useAIOSChat() {
           if (payload && typeof payload === 'object') {
             const completed = payload as {
               finalContent?: string;
-              metadata?: unknown;
+              metadata?: any;
               contextPool?: ContextPoolData;
               parsedHistory?: Array<APIHistoryMessage & { parsedFrame?: ParsedFrame }>;
             };
@@ -575,11 +575,17 @@ export function useAIOSChat() {
             }
 
             if (completed.contextPool) {
-              setContextPool((prev) => ({
-                ...prev,
-                ...completed.contextPool,
-                requestMessages: completed.contextPool.requestMessages || prev?.requestMessages || initialRequestMessages,
-              }));
+              setContextPool((prev) => {
+                const pool = completed.contextPool!;
+                return {
+                  ...prev,
+                  ...pool,
+                  requestMessages: pool.requestMessages || prev?.requestMessages || initialRequestMessages,
+                  responseRaw: pool.responseRaw || prev?.responseRaw || '',
+                  atomicTML: pool.atomicTML,
+                  subAgentPool: pool.subAgentPool,
+                };
+              });
             }
 
             if (completed.parsedHistory && completed.parsedHistory.length > 0) {
@@ -591,6 +597,22 @@ export function useAIOSChat() {
                 renderFrameUI(lastAssistant.parsedFrame.ui);
               }
             }
+
+            // Ensure we save the enriched metadata to the message
+            setMessages((prev) => {
+              const streamingMsg = prev.find(m => m.id === 'streaming_id');
+              if (streamingMsg) {
+                return prev.map(m => m.id === 'streaming_id' ? {
+                  ...m,
+                  metadata: {
+                    ...(completed.metadata || {}),
+                    atomicTML: completed.contextPool?.atomicTML,
+                    subAgentPool: completed.contextPool?.subAgentPool,
+                  }
+                } : m);
+              }
+              return prev;
+            });
           }
 
           const finalFrame = parseFrameFromRaw(accumulatedRaw);
@@ -733,7 +755,7 @@ export function useAIOSChat() {
       if (historyData.lastSnapshot) {
         setCurrentTerminalOutput(historyData.lastSnapshot);
       } else {
-        const lastParsed = historyData.parsedHistory?.slice().reverse().find((m) => m.role === 'assistant' && m.parsedFrame?.ui);
+        const lastParsed = historyData.parsedHistory?.slice().reverse().find((m: { role: string; parsedFrame?: { ui?: string } }) => m.role === 'assistant' && m.parsedFrame?.ui);
         if (lastParsed?.parsedFrame?.ui) {
           setJsonFrame({
             thought: lastParsed.parsedFrame?.thought,

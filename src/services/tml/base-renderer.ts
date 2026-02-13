@@ -8,7 +8,7 @@
 
 import type { AnsiBuffer, AnsiStyle } from './ansi-buffer';
 import type { TMLNode, RenderContext, TMLTag, RenderBuffer } from './tags';
-import { cropString } from '@/lib/char-utils';
+import { cropString, getStringWidth } from '@/lib/char-utils';
 import { getTMLDiagnostics } from './diagnostics-sink';
 
 /**
@@ -68,7 +68,7 @@ export abstract class BaseRenderer implements TagRenderer {
       if (currentY >= context.y + context.height) break;
 
       if (child.type === 'text') {
-        const lines = this.processTextNode(child.content, context.width);
+        const lines = this.processTextNode(child.content, context.width, context.align);
         for (const line of lines) {
           if (currentY >= context.y + context.height) break;
           buffer.writeLine(currentY, line, context.x, context.style);
@@ -98,13 +98,39 @@ export abstract class BaseRenderer implements TagRenderer {
    *
    * @param content - Raw text content
    * @param maxWidth - Maximum width constraint
+   * @param align - Text alignment (left, center, right)
    * @returns Array of processed lines
    */
-  protected processTextNode(content: string, maxWidth: number): string[] {
+  protected processTextNode(content: string, maxWidth: number, align: string = 'left'): string[] {
     if (this.isWhitespaceOnly(content)) {
       return [];
     }
-    return content.split('\n').map(line => cropString(line, maxWidth));
+    
+    // Trim leading/trailing whitespace from the whole block but keep internal newlines
+    const trimmedContent = content.trim();
+    if (!trimmedContent) return [];
+
+    return trimmedContent.split('\n').map(line => {
+      // Trim individual lines to remove indentation from TML source
+      const trimmedLine = line.trim();
+      const cropped = cropString(trimmedLine, maxWidth);
+      const width = getStringWidth(cropped);
+      
+      if (width >= maxWidth || align === 'left') {
+        return cropped;
+      }
+      
+      const space = maxWidth - width;
+      if (align === 'center') {
+        const left = Math.floor(space / 2);
+        const right = space - left;
+        return ' '.repeat(left) + cropped + ' '.repeat(right);
+      } else if (align === 'right') {
+        return ' '.repeat(space) + cropped;
+      }
+      
+      return cropped;
+    });
   }
 
   /**

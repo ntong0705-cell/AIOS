@@ -1,22 +1,41 @@
 /**
- * TML Tag Handlers
- * Implements rendering for Box, Stack, and Ref tags.
+ * TML Tag Handlers - PA-TML (Physical-Atomic TML) Implementation
+ *
+ * Implements rendering using only 3 atomic primitives:
+ * - BoxRenderer: Handles layout (Space/Matter)
+ * - TextRenderer: Handles content (Information/Light)
+ * - SlotRenderer: Handles interaction anchors (Causality)
  */
 
 import type { AnsiBuffer, AnsiStyle } from './ansi-buffer';
 import type { SimulationBuffer } from './simulation-buffer';
-import { BORDER_CHARS, type BorderStyle } from '@/schemas/constants';
+import { BORDER_CHARS, type BorderStyle, ANSI_ESCAPE_CODES } from '@/schemas/constants';
 import { cropString, getStringWidth } from '@/lib/char-utils';
 import type { RefRegistry } from './ref-registry';
 import type { StyleTracker } from './style-tracker';
 import { BaseRenderer } from './base-renderer';
 
+import {
+  resolveWidth,
+  resolveHeight,
+  resolveDirection,
+  resolveAlign,
+  resolveBorder,
+  resolveColor,
+  resolveFont,
+  resolveGap,
+  resolvePadding,
+  calculateChildSizes,
+  calculateHugHeight,
+  calculateHugWidth,
+} from './layout-engine';
+
 /** Buffer type that accepts both AnsiBuffer and SimulationBuffer */
 export type RenderBuffer = AnsiBuffer | SimulationBuffer;
 
-/** TML Tag interface */
+/** TML Tag interface - 3 atomic primitives + dynamically registered tags */
 export interface TMLTag {
-  name: 'Box' | 'Stack' | 'Ref' | 'Color' | 'Effect' | 'Text' | 'List' | 'Input';
+  name: 'Box' | 'Text' | 'Slot' | 'Color' | 'Effect' | string;
   attributes: Record<string, string>;
   children: TMLNode[];
 }
@@ -37,12 +56,17 @@ export interface RenderContext {
   width: number;
   height: number;
   style?: AnsiStyle;
-  registry?: RefRegistry;  // NEW: 用于Ref注册
-  tracker?: StyleTracker;  // NEW: 用于样式追踪
-  traceId?: string;        // NEW: 用于因果追踪
+  align?: 'left' | 'center' | 'right';
+  registry?: RefRegistry;  // For Slot registration
+  tracker?: StyleTracker;  // For style tracking
+  traceId?: string;        // For causality tracing
 }
 
-/** Box tag renderer - draws bordered container */
+// ==========================================
+// 1. BoxRenderer - Layout (Space/Matter)
+// ==========================================
+
+/** BoxRenderer - Handles layout only (Space/Matter) */
 export class BoxRenderer extends BaseRenderer {
   render(
     buffer: RenderBuffer,
@@ -50,11 +74,26 @@ export class BoxRenderer extends BaseRenderer {
     children: TMLNode[],
     context: RenderContext
   ): void {
-    const borderStyle = (attributes.border as BorderStyle) || 'single';
-    const title = attributes.title || '';
-    const explicitWidth = attributes.width ? parseInt(attributes.width, 10) : undefined;
-    const explicitHeight = attributes.height ? parseInt(attributes.height, 10) : undefined;
-    const id = attributes.id || attributes.name;
+    // Resolve semantic tokens
+    const borderStyle = resolveBorder(attributes.border || attributes.b);
+    const gap = resolveGap(attributes.gap);
+    const padding = resolvePadding(attributes.p || attributes.padding);
+    const align = resolveAlign(attributes.align);
+    const flexDirection = resolveDirection(attributes.dir);
+    const id = attributes.id;
+
+    const explicitWidth = resolveWidth(attributes.w || attributes.width, context.width, children);
+    const explicitHeight = resolveHeight(attributes.h || attributes.height, context.height, children);
+
+    // Style for borders
+    const borderColor = resolveColor(attributes.bc || attributes.borderColor || attributes.c || attributes.color);
+    const bgColor = resolveColor(attributes.bg || attributes.bgColor);
+    
+    const style: AnsiStyle = {
+      ...context.style,
+      color: borderColor || context.style?.color,
+      bgColor: bgColor || context.style?.bgColor,
+    };
 
     // Layout pre-flight: validate dimensions and log any clipping
     const layout = this.validateLayout(
@@ -66,54 +105,33 @@ export class BoxRenderer extends BaseRenderer {
       { x: context.x, y: context.y, id, traceId: context.traceId }
     );
 
-    const { width, height, clipped } = layout;
+    const { width, height } = layout;
 
     // Hard clip check (silent return after logging)
     if (width <= 0 || height <= 0) return;
-    if (context.x >= buffer.width || context.y >= buffer.height) {
-      // Log buffer overflow as well
-      if (!clipped) {
-        this.logLayoutClip(
-          'Box',
-          context.x >= buffer.width ? 'width' : 'height',
-          context.x >= buffer.width ? context.x : context.y,
-          context.x >= buffer.width ? buffer.width : buffer.height,
-          { x: context.x, y: context.y, id, traceId: context.traceId }
-        );
-      }
-      return;
-    }
 
     const chars = BORDER_CHARS[borderStyle] || BORDER_CHARS.single;
     const hasBorder = borderStyle !== 'none';
 
-    // Draw top border with optional title
-    if (hasBorder) {
-      if (title && width > 4) {
-        // Title bar: ┌ Title ──┐
-        const maxTitleWidth = Math.max(0, width - 4);
-        const displayTitle = cropString(title, maxTitleWidth);
-        const leftPad = Math.floor((maxTitleWidth - getStringWidth(displayTitle)) / 2);
-        const rightPad = maxTitleWidth - getStringWidth(displayTitle) - leftPad;
-
-        buffer.write(context.x, context.y, chars.topLeft, context.style);
-        buffer.writeLine(context.y, ' '.repeat(leftPad) + displayTitle + ' '.repeat(rightPad), context.x + 1, context.style);
-        buffer.write(context.x + width - 1, context.y, chars.topRight, context.style);
-      } else {
-        // Plain border: ┌─────┐
-        const topBorder = chars.topLeft + chars.horizontal.repeat(Math.max(0, width - 2)) + chars.topRight;
-        buffer.writeLine(context.y, topBorder, context.x, context.style);
-      }
+    // Draw background if set
+    if (style.bgColor) {
+      buffer.fillRect(context.x, context.y, width, height, ' ', style);
     }
 
-    // Draw side borders and content area
+    // Draw top border
+    if (hasBorder) {
+      const topBorder = chars.topLeft + chars.horizontal.repeat(Math.max(0, width - 2)) + chars.topRight;
+      buffer.writeLine(context.y, topBorder, context.x, style);
+    }
+
+    // Draw side borders
     for (let row = 1; row < height - 1; row++) {
       const y = context.y + row;
       if (y >= buffer.height) break;
 
       if (hasBorder) {
-        buffer.write(context.x, y, chars.vertical, context.style);
-        buffer.write(context.x + width - 1, y, chars.vertical, context.style);
+        buffer.write(context.x, y, chars.vertical, style);
+        buffer.write(context.x + width - 1, y, chars.vertical, style);
       }
     }
 
@@ -122,231 +140,76 @@ export class BoxRenderer extends BaseRenderer {
       const bottomY = context.y + height - 1;
       if (bottomY < buffer.height) {
         const bottomBorder = chars.bottomLeft + chars.horizontal.repeat(Math.max(0, width - 2)) + chars.bottomRight;
-        buffer.writeLine(bottomY, bottomBorder, context.x, context.style);
+        buffer.writeLine(bottomY, bottomBorder, context.x, style);
       }
     }
 
-    // Render children in the content area using base class method
-    const contentArea = this.calculateContentArea(width, height, hasBorder);
-    if (contentArea.width > 0 && contentArea.height > 0) {
-      const childContext = this.createChildContext(context, {
-        x: context.x + (hasBorder ? 1 : 0),
-        y: context.y + (hasBorder ? 1 : 0),
-        width: contentArea.width,
-        height: contentArea.height,
-      });
+    // Render children using AutoJustify layout engine
+    const borderAdjustment = hasBorder ? 2 : 0;
+    const paddingAdjustment = padding * 2;
+    const contentWidth = Math.max(0, width - borderAdjustment - paddingAdjustment);
+    const contentHeight = Math.max(0, height - borderAdjustment - paddingAdjustment);
 
-      this.renderChildren(buffer, children, childContext);
+    if (contentWidth > 0 && contentHeight > 0) {
+      const childLayouts = calculateChildSizes(
+        children,
+        contentWidth,
+        contentHeight,
+        flexDirection,
+        gap
+      );
+
+      const startX = context.x + (hasBorder ? 1 : 0) + padding;
+      const startY = context.y + (hasBorder ? 1 : 0) + padding;
+
+      // Filter children same way as calculateChildSizes to match indices
+      const validChildren = children.filter(
+        (c) => c.type === 'tag' || (c.type === 'text' && !/^\s*$/.test(c.content))
+      );
+
+      for (let i = 0; i < childLayouts.length; i++) {
+        const child = validChildren[i];
+        const l = childLayouts[i];
+
+        const childContext: RenderContext = {
+          ...context,
+          x: startX + l.x,
+          y: startY + l.y,
+          width: l.width,
+          height: l.height,
+          align,
+          style,
+        };
+
+        if (child.type === 'tag') {
+          const renderer = this.getTagRenderer(child.tag.name);
+          if (renderer) {
+            renderer.render(buffer, child.tag.attributes, child.tag.children, childContext);
+          }
+        } else {
+          const lines = this.processTextNode(child.content, l.width, align);
+          for (let row = 0; row < lines.length && row < l.height; row++) {
+            buffer.writeLine(childContext.y + row, lines[row], childContext.x, style);
+          }
+        }
+      }
     }
   }
 
-  // Override to use imported functions
-  protected override getTagRenderer(name: string): TagRenderer | undefined {
+  protected getTagRenderer(name: string): TagRenderer | undefined {
     return getTagRenderer(name);
   }
 
-  protected override calculateTagHeight(tag: TMLTag, availableHeight: number): number {
+  protected calculateTagHeight(tag: TMLTag, availableHeight: number): number {
     return calculateTagHeight(tag, availableHeight);
   }
 }
 
-/** Stack tag renderer - row/column layout */
-export class StackRenderer extends BaseRenderer {
-  render(
-    buffer: RenderBuffer,
-    attributes: Record<string, string>,
-    children: TMLNode[],
-    context: RenderContext
-  ): void {
-    const direction = attributes.dir === 'row' ? 'row' : 'col';
+// ==========================================
+// 2. TextRenderer - Content (Information/Light)
+// ==========================================
 
-    if (children.length === 0) return;
-
-    if (direction === 'row') {
-      this.renderRow(buffer, children, context);
-    } else {
-      this.renderColumn(buffer, children, context);
-    }
-  }
-
-  private renderRow(
-    buffer: RenderBuffer,
-    children: TMLNode[],
-    context: RenderContext
-  ): void {
-    let currentX = context.x;
-    const gap = 0; // Future: allow gap from attributes
-
-    for (let i = 0; i < children.length; i++) {
-      const child = children[i];
-      if (currentX >= context.x + context.width) break;
-
-      let childWidth = 0;
-      if (child.type === 'tag') {
-        const explicitWidth = child.tag.attributes.width ? parseInt(child.tag.attributes.width, 10) : undefined;
-        childWidth = explicitWidth || Math.floor((context.x + context.width - currentX) / (children.length - i));
-      } else {
-        childWidth = Math.min(child.content.length, context.x + context.width - currentX);
-      }
-
-      const childContext = this.createChildContext(context, {
-        x: currentX,
-        width: Math.max(0, childWidth),
-      });
-
-      if (child.type === 'tag') {
-        const renderer = this.getTagRenderer(child.tag.name);
-        if (renderer) {
-          renderer.render(buffer, child.tag.attributes, child.tag.children, childContext);
-        }
-      } else {
-        const cropped = cropString(child.content, childWidth);
-        buffer.writeLine(context.y, cropped, currentX, context.style);
-      }
-
-      currentX += childWidth + gap;
-    }
-  }
-
-  private renderColumn(
-    buffer: RenderBuffer,
-    children: TMLNode[],
-    context: RenderContext
-  ): void {
-    let currentY = context.y;
-    const remainingHeight = context.height;
-
-    // First pass: calculate the actual height needed for each child
-    const childHeights: number[] = [];
-    let totalHeight = 0;
-
-    for (let i = 0; i < children.length; i++) {
-      const child = children[i];
-      let height = 0;
-
-      if (child.type === 'tag') {
-        height = this.calculateTagHeight(child.tag, remainingHeight - totalHeight);
-      } else if (child.type === 'text') {
-        height = Math.max(0, this.countContentLines(child.content));
-      }
-
-      childHeights.push(height);
-      totalHeight += height;
-    }
-
-    // Check for height overflow and log if content exceeds available space
-    const scaleFactor = this.checkContentOverflow(
-      'Stack',
-      totalHeight,
-      remainingHeight,
-      'height',
-      { x: context.x, y: context.y, traceId: context.traceId }
-    );
-
-    // Second pass: render each child
-    for (let i = 0; i < children.length; i++) {
-      const child = children[i];
-      const isLast = i === children.length - 1;
-      let height = Math.floor(childHeights[i] * scaleFactor);
-
-      // Last child takes remaining space to avoid rounding errors
-      if (isLast) {
-        height = context.height - (currentY - context.y);
-      }
-
-      if (currentY >= context.y + context.height) break;
-      if (height <= 0) continue;
-
-      const childContext = this.createChildContext(context, {
-        y: currentY,
-        height: Math.max(0, height),
-      });
-
-      if (child.type === 'tag') {
-        const renderer = this.getTagRenderer(child.tag.name);
-        if (renderer) {
-          renderer.render(buffer, child.tag.attributes, child.tag.children, childContext);
-        }
-      } else if (child.type === 'text') {
-        const lines = this.processTextNode(child.content, context.width);
-        for (const line of lines) {
-          if (currentY >= context.y + context.height) break;
-          buffer.writeLine(currentY, line, context.x, context.style);
-          currentY++;
-        }
-        continue;
-      }
-
-      currentY += height;
-    }
-  }
-
-  // Override to use imported functions
-  protected override getTagRenderer(name: string): TagRenderer | undefined {
-    return getTagRenderer(name);
-  }
-
-  protected override calculateTagHeight(tag: TMLTag, availableHeight: number): number {
-    return calculateTagHeight(tag, availableHeight);
-  }
-}
-
-/** Ref tag renderer - reference marker (minimal rendering) */
-export class RefRenderer extends BaseRenderer {
-  render(
-    buffer: RenderBuffer,
-    attributes: Record<string, string>,
-    children: TMLNode[],
-    context: RenderContext
-  ): void {
-    const id = attributes.id || '';
-
-    // Calculate actual rendered height first
-    const actualHeight = this.calculateRenderedHeight(children, context);
-
-    // Register to RefRegistry if available
-    if (context.registry && id) {
-      context.registry.register(id, {
-        id,
-        x: context.x,
-        y: context.y,
-        width: context.width,
-        height: actualHeight
-      });
-    }
-
-    // Render children using base class method
-    this.renderChildren(buffer, children, context);
-  }
-
-  private calculateRenderedHeight(
-    children: TMLNode[],
-    context: RenderContext
-  ): number {
-    let height = 0;
-
-    for (const child of children) {
-      if (child.type === 'text') {
-        height += Math.max(0, this.countContentLines(child.content));
-      } else if (child.type === 'tag') {
-        height += this.calculateTagHeight(child.tag, context.height - height);
-      }
-    }
-
-    return Math.min(height, context.height);
-  }
-
-  // Override to use imported functions
-  protected override getTagRenderer(name: string): TagRenderer | undefined {
-    return getTagRenderer(name);
-  }
-
-  protected override calculateTagHeight(tag: TMLTag, availableHeight: number): number {
-    return calculateTagHeight(tag, availableHeight);
-  }
-}
-
-/** Text tag renderer - renders colored/styled text */
+/** TextRenderer - Handles content only (Information/Light) */
 export class TextRenderer extends BaseRenderer {
   render(
     buffer: RenderBuffer,
@@ -354,130 +217,160 @@ export class TextRenderer extends BaseRenderer {
     children: TMLNode[],
     context: RenderContext
   ): void {
-    const color = attributes.color;
-    const bold = attributes.bold === 'true';
-    const wrap = (attributes.wrap as 'wrap' | 'truncate' | 'truncate-end') || 'wrap';
+    // Resolve semantic tokens
+    const color = resolveColor(attributes.c || attributes.color);
+    const bold = resolveFont(attributes.f || attributes.font);
+    const align = resolveAlign(attributes.align || context.align);
 
-    // Merge attributes into style
+    // Build style from semantic tokens
     const style: AnsiStyle = {
       ...context.style,
       color: color || context.style?.color,
       bold: bold || context.style?.bold,
     };
 
-    // Text tags usually contain a single text node or nested style tags
-    // We use the base class renderChildren with the updated style
-    this.renderChildren(buffer, children, { ...context, style, wrap } as any);
+    // Render children with the computed style
+    this.renderChildren(buffer, children, { ...context, style, align });
   }
 }
 
-/** List tag renderer - renders a simple vertical list */
-export class ListRenderer extends BaseRenderer {
+// ==========================================
+// 3. SlotRenderer - Interaction (Causality)
+// ==========================================
+
+/** SlotRenderer - Handles interaction anchors (Causality) */
+export class SlotRenderer extends BaseRenderer {
   render(
     buffer: RenderBuffer,
     attributes: Record<string, string>,
     children: TMLNode[],
     context: RenderContext
   ): void {
-    const selectedIndex = attributes.selected ? parseInt(attributes.selected, 10) : -1;
-    const itemsAttr = attributes.items ? attributes.items.split(',') : [];
-    const title = attributes.title;
-    
-    let currentY = context.y;
-    let index = 0;
+    const id = attributes.id;
+    const type = attributes.type || 'click';
+    const meta = attributes.meta ? this.parseMeta(attributes.meta) : undefined;
+    const explicitWidth = resolveWidth(attributes.w || attributes.width, context.width);
+    const explicitHeight = resolveHeight(attributes.h || attributes.height, context.height);
 
-    // Render title if present
-    if (title && currentY < context.y + context.height) {
-      const titleStyle = { ...context.style, bold: true, color: 'yellow' as any };
-      const titleLines = this.processTextNode(`[ ${title} ]`, context.width);
-      for (const line of titleLines) {
-        if (currentY >= context.y + context.height) break;
-        buffer.writeLine(currentY, line, context.x, titleStyle);
-        currentY++;
-      }
+    // ID is required for slots
+    if (!id) {
+      console.warn('SlotRenderer: Missing required "id" attribute');
     }
 
-    // Helper to render a list item
-    const renderItem = (content: string, isSelected: boolean) => {
-      if (currentY >= context.y + context.height) return;
-      const prefix = isSelected ? '> ' : '  ';
-      const style = isSelected ? { ...context.style, bold: true, color: 'cyan' as any } : context.style;
-      const lines = this.processTextNode(prefix + content, context.width);
-      for (const line of lines) {
-        if (currentY >= context.y + context.height) break;
-        buffer.writeLine(currentY, line, context.x, style);
-        currentY++;
-      }
+    const width = Math.min(explicitWidth || this.calculateRenderedWidth(children, context), context.width);
+    const height = Math.min(explicitHeight || this.calculateRenderedHeight(children, context), context.height);
+
+    // Register to RefRegistry if available
+    if (context.registry && id) {
+      context.registry.register(id, {
+        id,
+        x: context.x,
+        y: context.y,
+        width,
+        height,
+        type,
+        meta,
+      });
+    }
+
+    // Render children (visual representation)
+    if (children.length > 0) {
+      this.renderChildren(buffer, children, { ...context, width, height });
+    } else {
+      // Render slot indicator if empty
+      this.renderSlotIndicator(buffer, id || '?', type, { ...context, width, height });
+    }
+  }
+
+  private parseMeta(metaStr: string): Record<string, unknown> | undefined {
+    try {
+      return JSON.parse(metaStr);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private renderSlotIndicator(
+    buffer: RenderBuffer,
+    id: string,
+    type: string,
+    context: RenderContext
+  ): void {
+    const indicator = `[${id}]`;
+    const style: AnsiStyle = {
+      color: 'cyan',
+      bold: true,
     };
 
-    // Render items from attribute
-    for (const item of itemsAttr) {
-      renderItem(item.trim(), index === selectedIndex);
-      index++;
-    }
+    // Center the indicator if possible
+    const availableWidth = context.width;
+    const indicatorWidth = getStringWidth(indicator);
+    const x = context.x + Math.max(0, Math.floor((availableWidth - indicatorWidth) / 2));
+    const y = context.y + Math.floor(context.height / 2);
 
-    // Render children
-    for (const child of children) {
-      if (currentY >= context.y + context.height) break;
-
-      const isSelected = index === selectedIndex;
-      const prefix = isSelected ? '> ' : '  ';
-      const style = isSelected ? { ...context.style, bold: true, color: 'cyan' } : context.style;
-
-      if (child.type === 'text') {
-        renderItem(child.content, isSelected);
-      } else {
-        // Tag in list? Render it with indentation
-        const childContext = this.createChildContext(context, {
-          x: context.x + 2,
-          y: currentY,
-          height: 1,
-          style
-        });
-        this.renderChildren(buffer, [child], childContext);
-        currentY++;
-      }
-      index++;
+    if (y < buffer.height && x < buffer.width) {
+      buffer.writeLine(y, indicator, x, style);
     }
   }
-}
 
-/** Input tag renderer - renders a styled input field */
-export class InputRenderer extends BaseRenderer {
-  render(
-    buffer: RenderBuffer,
-    attributes: Record<string, string>,
+  private calculateRenderedWidth(
     children: TMLNode[],
     context: RenderContext
-  ): void {
-    const placeholder = attributes.placeholder || '';
-    const value = attributes.value || '';
-    const focused = attributes.focused === 'true';
-    const label = attributes.label ? attributes.label + ': ' : '';
+  ): number {
+    if (children.length === 0) return 4; // Default width for empty slot indicator
 
-    const displayText = value || placeholder;
-    const inputStyle = focused ? { ...context.style, color: 'green', bold: true } : { ...context.style, color: 'gray' };
-    
-    const fullText = `${label}[ ${displayText} ]`;
-    const cropped = cropString(fullText, context.width);
-    
-    buffer.writeLine(context.y, cropped, context.x, inputStyle);
-    
-    // If focused, draw a tiny cursor if space allows
-    if (focused && getStringWidth(cropped) < context.width) {
-      // Logic for cursor placement could go here
+    let maxWidth = 0;
+    for (const child of children) {
+      if (child.type === 'text') {
+        const lines = child.content.split('\n');
+        for (const line of lines) {
+          maxWidth = Math.max(maxWidth, getStringWidth(line.trim()));
+        }
+      } else if (child.type === 'tag') {
+        // Estimate based on tag type
+        const explicitWidth = resolveWidth(child.tag.attributes.w || child.tag.attributes.width, context.width);
+        maxWidth = Math.max(maxWidth, explicitWidth || context.width);
+      }
     }
+    return Math.min(maxWidth, context.width);
+  }
+
+  private calculateRenderedHeight(
+    children: TMLNode[],
+    context: RenderContext
+  ): number {
+    if (children.length === 0) return 1; // Default height for empty slot
+
+    let height = 0;
+    for (const child of children) {
+      if (child.type === 'text') {
+        height += Math.max(1, this.countContentLines(child.content));
+      } else if (child.type === 'tag') {
+        height += this.calculateTagHeight(child.tag, context.height - height);
+      }
+    }
+    return Math.min(height, context.height);
+  }
+
+  // Override to use imported functions
+  protected getTagRenderer(name: string): TagRenderer | undefined {
+    return getTagRenderer(name);
+  }
+
+  protected calculateTagHeight(tag: TMLTag, availableHeight: number): number {
+    return calculateTagHeight(tag, availableHeight);
   }
 }
 
-/** Registry of tag renderers */
+// ==========================================
+// Renderer Registry
+// ==========================================
+
+/** Registry of tag renderers - only 3 atomic primitives */
 const tagRenderers: Record<string, TagRenderer> = {
-  Box: new BoxRenderer(),
-  Stack: new StackRenderer(),
-  Ref: new RefRenderer(),
-  Text: new TextRenderer(),
-  List: new ListRenderer(),
-  Input: new InputRenderer(),
+  Box: new BoxRenderer(),    // Space/Matter - layout
+  Text: new TextRenderer(),  // Information/Light - content
+  Slot: new SlotRenderer(),  // Causality - interaction
 };
 
 /** Get a tag renderer by name */
@@ -490,64 +383,59 @@ export function registerTagRenderer(name: string, renderer: TagRenderer): void {
   tagRenderers[name] = renderer;
 }
 
+// ==========================================
+// Height Calculation
+// ==========================================
+
 /** Calculate the actual height used by a tag based on its children */
 export function calculateTagHeight(tag: TMLTag, availableHeight: number): number {
-  const explicitHeight = tag.attributes.height ? parseInt(tag.attributes.height, 10) : undefined;
-  const borderStyle = tag.attributes.border as BorderStyle;
-  const hasBorder = borderStyle !== 'none' && tag.name === 'Box';
+  const explicitHeight = resolveHeight(tag.attributes.h || tag.attributes.height, availableHeight, tag.children);
+  const borderStyle = resolveBorder(tag.attributes.border || tag.attributes.b);
+  const hasBorder = borderStyle !== 'none';
+  const padding = resolvePadding(tag.attributes.p || tag.attributes.padding);
 
   // If explicit height is set, use it (clamped to available)
-  if (explicitHeight) {
+  if (explicitHeight !== undefined) {
     return Math.min(explicitHeight, availableHeight);
   }
 
   // Calculate based on children for Box tags
   if (tag.name === 'Box') {
-    // Count content lines in children (recursively calculate for nested tags)
-    let contentLines = 0;
-    for (const child of tag.children) {
-      if (child.type === 'text') {
-        const nonEmptyLines = child.content.split('\n').filter(line => line.trim());
-        contentLines += Math.max(0, nonEmptyLines.length);
-      } else if (child.type === 'tag') {
-        // Recursively calculate height for nested tags
-        contentLines += calculateTagHeight(child.tag, availableHeight - contentLines);
-      }
-    }
-    // Add border space (top and bottom)
+    const flexDirection = resolveDirection(tag.attributes.dir);
+    const gap = resolveGap(tag.attributes.gap);
     const borderSpace = hasBorder ? 2 : 0;
-    // Minimum height: border needs at least 3 lines (top border, content, bottom border)
-    const minHeight = hasBorder ? 3 : 1;
-    return Math.min(Math.max(contentLines + borderSpace, minHeight), availableHeight);
-  }
+    const paddingSpace = padding * 2;
 
-  // For Stack and other tags, calculate based on children
-  if (tag.name === 'Stack') {
-    const dir = tag.attributes.dir === 'row' ? 'row' : 'col';
-    if (dir === 'col') {
-      let totalHeight = 0;
-      for (const child of tag.children) {
-        if (child.type === 'tag') {
-          totalHeight += calculateTagHeight(child.tag, availableHeight - totalHeight);
-        } else if (child.type === 'text') {
-          const lines = child.content.split('\n').filter(line => line.trim());
-          totalHeight += lines.length;
-        }
-      }
-      return Math.min(Math.max(totalHeight, 1), availableHeight);
-    } else {
-      // Row direction - height is max of children
+    if (flexDirection === 'dir-r') {
+      // Row direction - height is max of children + borders + padding
       let maxHeight = 0;
       for (const child of tag.children) {
         let childHeight = 0;
         if (child.type === 'tag') {
-          childHeight = calculateTagHeight(child.tag, availableHeight);
+          childHeight = calculateTagHeight(child.tag, availableHeight - borderSpace - paddingSpace);
         } else if (child.type === 'text') {
-          childHeight = child.content.split('\n').filter(line => line.trim()).length;
+          if (!/^\s*$/.test(child.content)) {
+            childHeight = child.content.trim().split('\n').length;
+          }
         }
         maxHeight = Math.max(maxHeight, childHeight);
       }
-      return Math.min(Math.max(maxHeight, 1), availableHeight);
+      return Math.min(Math.max(maxHeight + borderSpace + paddingSpace, hasBorder ? 3 : 1), availableHeight);
+    } else {
+      // Column direction - sum of children + gaps + borders + padding
+      let totalHeight = 0;
+      const validChildren = tag.children.filter(c => c.type === 'tag' || !/^\s*$/.test(c.content));
+
+      for (let i = 0; i < validChildren.length; i++) {
+        const child = validChildren[i];
+        if (child.type === 'tag') {
+          totalHeight += calculateTagHeight(child.tag, availableHeight - borderSpace - paddingSpace - totalHeight);
+        } else if (child.type === 'text') {
+          totalHeight += child.content.trim().split('\n').length;
+        }
+        if (i < validChildren.length - 1) totalHeight += gap;
+      }
+      return Math.min(Math.max(totalHeight + borderSpace + paddingSpace, hasBorder ? 3 : 1), availableHeight);
     }
   }
 
@@ -556,7 +444,7 @@ export function calculateTagHeight(tag: TMLTag, availableHeight: number): number
     let height = 0;
     for (const child of tag.children) {
       if (child.type === 'text') {
-        height += child.content.split('\n').filter(line => line.trim()).length;
+        height += child.content.trim().split('\n').length;
       } else if (child.type === 'tag') {
         height += calculateTagHeight(child.tag, availableHeight - height);
       }
@@ -564,28 +452,18 @@ export function calculateTagHeight(tag: TMLTag, availableHeight: number): number
     return Math.min(Math.max(height, 1), availableHeight);
   }
 
-  // List tags take 1 line per item + 1 line for title if present
-  if (tag.name === 'List') {
-    const itemsAttrCount = tag.attributes.items ? tag.attributes.items.split(',').length : 0;
-    const hasTitle = !!tag.attributes.title;
-    const totalItems = itemsAttrCount + tag.children.length + (hasTitle ? 1 : 0);
-    return Math.min(Math.max(totalItems, 1), availableHeight);
-  }
+  // Slot tags just pass through to children or use default if empty
+  if (tag.name === 'Slot') {
+    if (tag.children.length === 0) return 1;
 
-  // Input tags are always 1 line
-  if (tag.name === 'Input') {
-    return 1;
-  }
-
-  // Ref tags just pass through to children
-  if (tag.name === 'Ref') {
     let totalHeight = 0;
     for (const child of tag.children) {
       if (child.type === 'tag') {
         totalHeight += calculateTagHeight(child.tag, availableHeight - totalHeight);
       } else if (child.type === 'text') {
-        const nonEmptyLines = child.content.split('\n').filter(l => l.trim());
-        totalHeight += Math.max(0, nonEmptyLines.length);
+        if (!/^\s*$/.test(child.content)) {
+          totalHeight += child.content.trim().split('\n').length;
+        }
       }
     }
     return Math.min(Math.max(totalHeight, 1), availableHeight);
@@ -593,6 +471,10 @@ export function calculateTagHeight(tag: TMLTag, availableHeight: number): number
 
   return Math.min(1, availableHeight);
 }
+
+// ==========================================
+// Node Tree Rendering
+// ==========================================
 
 /** Render a TML node tree to the buffer */
 export function renderNodeTree(
@@ -614,17 +496,19 @@ export function renderNodeTree(
     if (currentY >= fullContext.y + fullContext.height) break;
 
     if (node.type === 'text') {
-      // Only skip nodes that are purely whitespace (e.g. formatting newlines)
-      // BUT preserve nodes that contain spaces for alignment
-      if (/^\s*$/.test(node.content) && !node.content.includes(' ')) {
+      // Skip nodes that are purely whitespace
+      if (/^\s*$/.test(node.content)) {
         continue;
       }
 
       const lines = node.content.split('\n');
       for (const line of lines) {
         if (currentY >= fullContext.y + fullContext.height) break;
-        // Do not trim the line content itself to preserve indentation
-        const cropped = cropString(line, fullContext.width);
+        // Trim individual lines to remove indentation from TML source
+        const trimmedLine = line.trim();
+        if (trimmedLine === '') continue;
+
+        const cropped = cropString(trimmedLine, fullContext.width);
         buffer.writeLine(currentY, cropped, fullContext.x, fullContext.style);
         currentY++;
       }

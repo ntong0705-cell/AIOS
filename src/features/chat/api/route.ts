@@ -147,6 +147,9 @@ export async function POST(req: Request) {
             return typeof lastUser?.content === 'string' ? lastUser.content : '';
           })();
 
+    const lastUserMsg = inputMessages[inputMessages.length - 1];
+    const isInteraction = typeof lastUserMsg?.content === 'string' && lastUserMsg.content.startsWith('@');
+
     const { messages: optimizedMessages } = buildLLMMessages({
       system: {
         context,
@@ -158,7 +161,7 @@ export async function POST(req: Request) {
       },
       perception: {
         snapshot: currentSnapshot,
-        include: session.turnCount > 0,
+        include: !isInteraction && session.turnCount > 0,
         session,
       },
       maxHistoryMessages: inputMessages.length,
@@ -170,7 +173,7 @@ export async function POST(req: Request) {
 
     const result = streamText({
       model,
-      messages: optimizedMessages,
+      messages: optimizedMessages as any, // Type cast for compatibility
       onStepFinish: async (step) => {
         // Track token usage from step
         const stepTokens = step.usage?.totalTokens ?? 0;
@@ -226,7 +229,7 @@ export async function POST(req: Request) {
     });
 
     // Create response with metabolism headers
-    const response = result.toDataStreamResponse();
+    const response = result.toTextStreamResponse();
 
     // Add metabolism headers to the response
     const headers = new Headers(response.headers);
@@ -237,7 +240,7 @@ export async function POST(req: Request) {
     headers.set('X-AIOS-Mode', session.mode.type);
     headers.set('X-AIOS-Turn-Count', String(session.turnCount));
     headers.set('X-AIOS-Tokens-Consumed', String(totalTokens));
-    headers.set('X-AIOS-Is-Interrupted', String(metabolismState?.isInterrupted ?? false));
+    headers.set('X-AIOS-Is-Interrupted', String((metabolismState as MetabolismState | null)?.isInterrupted ?? false));
 
     // Add mode-specific headers
     const modeType = session.mode.type as string;

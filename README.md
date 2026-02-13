@@ -1,7 +1,7 @@
 # AIOS
 
 AIOS 是一个"服务器即计算机"的虚拟终端系统：将 LLM 作为内核，在严格的 **80x40 字符矩阵** 中执行推理与渲染。
-系统通过 TML（Terminal Markup Language）和 OpenAI **结构化输出协议（Structured Outputs）** 完成 Agent 通信、会话持久化与物理仿真。
+系统通过 **ACUI (Agent-Centric UI)** 架构与 **PA-TML (Physical-Atomic TML)** 协议，实现意图层、虚拟层与物理层的彻底解耦。
 
 ## 快速开始
 
@@ -44,52 +44,57 @@ npm run dev
 - `npm run lint`：代码检查
 - `npm run test`：单测模式
 
-## 核心理念
+## 核心理念 (The Trinity)
 
-1. **Physicalism (物理主义)**：80x40 是硬边界，超出内容会被物理裁剪。
-2. **Metabolism (代谢仿真)**：推理和渲染计入“能耗（Energy）”，密度过高会导致“过热（Heat）”。
-3. **Structured Streaming**：采用全 JSON 结构化流，实现 UI、对话与推理思维链的原子级同步更新。
-4. **Perception Loop (感知循环)**：每轮回执携带物理快照（Snapshot），AI “看到”什么才能“操作”什么。
+1. **Physicalism (物理主义)**：80x40 是硬边界，系统通过 `AnsiBuffer` 进行严格的像素级裁剪与热量计算。
+2. **ACUI (Agent-Centric UI)**：主 Agent 仅感知语义意图（Intent），由 `UI-Architect` 子代理负责将其降级为物理原子。
+3. **Causal Perception (因果感知)**：通过 `<Slot>` 建立从物理坐标到 Agent 认知的确定性通路，确保“无观测不动作”。
 
-## UI 架构 (v2.0)
+## UI 架构 (v3.0 - ACUI)
 
-系统采用 **38/62 非对称极简布局**：
-- **左侧 (Buffer Matrix)**：PowerShell Light 风格的高级物理缓冲区，实时渲染 ANSI/TML 内容。
-- **右侧 (Neural Trace)**：极简文字流历史，支持实时观测推理过程（Reasoning）与 Token 使用情况（Usage）。
-- **命令行 (Prompt)**：纯文本式 `$ system_input_required_` 交互，彻底去“对话框”化。
+系统采用 **意图-原子** 双层架构：
+- **Layer 2 (Intent)**：主 Agent 描述 UI 语义（如：显示一个列表）。
+- **Layer 1 (Architect)**：`UI-Architect` 根据屏幕约束与分子模板生成 PA-TML 原子代码。
+- **Layer 0 (Atomic)**：仅支持三个基础原语：
+  - **`<Box>`**：空间布局与边界（支持 `dir`, `align`, `gap`, `p` 等语义令牌）。
+  - **`<Text>`**：信息载体与色彩表达。
+  - **`<Slot>`**：交互锚点与反馈回路。
+
+### Attention Firewall (注意力防火墙)
+- **语义颜色**：主 Agent 仅使用 `c-1` (Primary) 到 `c-5` (Muted) 的语义令牌，禁止感知具体颜色值。
+- **关系尺寸**：禁止感知网格细节，统一使用 `w-f` (Full), `w-h` (Hug) 等关系属性。
 
 ## 协议示例 (System Frame)
 
-每一帧流式输出都遵循严格的 Schema：
-
 ```json
 {
-  "thought": "正在检索 VFS...",
-  "chat": "已为您找到以下文件：",
-  "ui": "<Box title=\"Files\">...</Box>",
+  "thought": "用户请求查看文件列表，正在生成 UI 意图...",
+  "chat": "这是您当前目录下的文件：",
+  "ui": "<Box border=\"single\" p=\"p-1\" w=\"w-f\"><Text color=\"c-1\">[FILES]</Text><Box dir=\"dir-c\" gap=\"gap-1\"><Text>- src/</Text><Text>- docs/</Text></Box></Box>",
   "metadata": {
     "usage": { "prompt_tokens": 1024, "cached_tokens": 800 },
-    "visualHeat": 25.4
+    "visualHeat": 15.4,
+    "pixelDensity": 0.32
   }
 }
 ```
 
+## KV Cache 优化
+
+系统通过 **Context Dehydration (上下文脱水)** 确保推理连续性：
+- **稳定历史**：移除历史消息中的 `thought` 与 `snapshot` 冗余，保持 KV Cache 稳定。
+- **尾部注入**：仅在当前轮次注入最新的 `Perception Snapshot`（80x40 物理快照）。
+
 ## 代码结构
 
-- `src/app/aios/`：Web 端主入口
-- `src/features/chat/`：核心交互逻辑 (Hooks, Components, API)
-- `src/services/kernel/`：内核调度、感知注入与代谢算法
-- `src/services/tml/`：TML 语义解析与 ANSI 渲染管线
-- `src/schemas/`：物理常量与协议定义
+- `src/services/kernel/`：内核调度、感知注入与 `UI-Architect` 中台。
+- `src/services/tml/`：PA-TML 解析器、布局引擎与 ANSI 渲染管线。
+- `src/features/chat/`：基于 Hook 的实时流处理与 VDOM 渲染。
+- `src/schemas/`：协议常量、语义令牌与代谢算法定义。
 
 ## 文档索引
 
 - 协议说明：`docs/README.md`
 - 通信机制：`docs/communication/index.md`
+- 上下文机制：`docs/communication/context.md`
 - 版本演进：`docs/version.md`
-
-## 开发约束
-
-- **KV Cache 优化**：Perception Snapshot 已移至 Context 末尾以最大化缓存命中。
-- **物理冗余**：避免在单一 `ui` 帧中堆砌过量组件，防止 `TML_CLIP` 物理裁剪。
-- **错误自愈**：前端自动处理 404 Session 过期，实现无感重连。

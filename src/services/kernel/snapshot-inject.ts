@@ -31,6 +31,7 @@ export interface LLMMessage {
   role: 'developer' | 'system' | 'user' | 'assistant' | 'tool';
   content: string | LLMContentPart[];
   tool_call_id?: string;
+  name?: string;
 }
 
 // ==========================================
@@ -41,16 +42,9 @@ export interface LLMMessage {
  * Injects a terminal snapshot into the message list for the perception loop.
  *
  * Strategy: "Perception-at-End" (KV Cache Friendly)
- * By default, the snapshot is appended to the end of the message list. This ensures
- * that the System Prompt and Message History remain stable in the context window,
- * allowing for maximum Prefix Caching hits.
  *
  * @param messages - Original message array
  * @param snapshot - The 80x40 ASCII snapshot to inject
- * @param registry - Optional RefRegistry for including active refs
- * @param session - Optional ISession to check debug mode
- * @param metabolicImpact - Optional metabolic impact data for debug output
- * @param position - Injection position ('start' after system, or 'end'). Defaults to 'end'.
  * @returns Modified message array with snapshot injected
  */
 export function injectSnapshot(
@@ -133,7 +127,7 @@ export function injectSnapshot(
 
   if (position === 'start') {
     // Legacy behavior: Insert after system prompt (index 0)
-    if (messages.length > 0 && messages[0].role === 'system') {
+    if (messages.length > 0 && (messages[0].role === 'system' || messages[0].role === 'developer')) {
       return [messages[0], snapshotMessage, ...messages.slice(1)];
     }
     return [snapshotMessage, ...messages];

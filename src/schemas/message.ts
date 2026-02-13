@@ -61,7 +61,9 @@ export interface SystemMessage extends BaseMessage {
   content: string | Array<{ type: string; [key: string]: unknown }>;
 }
 
-/** Union type for all message types */
+/**
+ * Developer message (for OpenAI developer role)
+ */
 export interface DeveloperMessage extends BaseMessage {
   role: 'developer';
   content: string | Array<{ type: string; [key: string]: unknown }>;
@@ -72,6 +74,3 @@ export type Message = UserMessage | AssistantMessage | ToolMessage | SystemMessa
 
 /** Re-export TMLMessage for convenience */
 export type { TMLMessage };
-
-/** LLM-compatible message format (minimal subset) */
-export type LLMMessage = Pick<BaseMessage, 'role'> & { content: string | Array<{ type: string; [key: string]: unknown }> };

@@ -22,7 +22,7 @@ const SystemFrameSchema = z.object({
   ui: z.string().describe('TML markup code for the terminal screen'),
   action: z.object({
     type: z.string(),
-    params: z.record(z.any()),
+    params: z.record(z.string(), z.any()),
   }).optional().nullable(),
 });
 
@@ -72,6 +72,8 @@ import { getDiagnostics } from './diagnostics';
 import { calculatePixelDensity } from '@/schemas/constants';
 import { applyBaseMetabolicRate, isEnergyDepleted, forceInterruptMode } from '@/services/session/metabolism';
 import { dehydrateAssistantContent, formatSnapshot } from '@/lib/context-utils';
+import { dehydrateMessages } from './snapshot-inject';
+import { UIArchitectAgent, createUIArchitectAgent, type AtomicTMLOutput } from './ui-architect';
 
 // ==========================================
 // Types
@@ -90,6 +92,7 @@ export interface TMLOutput {
   success: boolean;
   error?: string;
   tmlState?: ITMLState;
+  architectResult?: AtomicTMLOutput;
 }
 
 /** TML-specific streaming events */
@@ -118,6 +121,7 @@ interface TurnContext {
   contentParts?: Array<{ type: string; [key: string]: unknown }>;
   session: ISession;
   context?: Record<string, unknown>;
+  isInteraction?: boolean;
 }
 
 // ==========================================
@@ -283,6 +287,7 @@ function extractMetabolicImpact(session: SessionWithTML): IMetabolicImpact | und
     densityHeatPenalty,
   };
 }
+
 
 // ==========================================
 // TML Rendering
@@ -577,12 +582,17 @@ export class TMLAgent {
   private llmClient: LLMClient;
   private parser: StreamingTMLParser;
   private auditor: ContextAuditor;
+  private uiArchitect: UIArchitectAgent;
 
   constructor(config: Partial<AgentConfig> = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.llmClient = new LLMClient(this.config);
     this.parser = new StreamingTMLParser();
     this.auditor = new ContextAuditor();
+    this.uiArchitect = createUIArchitectAgent({
+      apiKey: this.config.apiKey,
+      model: this.config.model,
+    });
   }
 
   /**
@@ -594,10 +604,10 @@ export class TMLAgent {
       return createErrorOutput(validation.session, validation.error!);
     }
 
-    const { message, contentParts, session, context } = input;
+    const { message, contentParts, session, context, isInteraction } = input;
 
     try {
-      return await this.executeTurn({ message, contentParts, session: session as SessionWithTML, context });
+      return await this.executeTurn({ message, contentParts, session: session as SessionWithTML, context, isInteraction });
     } catch (error) {
       console.error('TML Agent processing error:', error);
       return createErrorOutput(
@@ -640,7 +650,7 @@ export class TMLAgent {
       },
       perception: {
         snapshot,
-        include: session.turnCount > 0,
+        include: !ctx.isInteraction && session.turnCount > 0,
         session,
         metabolicImpact: extractMetabolicImpact(session),
       },
@@ -655,20 +665,30 @@ export class TMLAgent {
     const response = await this.llmClient.complete(messages);
     const normalized = normalizeSystemFrameResponse(response);
 
-    // 5. Extract TML and actions
-    const tmlContent = normalized.frame.ui;
+    // 5. Refinement: Translate Semantic TML to Atomic TML via UI-Architect
+    let atomicTML = normalized.frame.ui;
+    let architectResult: AtomicTMLOutput | undefined = undefined;
+    
+    try {
+      architectResult = await this.uiArchitect.translateFull(normalized.frame.ui);
+      atomicTML = architectResult.atomicTML;
+    } catch (error) {
+      console.warn('UI-Architect translation failed, falling back to raw UI:', error);
+    }
+
+    // 6. Extract actions
     const execSysAction = extractExecSysFromResponse(response);
 
-    // 6. Record output for audit
-    this.auditor.recordOutput(tmlContent);
+    // 7. Record output for audit
+    this.auditor.recordOutput(atomicTML);
 
-    // 7. Render TML
+    // 8. Render Atomic TML
     const renderTraceId = `turn-${session.turnCount}-step-2-render`;
-    const tmlState = renderTMLWithDiagnostics(tmlContent, renderTraceId);
+    const tmlState = renderTMLWithDiagnostics(atomicTML, renderTraceId);
 
-    // 8. Build actions
+    // 9. Build actions
     const actions: TMLAgentAction[] = [
-      { type: 'RENDER_TML', payload: { tml: tmlContent } },
+      { type: 'RENDER_TML', payload: { tml: atomicTML } },
     ];
     if (execSysAction) {
       actions.push(execSysAction);
@@ -677,12 +697,15 @@ export class TMLAgent {
     // 9. Update session
     session = updateSessionWithTML(session, tmlState);
     session = this.attachAuditMetrics(session);
+    
+    // Save the SEMANTIC content (Intent) to history to keep context clean for GODAgent
     session = addMessageToHistory(
       session,
       createAssistantMessage(
         dehydrateAssistantContent({
+          thought: normalized.frame.thought, // Keep semantic thought
           chat: normalized.frame.chat,
-          ui: normalized.frame.ui,
+          ui: normalized.frame.ui, // <--- This is the SEMANTIC TML (Intent)
           action: normalized.frame.action,
         })
       )
@@ -702,6 +725,7 @@ export class TMLAgent {
       session: session as ISession,
       success: true,
       tmlState,
+      architectResult,
     };
   }
 
@@ -737,12 +761,12 @@ export class TMLAgent {
       return;
     }
 
-    const { message, contentParts, session, context } = input;
+    const { message, session, context, isInteraction } = input;
     let updatedSession = session;
 
     try {
       yield* this.executeStreamTurn(
-        { message, contentParts, session: session as SessionWithTML, context },
+        { message, session: session as SessionWithTML, context, isInteraction },
         options,
         (session) => { updatedSession = session as ISession; }
       );
@@ -815,7 +839,7 @@ export class TMLAgent {
       },
       perception: {
         snapshot,
-        include: session.turnCount > 0,
+        include: !ctx.isInteraction && session.turnCount > 0,
         session,
         metabolicImpact: extractMetabolicImpact(session),
       },
@@ -901,6 +925,7 @@ export class TMLAgent {
       .sort((a, b) => a.index - b.index)
       .filter(call => Boolean(call.function.name))
       .map(call => ({
+        index: call.index,
         id: call.id,
         type: call.type ?? 'function',
         function: {
@@ -928,19 +953,28 @@ export class TMLAgent {
 
     // 7. Finalize session with parsed JSON
     const normalizedFinal = normalizeSystemFrameResponse(accumulatedContent);
-    const tmlContent = normalizedFinal.frame.ui;
+    
+    // Refinement: Translate Semantic TML to Atomic TML
+    let atomicTML = normalizedFinal.frame.ui;
+    let architectResult: AtomicTMLOutput | undefined = undefined;
+    try {
+      architectResult = await this.uiArchitect.translateFull(normalizedFinal.frame.ui);
+      atomicTML = architectResult.atomicTML;
+    } catch (error) {
+      console.warn('UI-Architect translation failed in stream, falling back:', error);
+    }
 
-    const tmlState = renderTMLWithDiagnostics(tmlContent);
+    const tmlState = renderTMLWithDiagnostics(atomicTML);
 
     // 7. Update session
     session = updateSessionWithTML(session, tmlState);
     
-    // CRITICAL FIX: Save the dehydrated content to history.
-    // This allows the model to see its own past results while keeping context stable.
+    // Save the SEMANTIC content (Intent) to history
     session = addMessageToHistory(
       session,
       createAssistantMessage(
         dehydrateAssistantContent({
+          thought: normalizedFinal.frame.thought,
           chat: normalizedFinal.frame.chat,
           ui: normalizedFinal.frame.ui,
           action: normalizedFinal.frame.action,
@@ -961,7 +995,7 @@ export class TMLAgent {
 
     // 8. Emit UI update
     if (emitUIUpdates) {
-      yield this.createUIUpdateEvent(tmlState, tmlContent);
+      yield this.createUIUpdateEvent(tmlState, atomicTML);
     }
 
     // 9. Emit final event
@@ -972,6 +1006,16 @@ export class TMLAgent {
       })),
       responseRaw: accumulatedContent,
       responseFrame: normalizedFinal.frame,
+      atomicTML, // Include the refined TML in the final event data
+      subAgentPool: architectResult ? [{
+        name: 'UI-Architect',
+        requestMessages: architectResult.messages || [],
+        responseRaw: JSON.stringify({
+          thought: architectResult.thought,
+          atomicTML: architectResult.atomicTML
+        }),
+        responseParsed: architectResult
+      }] : []
     });
     if (finalUsage) {
       finalEvent.usage = finalUsage;

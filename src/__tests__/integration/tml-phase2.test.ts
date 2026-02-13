@@ -283,43 +283,23 @@ describe('TML Phase 2 Integration', () => {
   });
 
   describe('Snapshot Injection', () => {
-    it('should include ACTIVE_REFS block when registry provided', () => {
-      const registry = new RefRegistry();
-      registry.register('menu', { id: 'menu', x: 0, y: 0, width: 10, height: 5 });
-      registry.register('button', { id: 'button', x: 12, y: 0, width: 8, height: 3 });
-
-      const messages = [{ role: 'system' as const, content: 'System prompt' }];
-      const snapshot = 'Test snapshot content';
-
-      const result = injectSnapshot(messages, snapshot, registry);
-
-      expect(result[1].content).toContain('[SNAPSHOT]');
-      expect(result[1].content).toContain('[ACTIVE_REFS]');
-      expect(result[1].content).toContain('menu: (0,0,10,5)');
-      expect(result[1].content).toContain('button: (12,0,8,3)');
-      expect(result[1].content).toContain('[/ACTIVE_REFS]');
-      expect(result[1].content).toContain('[/SNAPSHOT]');
-    });
-
-    it('should not include ACTIVE_REFS block when registry not provided', () => {
+    it('should include SNAPSHOT block', () => {
       const messages = [{ role: 'system' as const, content: 'System prompt' }];
       const snapshot = 'Test snapshot content';
 
       const result = injectSnapshot(messages, snapshot);
 
       expect(result[1].content).toContain('[SNAPSHOT]');
-      expect(result[1].content).not.toContain('[ACTIVE_REFS]');
+      expect(result[1].content).toContain('Test snapshot content');
       expect(result[1].content).toContain('[/SNAPSHOT]');
     });
 
-    it('should not include ACTIVE_REFS block when registry is empty', () => {
-      const registry = new RefRegistry();
+    it('should handle undefined snapshot gracefully', () => {
       const messages = [{ role: 'system' as const, content: 'System prompt' }];
-      const snapshot = 'Test snapshot content';
+      const result = injectSnapshot(messages, undefined);
 
-      const result = injectSnapshot(messages, snapshot, registry);
-
-      expect(result[1].content).not.toContain('[ACTIVE_REFS]');
+      expect(result).toHaveLength(1);
+      expect(result[0].content).toBe('System prompt');
     });
   });
 
