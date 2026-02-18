@@ -43,7 +43,7 @@ export type {
     DirectChannelStats,
 } from '../channel/direct';
 // Note: DirectChannelRequest and DirectChannelResponse are imported from protocol/schemas
-export type { DirectChannelRequest, DirectChannelResponse } from '@/schemas/direct-channel-schema';
+export type { DirectChannelRequest, DirectChannelResponse } from '@/schemas/validation/direct-channel';
 export { DirectChannelErrorCode } from '../channel/direct';
 
 // Re-export error types

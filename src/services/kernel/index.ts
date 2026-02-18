@@ -1,4 +1,4 @@
-// Kernel module exports
+// Kernel module exports - strictly kernel-layer only
 
 // TML Agent (Primary)
 export {
@@ -16,24 +16,6 @@ export type {
   TMLOutput,
   TMLStreamEvent,
 } from './agent-tml';
-
-// Session
-export {
-  SessionManager,
-  createSession,
-  incrementTurn,
-  consumeEnergy,
-  increaseHeat,
-  isEnergyDepleted,
-  forceInterruptMode,
-} from '@/services/session';
-
-// Stores
-export {
-  InMemorySessionStore,
-  FileSessionStore,
-  DrizzleSessionStore,
-} from '@/services/stores';
 
 // Types
 export type { AgentConfig, AgentInput, ToolResult } from '@/schemas/agent';
@@ -55,6 +37,13 @@ export type {
   ComponentState,
   AtomicTMLOutput,
 } from './ui-architect';
+
+// Message Building
+export { buildLLMMessages } from './message-build';
+export type { BuildMessagesInput, BuildMessagesOutput } from './message-build';
+
+// System Prompt
+export { buildSystemPrompt } from './system-prompt';
 
 // Diagnostics
 export { KernelDiagnostics as Diagnostics } from './diagnostics';

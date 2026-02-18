@@ -242,14 +242,7 @@ export class Courier {
             mailId = mail.id;
             sessionId = mail.sessionId;
 
-            // Call onProcessingStart hook
-            if (this.hooks.onProcessingStart) {
-                try {
-                    await this.hooks.onProcessingStart(mailId, sessionId);
-                } catch (hookError) {
-                    console.error(`[Courier] onProcessingStart hook failed for ${mailId}:`, hookError);
-                }
-            }
+            await this.callHook('onProcessingStart', mailId, sessionId);
 
             const session = this.loadOrCreateSession(mail.sessionId);
 
@@ -303,29 +296,9 @@ export class Courier {
                         content = `<Box border="single" title="SYS_RESULT">\n\`\`\`json\n${jsonResult}\n\`\`\`\n</Box>`;
                         snapshot = renderTML(content).snapshot;
 
-                        // Create receipt with both data (new) and content (legacy)
-                        const receipt: Receipt = {
-                            mailId: mail.id,
-                            sessionId: mail.sessionId,
-                            success: output.success,
-                            status: 'completed',
-                            snapshot: snapshot,
-                            data: result.data, // Structured data (new format)
-                            content: content,  // Legacy format for backward compatibility
-                            error: output.error,
-                            timestamp: Date.now()
-                        };
-
+                        const receipt = this.buildReceipt(mail, output.success, snapshot, content, result.data, output.error);
                         fs.writeFileSync(outboxPath, JSON.stringify(receipt, null, 2));
-
-                        // Call onReceiptReady hook
-                        if (this.hooks.onReceiptReady) {
-                            try {
-                                await this.hooks.onReceiptReady(mailId, receipt);
-                            } catch (hookError) {
-                                console.error(`[Courier] onReceiptReady hook failed for ${mailId}:`, hookError);
-                            }
-                        }
+                        await this.callHook('onReceiptReady', mailId, receipt);
 
                         // Archive original mail
                         const logPath = path.join(this.logsDir, `${Date.now()}_${fileName}`);
@@ -340,27 +313,9 @@ export class Courier {
                 }
             }
 
-            const receipt: Receipt = {
-                mailId: mail.id,
-                sessionId: mail.sessionId,
-                success: output.success,
-                status: 'completed',
-                snapshot: snapshot,
-                content: content,
-                error: output.error,
-                timestamp: Date.now()
-            };
-
+            const receipt = this.buildReceipt(mail, output.success, snapshot, content, undefined, output.error);
             fs.writeFileSync(outboxPath, JSON.stringify(receipt, null, 2));
-
-            // Call onReceiptReady hook
-            if (this.hooks.onReceiptReady) {
-                try {
-                    await this.hooks.onReceiptReady(mailId, receipt);
-                } catch (hookError) {
-                    console.error(`[Courier] onReceiptReady hook failed for ${mailId}:`, hookError);
-                }
-            }
+            await this.callHook('onReceiptReady', mailId, receipt);
 
             // Archive original mail
             const logPath = path.join(this.logsDir, `${Date.now()}_${fileName}`);
@@ -368,33 +323,12 @@ export class Courier {
 
         } catch (e: any) {
             console.error(`[Courier] Error processing ${fileName}:`, e);
-            const errorReceipt: Receipt = {
-                mailId: fileName.replace('.mail', ''),
-                sessionId: 'unknown',
-                success: false,
-                status: 'failed',
-                error: e.message,
-                timestamp: Date.now()
-            };
+            const errorMail = { id: fileName.replace('.mail', ''), sessionId: 'unknown', message: '', timestamp: Date.now() };
+            const errorReceipt = this.buildReceipt(errorMail, false, undefined, undefined, undefined, e.message);
             fs.writeFileSync(outboxPath, JSON.stringify(errorReceipt, null, 2));
 
-            // Call onError hook
-            if (this.hooks.onError) {
-                try {
-                    await this.hooks.onError(mailId, e instanceof Error ? e : new Error(String(e)));
-                } catch (hookError) {
-                    console.error(`[Courier] onError hook failed for ${mailId}:`, hookError);
-                }
-            }
-
-            // Call onReceiptReady hook even for errors (with error receipt)
-            if (this.hooks.onReceiptReady) {
-                try {
-                    await this.hooks.onReceiptReady(mailId, errorReceipt);
-                } catch (hookError) {
-                    console.error(`[Courier] onReceiptReady hook failed for ${mailId}:`, hookError);
-                }
-            }
+            await this.callHook('onError', mailId, e instanceof Error ? e : new Error(String(e)));
+            await this.callHook('onReceiptReady', mailId, errorReceipt);
         } finally {
             if (fs.existsSync(procPath)) fs.unlinkSync(procPath);
             // Note: We intentionally do NOT delete the .ack file here
@@ -405,38 +339,23 @@ export class Courier {
 
     /**
      * Clean up old receipts to enforce retention limit.
-     * Keeps only the most recent MAX_RECEIPT_RETENTION receipts.
      */
     private cleanupOldReceipts(): void {
         const outboxDir = path.join(this.busDir, 'outbox');
         if (!fs.existsSync(outboxDir)) return;
 
         try {
-            // Get all receipt and ack files with their stats
             const files = fs.readdirSync(outboxDir)
                 .filter(f => f.endsWith('.receipt') || f.endsWith('.ack'))
-                .map(f => {
-                    const filePath = path.join(outboxDir, f);
-                    try {
-                        const stats = fs.statSync(filePath);
-                        return { name: f, path: filePath, mtime: stats.mtimeMs };
-                    } catch {
-                        return null;
-                    }
-                })
-                .filter((f): f is { name: string; path: string; mtime: number } => f !== null)
-                .sort((a, b) => b.mtime - a.mtime); // Sort newest first
+                .map(f => ({
+                    name: f,
+                    path: path.join(outboxDir, f),
+                    mtime: fs.statSync(path.join(outboxDir, f)).mtimeMs
+                }))
+                .sort((a, b) => b.mtime - a.mtime);
 
-            // Delete files beyond the retention limit
-            if (files.length > MAX_RECEIPT_RETENTION) {
-                const filesToDelete = files.slice(MAX_RECEIPT_RETENTION);
-                for (const file of filesToDelete) {
-                    try {
-                        fs.unlinkSync(file.path);
-                    } catch (e) {
-                        console.error(`[Courier] Failed to delete old receipt ${file.name}:`, e);
-                    }
-                }
+            for (const file of files.slice(MAX_RECEIPT_RETENTION)) {
+                try { fs.unlinkSync(file.path); } catch {}
             }
         } catch (e) {
             console.error('[Courier] Error during receipt cleanup:', e);
@@ -460,5 +379,40 @@ export class Courier {
     private saveSession(sessionId: string, session: ISession) {
         const sessionPath = path.join(this.sessionsDir, `${sessionId}.json`);
         fs.writeFileSync(sessionPath, JSON.stringify(session, null, 2));
+    }
+
+    private buildReceipt(
+        mail: Mail,
+        success: boolean,
+        snapshot?: string,
+        content?: string,
+        data?: unknown,
+        error?: string
+    ): Receipt {
+        return {
+            mailId: mail.id,
+            sessionId: mail.sessionId,
+            success,
+            status: success ? 'completed' : 'failed',
+            snapshot,
+            content,
+            data,
+            error,
+            timestamp: Date.now()
+        };
+    }
+
+    private async callHook<T extends keyof CourierHooks>(
+        hookName: T,
+        ...args: Parameters<NonNullable<CourierHooks[T]>>
+    ): Promise<void> {
+        const hook = this.hooks[hookName];
+        if (!hook) return;
+
+        try {
+            await (hook as (...args: unknown[]) => Promise<void>)(...args);
+        } catch (error) {
+            console.error(`[Courier] ${hookName} hook failed:`, error);
+        }
     }
 }

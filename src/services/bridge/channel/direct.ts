@@ -26,7 +26,7 @@ import {
   type DirectChannelRequest,
   type DirectChannelResponse,
   DirectChannelMethodSchema
-} from '@/schemas/direct-channel-schema';
+} from '@/schemas/validation/direct-channel';
 import { createLogger } from '@/lib/logger';
 
 const logger = createLogger('direct-channel');

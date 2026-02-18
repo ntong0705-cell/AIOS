@@ -4,9 +4,10 @@ import { MonoGrid } from './mono-grid';
 interface TerminalSectionProps {
   output: string;
   isLoading: boolean;
+  onTerminalClick?: (x: number, y: number) => void;
 }
 
-export function TerminalSection({ output, isLoading }: TerminalSectionProps) {
+export function TerminalSection({ output, isLoading, onTerminalClick }: TerminalSectionProps) {
   return (
     <div className="w-full h-full border-r border-zinc-200 flex flex-col bg-white">
       <div className="h-[46px] px-6 border-b border-zinc-100 bg-zinc-50/50 flex items-center justify-between shrink-0">
@@ -24,6 +25,7 @@ export function TerminalSection({ output, isLoading }: TerminalSectionProps) {
         <MonoGrid 
           output={output || "SYSTEM_BOOT_SUCCESS\nREADY_FOR_SEQUENCE..."} 
           isStreaming={isLoading}
+          onClick={onTerminalClick}
         />
         
         {/* Subtle inner shadow for depth */}

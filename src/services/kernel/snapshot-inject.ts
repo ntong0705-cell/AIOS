@@ -11,6 +11,9 @@ import type { ISession } from '@/schemas/core';
 import { getDiagnostics } from './diagnostics';
 import { getContextScanner } from './context-audit';
 import { createPerceptionBlock, formatSnapshot, dehydrateAssistantContent } from '@/lib/context-utils';
+
+// Re-export context utilities for convenience
+export { createPerceptionBlock, formatSnapshot, dehydrateAssistantContent } from '@/lib/context-utils';
 import type { RefRegistry } from '@/services/tml/ref-registry';
 
 // ==========================================
@@ -153,9 +156,10 @@ export function extractSnapshotFromBlock(block: string): string | undefined {
 /**
  * Dehydrates message history for KV Cache optimization.
  * 
- * Performs two key operations:
+ * Performs three key operations:
  * 1. Thought Offload: Parses assistant JSON messages and strips the "thought" field.
- * 2. Snapshot Offload: Ensures historical snapshots are not included (handled by caller not re-injecting them).
+ * 2. UI Summarization: Replaces historical UI code with a brief semantic summary.
+ * 3. Snapshot Offload: Ensures historical snapshots are not included.
  * 
  * @param messages - Raw message history
  * @returns Optimized message list ready for inference
@@ -163,17 +167,30 @@ export function extractSnapshotFromBlock(block: string): string | undefined {
 export function dehydrateMessages(messages: LLMMessage[]): LLMMessage[] {
   const optimized: LLMMessage[] = [];
 
-  for (const msg of messages) {
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    const isLatest = i === messages.length - 1;
+
     if (isPerceptionMessage(msg)) {
       continue;
     }
+
     if (msg.role === 'assistant') {
       try {
         const contentStr = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
         if (contentStr.trim().startsWith('{')) {
+          const parsed = JSON.parse(contentStr);
+          
+          // Latest message keeps UI for continuity, historical ones get summarized
+          const dehydrated = {
+            chat: parsed.chat,
+            ui: isLatest ? parsed.ui : summarizeUI(parsed.ui),
+            action: parsed.action
+          };
+
           optimized.push({
             role: 'assistant',
-            content: dehydrateAssistantContent(msg.content)
+            content: JSON.stringify(dehydrated)
           });
         } else {
           optimized.push(msg);
@@ -190,6 +207,37 @@ export function dehydrateMessages(messages: LLMMessage[]): LLMMessage[] {
   }
 
   return optimized;
+}
+
+/**
+ * Summarizes TML UI code into a brief logic-only string.
+ * Captures tag names and identity attributes (id/title) for context.
+ */
+function summarizeUI(ui: string | undefined): string {
+  if (!ui) return '';
+  
+  // Advanced regex to capture tag and its key attributes (id or title)
+  // Matches: <TagName id="xxx" title="yyy" ...
+  const tagRegex = /<([a-zA-Z0-9]+)(?:\s+[^>]*?(id|title)=["']([^"']+)["'])?[^>]*?>/g;
+  const summaries: string[] = [];
+  const matches = ui.matchAll(tagRegex);
+
+  for (const match of matches) {
+    const [, tagName, attrName, attrValue] = match;
+    if (attrName && attrValue) {
+      // Format: Tag#id or Tag(title)
+      const connector = attrName === 'id' ? '#' : ':';
+      summaries.push(`${tagName}${connector}${attrValue}`);
+    } else {
+      summaries.push(tagName);
+    }
+  }
+
+  if (summaries.length === 0) return '[Empty UI]';
+  
+  // Use a Set to keep only unique component identities to save space
+  const uniqueSummaries = Array.from(new Set(summaries));
+  return `[UI: ${uniqueSummaries.join(', ')} shown]`;
 }
 
 function isPerceptionMessage(msg: LLMMessage): boolean {

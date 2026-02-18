@@ -202,42 +202,8 @@ export function renderTML(tmlMarkup: string, options?: RenderOptions): RenderRes
   return buildRenderResult(buffer, tmlMarkup, config);
 }
 
-/**
- * Render TML with custom dimensions (for testing or non-standard terminals).
- * Convenience wrapper around renderTML with explicit dimensions.
- *
- * @param tmlMarkup - TML markup string
- * @param width - Terminal width in characters
- * @param height - Terminal height in characters
- * @returns Render result
- */
-export function renderTMLWithDimensions(
-  tmlMarkup: string,
-  width: number,
-  height: number
-): RenderResult {
-  return renderTML(tmlMarkup, { width, height, dryRun: false });
-}
-
-/**
- * Quick render for simple TML without metrics calculation.
- * Useful for testing or when only ANSI output is needed.
- *
- * @param tmlMarkup - TML markup string
- * @returns ANSI-encoded string
- */
-export function renderTMLQuick(tmlMarkup: string): string {
-  const buffer = new AnsiBuffer(TERMINAL.WIDTH, TERMINAL.HEIGHT);
-  registerStyleRenderers();
-
-  try {
-    const nodes = parseTML(tmlMarkup);
-    renderNodeTree(buffer, nodes);
-    return buffer.render();
-  } catch (error) {
-    return `Error: ${error instanceof Error ? error.message : String(error)}`;
-  }
-}
+// Note: Use renderTML(tmlMarkup, { width, height }) for custom dimensions
+// Note: Use renderTML(tmlMarkup).ansi for quick ANSI output
 
 // ==========================================
 // Dry-Run Simulation
@@ -245,18 +211,7 @@ export function renderTMLQuick(tmlMarkup: string): string {
 
 /**
  * Dry-run simulation for TML validation.
- * Simulates rendering without side effects to detect potential issues.
- *
- * @param tmlMarkup - TML markup string to simulate
- * @param options - Optional width/height for simulation
- * @returns Dry-run report with clip points and metrics
- *
- * @example
- * ```typescript
- * const report = simulateTML('<Box width="50">...</Box>');
- * console.log(report.valid);        // false (exceeds terminal width)
- * console.log(report.clipPoints);   // [{ location: "...", type: "..." }]
- * ```
+ * Uses renderTML with dryRun option to detect potential issues.
  */
 export function simulateTML(
   tmlMarkup: string,
@@ -265,16 +220,27 @@ export function simulateTML(
   const width = options?.width ?? TERMINAL.WIDTH;
   const height = options?.height ?? TERMINAL.HEIGHT;
 
-  // Create simulation buffer
-  const simBuffer = new SimulationBuffer(width, height);
-
-  // Register style renderers
-  registerStyleRenderers();
-
-  // Parse and render to simulation buffer
   try {
-    const nodes = parseTML(tmlMarkup);
-    renderNodeTree(simBuffer, nodes);
+    const result = renderTML(tmlMarkup, { width, height, dryRun: true });
+    const clipEvents = result.clipEvents ?? [];
+    const estimatedTokens = estimateTokenCost(tmlMarkup);
+
+    return {
+      valid: clipEvents.length === 0,
+      clipPoints: clipEvents.map(e => ({
+        location: `(${e.x},${e.y})`,
+        type: 'LAYOUT_OVERFLOW',
+        message: e.message,
+        severity: 'WARN',
+      })),
+      metrics: {
+        estimatedTokenCost: estimatedTokens,
+        visualHeat: result.visualHeat,
+        pixelDensity: result.pixelDensity,
+        wouldBeWrites: result.metabolicImpact.tokenCount,
+      },
+      summary: generateSimulationSummary(clipEvents, result.visualHeat, estimatedTokens),
+    };
   } catch (error) {
     return {
       valid: false,
@@ -293,37 +259,6 @@ export function simulateTML(
       summary: `Parse error: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
-
-  // Collect clip events
-  const clipEvents = simBuffer.getClipEvents();
-  const stats = simBuffer.getStats();
-
-  // Calculate metrics
-  const estimatedTokens = estimateTokenCost(tmlMarkup);
-  const pixelDensity = stats.wouldBePixelDensity;
-  const visualHeat = calculateVisualHeat(tmlMarkup.length, pixelDensity);
-
-  // Generate summary
-  const summary = generateSimulationSummary(clipEvents, visualHeat, estimatedTokens);
-
-  return {
-    valid: clipEvents.length === 0,
-    clipPoints: clipEvents.map(event => ({
-      location: event.x !== undefined && event.y !== undefined
-        ? `(${event.x},${event.y})`
-        : 'unknown',
-      type: event.type,
-      message: event.message,
-      severity: event.type === 'LAYOUT_OVERFLOW' ? 'ERROR' : 'WARN',
-    })),
-    metrics: {
-      estimatedTokenCost: estimatedTokens,
-      visualHeat,
-      pixelDensity,
-      wouldBeWrites: stats.totalWrites,
-    },
-    summary,
-  };
 }
 
 /**
@@ -353,7 +288,7 @@ function estimateTokenCost(tmlMarkup: string): number {
  * @returns Summary string
  */
 function generateSimulationSummary(
-  clipEvents: import('./simulation-buffer').ClipEvent[],
+  clipEvents: Array<{ message: string }>,
   visualHeat: number,
   estimatedTokens: number
 ): string {
@@ -364,19 +299,11 @@ function generateSimulationSummary(
   }
 
   const parts: string[] = [];
-  if (issues > 0) {
-    parts.push(`${issues} potential clip point${issues > 1 ? 's' : ''} detected`);
-  }
-  if (visualHeat > 70) {
-    parts.push(`high visual heat (${visualHeat.toFixed(1)})`);
-  }
-  if (estimatedTokens > 500) {
-    parts.push(`high token cost (~${estimatedTokens})`);
-  }
+  if (issues > 0) parts.push(`${issues} potential clip point${issues > 1 ? 's' : ''} detected`);
+  if (visualHeat > 70) parts.push(`high visual heat (${visualHeat.toFixed(1)})`);
+  if (estimatedTokens > 500) parts.push(`high token cost (~${estimatedTokens})`);
 
-  return parts.length > 0
-    ? `Warning: ${parts.join(', ')}.`
-    : 'TML layout acceptable.';
+  return parts.length > 0 ? `Warning: ${parts.join(', ')}.` : 'TML layout acceptable.';
 }
 
 // ==========================================
@@ -461,13 +388,13 @@ export function extractTMLFromResponse(response: string): string {
   }
 
   // Try to extract <Box>...</Box> or other TML tags
-  const tmlMatch = response.match(/<(Box|Stack|Text|List|Input|Ref)[\s\S]*?<\/\1>/);
+  const tmlMatch = response.match(/<(Box|Text|Slot)[\s\S]*?<\/\1>/);
   if (tmlMatch) {
     return tmlMatch[0];
   }
 
   // Try to extract self-closing tags
-  const selfClosingMatch = response.match(/<(Box|Stack|Text|List|Input|Ref)[^>]*\/>/);
+  const selfClosingMatch = response.match(/<(Box|Text|Slot)[^>]*\/>/);
   if (selfClosingMatch) {
     return selfClosingMatch[0];
   }

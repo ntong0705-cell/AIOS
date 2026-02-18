@@ -34,22 +34,6 @@ export type {
 } from './tml-bridge';
 
 // ==========================================
-// Re-exports from Kernel (convenience)
-// ==========================================
-
-export {
-  TMLAgent,
-  createTMLAgent,
-  createTMLSession,
-} from '@/services/kernel/agent-tml';
-
-export { createSession } from '@/services/session/factory';
-export {
-  addMessageToHistory,
-  createUserMessage,
-} from '@/services/session/mutations';
-
-// ==========================================
 // Server Renderer (for server/API contexts)
 // ==========================================
 
@@ -59,8 +43,3 @@ export {
   createMiniServerRenderer,
 } from './server-renderer';
 
-// ==========================================
-// Default Export
-// ==========================================
-
-export { TMLBridgeImpl as default } from './tml-bridge';

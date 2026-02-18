@@ -179,23 +179,10 @@ export class SessionPoolManager {
 
     // Create new session if pool not full
     if (this.pool.size < this.config.maxPoolSize) {
-      const newSessionId = this.generateSessionId();
-      const session: ISession = {
-        id: newSessionId,
-        mode: { type: 'BOOT' },
-        metabolism: { energy: 100, heat: 0, load: 0 },
-        ui: {
-          root: { type: 'box', props: { title: 'Agent Session' }, children: [] },
-          lastUpdated: Date.now(),
-        },
-        history: [],
-        context: {},
-        turnCount: 0,
-      };
-
+      const session = this.createDefaultSession();
       this.addToPool(session, true);
       this.sessionCreations++;
-      this.log(`Created new session ${newSessionId}`);
+      this.log(`Created new session ${session.id}`);
       return { session, isNew: true };
     }
 
@@ -206,9 +193,15 @@ export class SessionPoolManager {
     }
 
     // Create new session after eviction
-    const newSessionId = this.generateSessionId();
-    const session: ISession = {
-      id: newSessionId,
+    const session = this.createDefaultSession();
+    this.addToPool(session, true);
+    this.sessionCreations++;
+    return { session, isNew: true };
+  }
+
+  private createDefaultSession(): ISession {
+    return {
+      id: this.generateSessionId(),
       mode: { type: 'BOOT' },
       metabolism: { energy: 100, heat: 0, load: 0 },
       ui: {
@@ -219,10 +212,6 @@ export class SessionPoolManager {
       context: {},
       turnCount: 0,
     };
-
-    this.addToPool(session, true);
-    this.sessionCreations++;
-    return { session, isNew: true };
   }
 
   /**
@@ -355,7 +344,7 @@ export class SessionPoolManager {
     }
 
     const result = await this.queryPerformance(sessionId);
-    this.updateMetricsCache(sessionId, { performance: result });
+    this.cacheMetrics(sessionId, { performance: result });
     return result;
   }
 
@@ -367,7 +356,7 @@ export class SessionPoolManager {
     }
 
     const result = await this.queryConsole(sessionId);
-    this.updateMetricsCache(sessionId, { console: result });
+    this.cacheMetrics(sessionId, { console: result });
     return result;
   }
 
@@ -379,7 +368,7 @@ export class SessionPoolManager {
     }
 
     const result = await this.queryMetabolicROI(sessionId);
-    this.updateMetricsCache(sessionId, { metabolicROI: result });
+    this.cacheMetrics(sessionId, { metabolicROI: result });
     return result;
   }
 
@@ -391,33 +380,20 @@ export class SessionPoolManager {
    * Get current pool statistics including reuse rate.
    */
   getStats(): PoolStats {
-    let activeCount = 0;
-    let idleCount = 0;
-    let totalUseCount = 0;
+    const pooled = Array.from(this.pool.values());
+    const activeCount = pooled.filter(p => p.isAcquired).length;
+    const totalUseCount = pooled.reduce((sum, p) => sum + p.useCount, 0);
 
-    for (const pooled of this.pool.values()) {
-      if (pooled.isAcquired) {
-        activeCount++;
-      } else {
-        idleCount++;
-      }
-      totalUseCount += pooled.useCount;
-    }
-
-    const reuseRate = this.totalRequests > 0
-      ? (this.sessionReuses / this.totalRequests) * 100
-      : 0;
-
-    const cacheHitRate = (this.cacheHits + this.totalRequests) > 0
-      ? (this.cacheHits / (this.cacheHits + this.totalRequests)) * 100
-      : 0;
+    const reuseRate = this.totalRequests > 0 ? (this.sessionReuses / this.totalRequests) * 100 : 0;
+    const totalQueries = this.cacheHits + this.totalRequests;
+    const cacheHitRate = totalQueries > 0 ? (this.cacheHits / totalQueries) * 100 : 0;
 
     return {
       totalSessions: this.pool.size,
       activeSessions: activeCount,
-      idleSessions: idleCount,
+      idleSessions: pooled.length - activeCount,
       reuseRate: Math.round(reuseRate * 100) / 100,
-      averageUseCount: this.pool.size > 0 ? totalUseCount / this.pool.size : 0,
+      averageUseCount: pooled.length > 0 ? totalUseCount / pooled.length : 0,
       cacheHitRate: Math.round(cacheHitRate * 100) / 100,
     };
   }
@@ -548,68 +524,34 @@ export class SessionPoolManager {
   private cacheMetrics(
     sessionId: string,
     metrics: Partial<MetricsCacheEntry>,
-    ttlMs: number
+    ttlMs?: number
   ): void {
     const existing = this.metricsCache.get(sessionId);
     this.metricsCache.set(sessionId, {
       ...existing,
       ...metrics,
       timestamp: Date.now(),
-      ttlMs,
+      ttlMs: ttlMs ?? existing?.ttlMs ?? 5000,
     });
   }
 
-  private updateMetricsCache(sessionId: string, partial: Partial<MetricsCacheEntry>): void {
-    const existing = this.metricsCache.get(sessionId);
-    this.metricsCache.set(sessionId, {
-      ...existing,
-      ...partial,
-      timestamp: Date.now(),
-      ttlMs: existing?.ttlMs ?? 5000,
-    });
+  private async queryDebugEndpoint<T>(sessionId: string, command: string, transform?: (data: unknown) => T): Promise<T> {
+    const payload = { type: 'EXEC_SYS', payload: { command } };
+    const result = await this.sdk.send(JSON.stringify(payload), { sessionId, waitForCompletion: true });
+    const data = this.parseResult<unknown>(result);
+    return transform ? transform(data) : data as T;
   }
 
-  private async queryPerformance(sessionId: string): Promise<ContextAuditWithError> {
-    const payload = {
-      type: 'EXEC_SYS',
-      payload: { command: '/sys/debug/context_audit' },
-    };
-
-    const result = await this.sdk.send(JSON.stringify(payload), {
-      sessionId,
-      waitForCompletion: true,
-    });
-
-    return this.parseResult<ContextAuditWithError>(result);
+  private queryPerformance(sessionId: string): Promise<ContextAuditWithError> {
+    return this.queryDebugEndpoint(sessionId, '/sys/debug/context_audit');
   }
 
-  private async queryConsole(sessionId: string): Promise<NeuralTrace[]> {
-    const payload = {
-      type: 'EXEC_SYS',
-      payload: { command: '/sys/debug/neural_trace' },
-    };
-
-    const result = await this.sdk.send(JSON.stringify(payload), {
-      sessionId,
-      waitForCompletion: true,
-    });
-
-    const data = this.parseResult<{ traces: NeuralTrace[] }>(result);
-    return data.traces;
+  private queryConsole(sessionId: string): Promise<NeuralTrace[]> {
+    return this.queryDebugEndpoint(sessionId, '/sys/debug/neural_trace', (data) => (data as { traces: NeuralTrace[] }).traces);
   }
 
-  private async queryMetabolicROI(sessionId: string): Promise<MetabolicROIWithError> {
-    const payload = {
-      type: 'EXEC_SYS',
-      payload: { command: '/sys/debug/metabolic_roi' },
-    };
-
-    const result = await this.sdk.send(JSON.stringify(payload), {
-      sessionId,
-      waitForCompletion: true,
-    });
-
-    return this.parseResult<MetabolicROIWithError>(result);
+  private queryMetabolicROI(sessionId: string): Promise<MetabolicROIWithError> {
+    return this.queryDebugEndpoint(sessionId, '/sys/debug/metabolic_roi');
   }
 
   private parseResult<T>(result: SendResult): T {

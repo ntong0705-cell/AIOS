@@ -145,9 +145,9 @@ export { isStructuredReceipt } from './receipt';
 
 /**
  * Dry-run simulation report for TML validation.
- * Re-exported from render.ts.
+ * Re-exported from tml.ts.
  */
-export type { DryRunReport } from './render';
+export type { DryRunReport } from './tml';
 
 /**
  * Trace context for causality tracking.

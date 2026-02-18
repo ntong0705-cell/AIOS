@@ -54,8 +54,6 @@ import {
   renderTML,
 } from '@/services/tml/pipeline';
 
-// Re-export functions for backward compatibility
-export { extractTMLFromResponse, extractExecSysFromResponse } from '@/services/tml/pipeline';
 export { calculateVisualHeat } from '@/schemas/constants';
 import {
   createSession,
@@ -516,33 +514,8 @@ class LLMClient {
     this.client = createOpenAIClient(config);
   }
 
-  private logUsage(usage: UsageWithDetails | undefined): void {
-    if (!usage) return;
+  private logUsage(_usage: UsageWithDetails | undefined): void {
     // Usage metrics can be recorded to diagnostics or telemetry here
-  }
-}
-
-// ==========================================
-// Context Audit
-// ==========================================
-
-class ContextAuditor {
-  private scanner = getContextScanner();
-
-  start(sessionId: string, turnCount: number, contextTokens: number): void {
-    this.scanner.startCycle(sessionId, turnCount, contextTokens);
-  }
-
-  recordOutput(output: string): void {
-    this.scanner.recordOutputTokens(output);
-  }
-
-  complete(): { windowPressure: number; reasoningDensity: number } | null {
-    return this.scanner.completeCycle();
-  }
-
-  getCurrentMetrics(): { windowPressure: number; reasoningDensity: number } | null {
-    return this.scanner.getCurrentMetrics();
   }
 }
 
@@ -581,14 +554,12 @@ export class TMLAgent {
   private config: AgentConfig;
   private llmClient: LLMClient;
   private parser: StreamingTMLParser;
-  private auditor: ContextAuditor;
   private uiArchitect: UIArchitectAgent;
 
   constructor(config: Partial<AgentConfig> = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.llmClient = new LLMClient(this.config);
     this.parser = new StreamingTMLParser();
-    this.auditor = new ContextAuditor();
     this.uiArchitect = createUIArchitectAgent({
       apiKey: this.config.apiKey,
       model: this.config.model,
@@ -617,26 +588,32 @@ export class TMLAgent {
     }
   }
 
-  private async executeTurn(ctx: TurnContext): Promise<TMLOutput> {
-    // 1. Get current snapshot for causal persistence
-    const snapshot = getSessionSnapshot(ctx.session);
-
-    // 2. Add user message to history
-    const userContent = ctx.contentParts && ctx.contentParts.length > 0
+  private buildUserMessage(ctx: TurnContext): { content: string | Array<{ type: string; [key: string]: unknown }> } {
+    let content = ctx.contentParts && ctx.contentParts.length > 0
       ? ctx.contentParts
       : ctx.message;
-    const userMessage = createUserMessage(userContent);
 
-    let session: SessionWithTML = addMessageToHistory(
-      ctx.session,
-      userMessage
-    ) as SessionWithTML;
+    if (ctx.isInteraction && typeof content === 'string') {
+      content = `[Action: User activated Slot #${content}]`;
+    }
 
-    // 3. Build messages with snapshot injection (now using 'end' position via buildMessages)
+    return { content };
+  }
+
+  private buildLLMMessagesForTurn(
+    ctx: TurnContext,
+    session: SessionWithTML,
+    snapshot: string | undefined
+  ): LLMMessage[] {
     const responseFormat = buildResponseFormat(this.config);
     const extraInstruction = responseFormat?.type === 'json_object'
       ? JSON_MODE_INSTRUCTION
       : undefined;
+
+    const registry = session.tml?.metadata?.traceId
+      ? this.parser.getRefRegistry()
+      : undefined;
+
     const { messages } = buildLLMMessages({
       system: {
         context: ctx.context,
@@ -651,42 +628,76 @@ export class TMLAgent {
       perception: {
         snapshot,
         include: !ctx.isInteraction && session.turnCount > 0,
+        registry,
         session,
         metabolicImpact: extractMetabolicImpact(session),
       },
       maxHistoryMessages: this.config.maxHistoryMessages ?? 10,
     });
 
-    // 3. Start context audit
-    const contextTokens = estimateMessageTokens(messages);
-    this.auditor.start(session.id, session.turnCount, contextTokens);
+    return messages;
+  }
 
-    // 4. Call LLM
+  private async translateWithUIArchitect(ui: string): Promise<{ atomicTML: string; architectResult?: AtomicTMLOutput }> {
+    try {
+      const architectResult = await this.uiArchitect.translateFull(ui);
+      return { atomicTML: architectResult.atomicTML, architectResult };
+    } catch (error) {
+      console.warn('UI-Architect translation failed, falling back to raw UI:', error);
+      return { atomicTML: ui };
+    }
+  }
+
+  private saveAssistantResponse(
+    session: SessionWithTML,
+    frame: { thought: string; chat: string; ui: string; action: Record<string, unknown> }
+  ): SessionWithTML {
+    return addMessageToHistory(
+      session,
+      createAssistantMessage(
+        dehydrateAssistantContent({
+          thought: frame.thought,
+          chat: frame.chat,
+          ui: frame.ui,
+          action: frame.action,
+        })
+      )
+    ) as SessionWithTML;
+  }
+
+  private applyMetabolism(session: SessionWithTML): SessionWithTML {
+    session = applyBaseMetabolicRate(session);
+    if (isEnergyDepleted(session)) {
+      session = forceInterruptMode(session, 1, 'Energy depleted after metabolic deduction. System interrupted.');
+    }
+    return session;
+  }
+
+  private async executeTurn(ctx: TurnContext): Promise<TMLOutput> {
+    const snapshot = getSessionSnapshot(ctx.session);
+
+    const { content } = this.buildUserMessage(ctx);
+    const userMessage = createUserMessage(content);
+    let session: SessionWithTML = addMessageToHistory(ctx.session, userMessage) as SessionWithTML;
+
+    const messages = this.buildLLMMessagesForTurn(ctx, session, snapshot);
+
+    const contextTokens = estimateMessageTokens(messages);
+    const scanner = getContextScanner();
+    scanner.startCycle(session.id, session.turnCount, contextTokens);
+
     const response = await this.llmClient.complete(messages);
     const normalized = normalizeSystemFrameResponse(response);
 
-    // 5. Refinement: Translate Semantic TML to Atomic TML via UI-Architect
-    let atomicTML = normalized.frame.ui;
-    let architectResult: AtomicTMLOutput | undefined = undefined;
-    
-    try {
-      architectResult = await this.uiArchitect.translateFull(normalized.frame.ui);
-      atomicTML = architectResult.atomicTML;
-    } catch (error) {
-      console.warn('UI-Architect translation failed, falling back to raw UI:', error);
-    }
+    const { atomicTML, architectResult } = await this.translateWithUIArchitect(normalized.frame.ui);
 
-    // 6. Extract actions
     const execSysAction = extractExecSysFromResponse(response);
 
-    // 7. Record output for audit
-    this.auditor.recordOutput(atomicTML);
+    scanner.recordOutputTokens(atomicTML);
 
-    // 8. Render Atomic TML
     const renderTraceId = `turn-${session.turnCount}-step-2-render`;
     const tmlState = renderTMLWithDiagnostics(atomicTML, renderTraceId);
 
-    // 9. Build actions
     const actions: TMLAgentAction[] = [
       { type: 'RENDER_TML', payload: { tml: atomicTML } },
     ];
@@ -694,31 +705,11 @@ export class TMLAgent {
       actions.push(execSysAction);
     }
 
-    // 9. Update session
     session = updateSessionWithTML(session, tmlState);
     session = this.attachAuditMetrics(session);
-    
-    // Save the SEMANTIC content (Intent) to history to keep context clean for GODAgent
-    session = addMessageToHistory(
-      session,
-      createAssistantMessage(
-        dehydrateAssistantContent({
-          thought: normalized.frame.thought, // Keep semantic thought
-          chat: normalized.frame.chat,
-          ui: normalized.frame.ui, // <--- This is the SEMANTIC TML (Intent)
-          action: normalized.frame.action,
-        })
-      )
-    );
+    session = this.saveAssistantResponse(session, normalized.frame);
     session = incrementTurn(session);
-
-    // 10. Apply Base Metabolic Rate (BMR) - deduct energy per turn
-    session = applyBaseMetabolicRate(session);
-
-    // 11. Check if energy depleted after BMR deduction
-    if (isEnergyDepleted(session)) {
-      session = forceInterruptMode(session, 1, 'Energy depleted after metabolic deduction. System interrupted.');
-    }
+    session = this.applyMetabolism(session);
 
     return {
       actions,
@@ -734,7 +725,7 @@ export class TMLAgent {
       return session;
     }
 
-    const auditMetrics = this.auditor.complete();
+    const auditMetrics = getContextScanner().completeCycle();
     if (!auditMetrics) {
       return session;
     }
@@ -785,71 +776,143 @@ export class TMLAgent {
     }
   }
 
+  /**
+   * Prepare stream turn setup - extracts common setup logic from executeStreamTurn.
+   */
+  private async prepareStreamTurn(
+    ctx: TurnContext,
+    options: StreamingOptions
+  ): Promise<{
+    session: SessionWithTML;
+    messages: LLMMessage[];
+    responseFormat: unknown;
+  }> {
+    const { content } = this.buildUserMessage(ctx);
+    const userMessage = createUserMessage(content);
+    const session: SessionWithTML = addMessageToHistory(ctx.session, userMessage) as SessionWithTML;
+
+    const messages = this.buildLLMMessagesForTurn(ctx, session, getSessionSnapshot(ctx.session));
+
+    // Reset parser for new stream
+    this.parser.reset();
+
+    const responseFormat = buildResponseFormat(this.config);
+
+    return { session, messages, responseFormat };
+  }
+
+  /**
+   * Process tool calls and update session.
+   */
+  private async processStreamToolCalls(
+    toolCallAccumulator: Map<string, {
+      id: string;
+      index: number;
+      type?: 'function';
+      function: { name?: string; arguments?: string };
+    }>,
+    session: SessionWithTML,
+    emitToolCalls: boolean
+  ): Promise<{ session: SessionWithTML; events: StreamEvent[] }> {
+    const assembledToolCalls = Array.from(toolCallAccumulator.values())
+      .sort((a, b) => a.index - b.index)
+      .filter(call => Boolean(call.function.name))
+      .map(call => ({
+        index: call.index,
+        id: call.id,
+        type: call.type ?? 'function',
+        function: {
+          name: call.function.name as string,
+          arguments: call.function.arguments ?? '{}',
+        },
+      }));
+
+    let updatedSession = session;
+    const events: StreamEvent[] = [];
+
+    if (assembledToolCalls.length > 0) {
+      const { actions, toolResults } = await processStreamToolCalls(
+        assembledToolCalls,
+        session as ISession,
+        { emitToolCalls },
+        (event) => events.push(event)
+      );
+
+      updatedSession = applyUIUpdates(updatedSession, actions) as SessionWithTML;
+      updatedSession = addToolResultsToHistory(updatedSession, toolResults) as SessionWithTML;
+    }
+
+    return { session: updatedSession, events };
+  }
+
+  /**
+   * Finalize stream turn - creates final state and events.
+   */
+  private async *finalizeStreamTurn(
+    session: SessionWithTML,
+    accumulatedContent: string,
+    messages: LLMMessage[],
+    finalUsage: FinalEvent['usage'] | undefined,
+    emitUIUpdates: boolean,
+    updateSession: (session: SessionWithTML) => void
+  ): AsyncGenerator<StreamEvent> {
+    const normalizedFinal = normalizeSystemFrameResponse(accumulatedContent);
+    const { atomicTML, architectResult } = await this.translateWithUIArchitect(normalizedFinal.frame.ui);
+
+    const tmlState = renderTMLWithDiagnostics(atomicTML);
+
+    let finalSession = updateSessionWithTML(session, tmlState);
+    finalSession = this.saveAssistantResponse(finalSession, normalizedFinal.frame);
+    finalSession = incrementTurn(finalSession) as SessionWithTML;
+    finalSession = this.applyMetabolism(finalSession);
+
+    updateSession(finalSession);
+
+    // Emit UI update
+    if (emitUIUpdates) {
+      yield this.createUIUpdateEvent(tmlState, atomicTML);
+    }
+
+    // Emit final event
+    const finalEvent = this.createFinalEvent(finalSession as ISession, normalizedFinal.json, {
+      requestMessages: messages.map((msg) => ({
+        role: msg.role,
+        content: msg.content,
+      })),
+      responseRaw: accumulatedContent,
+      responseFrame: normalizedFinal.frame,
+      atomicTML,
+      subAgentPool: architectResult ? [{
+        name: 'UI-Architect',
+        requestMessages: architectResult.messages || [],
+        responseRaw: JSON.stringify({
+          thought: architectResult.thought,
+          atomicTML: architectResult.atomicTML
+        }),
+        responseParsed: architectResult
+      }] : []
+    });
+    if (finalUsage) {
+      finalEvent.usage = finalUsage;
+    }
+    yield finalEvent;
+  }
+
   private async *executeStreamTurn(
     ctx: TurnContext,
     options: StreamingOptions,
     updateSession: (session: SessionWithTML) => void
   ): AsyncGenerator<StreamEvent> {
-    const {
-      emitTokens = true,
-      emitThinking = true,
-      emitUIUpdates = true,
-      emitToolCalls = false,
-      signal,
-    } = options;
+    const { emitTokens = true, emitThinking = true, emitUIUpdates = true, emitToolCalls = false, signal } = options;
 
-    // 1. Add user message
-    const snapshot = getSessionSnapshot(ctx.session);
-    const userContent = ctx.contentParts && ctx.contentParts.length > 0
-      ? ctx.contentParts
-      : ctx.message;
+    // 1. Prepare turn setup
+    if (emitThinking) yield this.createThinkingEvent();
+    if (signal?.aborted) throw new Error('Processing cancelled');
 
-    const userMessage = createUserMessage(userContent);
+    const { session: initialSession, messages, responseFormat } = await this.prepareStreamTurn(ctx, options);
+    let session = initialSession;
 
-    let session: SessionWithTML = addMessageToHistory(
-      ctx.session,
-      userMessage
-    ) as SessionWithTML;
-
-    // 2. Emit thinking event
-    if (emitThinking) {
-      yield this.createThinkingEvent();
-    }
-
-    // 3. Check cancellation
-    if (signal?.aborted) {
-      throw new Error('Processing cancelled');
-    }
-
-    // 4. Build messages
-    const responseFormat = buildResponseFormat(this.config);
-    const extraInstruction = responseFormat?.type === 'json_object'
-      ? JSON_MODE_INSTRUCTION
-      : undefined;
-    const { messages } = buildLLMMessages({
-      system: {
-        context: ctx.context,
-        extraInstruction,
-        instructionRole: this.config.instructionRole ?? 'system',
-      },
-      history: session.history,
-      current: {
-        input: ctx.message,
-        contentParts: ctx.contentParts,
-      },
-      perception: {
-        snapshot,
-        include: !ctx.isInteraction && session.turnCount > 0,
-        session,
-        metabolicImpact: extractMetabolicImpact(session),
-      },
-      maxHistoryMessages: this.config.maxHistoryMessages ?? 10,
-    });
-
-    // 5. Reset parser and stream
-    this.parser.reset();
-
-    let accumulatedContent = '';
+    // 2. Stream processing
     const toolCallAccumulator = new Map<string, {
       id: string;
       index: number;
@@ -857,7 +920,6 @@ export class TMLAgent {
       function: { name?: string; arguments?: string };
     }>();
 
-    // Use OpenAI Structured Outputs
     const stream = await this.llmClient.getRawClient().chat.completions.create({
       model: this.config.model,
       messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
@@ -869,6 +931,7 @@ export class TMLAgent {
     });
 
     let finalUsage: FinalEvent['usage'] | undefined;
+    let accumulatedContent = '';
 
     for await (const chunk of stream) {
       if (signal?.aborted) {
@@ -895,7 +958,6 @@ export class TMLAgent {
 
       if (delta.content) {
         accumulatedContent += delta.content;
-        // Directly yield the raw JSON tokens
         if (emitTokens) {
           yield this.createTokenEvent(delta.content, accumulatedContent, false);
         }
@@ -920,107 +982,19 @@ export class TMLAgent {
       }
     }
 
-    // 6. Execute tool calls if present
-    const assembledToolCalls = Array.from(toolCallAccumulator.values())
-      .sort((a, b) => a.index - b.index)
-      .filter(call => Boolean(call.function.name))
-      .map(call => ({
-        index: call.index,
-        id: call.id,
-        type: call.type ?? 'function',
-        function: {
-          name: call.function.name as string,
-          arguments: call.function.arguments ?? '{}',
-        },
-      }));
-
-    if (assembledToolCalls.length > 0) {
-      const pendingEvents: StreamEvent[] = [];
-      const { actions, toolResults } = await processStreamToolCalls(
-        assembledToolCalls,
-        session as ISession,
-        { emitToolCalls },
-        (event) => pendingEvents.push(event)
-      );
-
-      for (const event of pendingEvents) {
-        yield event;
-      }
-
-      session = applyUIUpdates(session, actions) as SessionWithTML;
-      session = addToolResultsToHistory(session, toolResults) as SessionWithTML;
-    }
-
-    // 7. Finalize session with parsed JSON
-    const normalizedFinal = normalizeSystemFrameResponse(accumulatedContent);
-    
-    // Refinement: Translate Semantic TML to Atomic TML
-    let atomicTML = normalizedFinal.frame.ui;
-    let architectResult: AtomicTMLOutput | undefined = undefined;
-    try {
-      architectResult = await this.uiArchitect.translateFull(normalizedFinal.frame.ui);
-      atomicTML = architectResult.atomicTML;
-    } catch (error) {
-      console.warn('UI-Architect translation failed in stream, falling back:', error);
-    }
-
-    const tmlState = renderTMLWithDiagnostics(atomicTML);
-
-    // 7. Update session
-    session = updateSessionWithTML(session, tmlState);
-    
-    // Save the SEMANTIC content (Intent) to history
-    session = addMessageToHistory(
+    // 3. Process tool calls
+    const { session: sessionAfterTools, events: toolEvents } = await this.processStreamToolCalls(
+      toolCallAccumulator,
       session,
-      createAssistantMessage(
-        dehydrateAssistantContent({
-          thought: normalizedFinal.frame.thought,
-          chat: normalizedFinal.frame.chat,
-          ui: normalizedFinal.frame.ui,
-          action: normalizedFinal.frame.action,
-        })
-      )
-    ) as SessionWithTML;
-    session = incrementTurn(session) as SessionWithTML;
-
-    // 7.5. Apply Base Metabolic Rate (BMR) - deduct energy per turn
-    session = applyBaseMetabolicRate(session);
-
-    // Check if energy depleted after BMR deduction
-    if (isEnergyDepleted(session)) {
-      session = forceInterruptMode(session, 1, 'Energy depleted after metabolic deduction. System interrupted.');
+      emitToolCalls
+    );
+    for (const event of toolEvents) {
+      yield event;
     }
+    session = sessionAfterTools;
 
-    updateSession(session);
-
-    // 8. Emit UI update
-    if (emitUIUpdates) {
-      yield this.createUIUpdateEvent(tmlState, atomicTML);
-    }
-
-    // 9. Emit final event
-    const finalEvent = this.createFinalEvent(session as ISession, normalizedFinal.json, {
-      requestMessages: messages.map((msg) => ({
-        role: msg.role,
-        content: msg.content,
-      })),
-      responseRaw: accumulatedContent,
-      responseFrame: normalizedFinal.frame,
-      atomicTML, // Include the refined TML in the final event data
-      subAgentPool: architectResult ? [{
-        name: 'UI-Architect',
-        requestMessages: architectResult.messages || [],
-        responseRaw: JSON.stringify({
-          thought: architectResult.thought,
-          atomicTML: architectResult.atomicTML
-        }),
-        responseParsed: architectResult
-      }] : []
-    });
-    if (finalUsage) {
-      finalEvent.usage = finalUsage;
-    }
-    yield finalEvent;
+    // 4. Finalize turn
+    yield* this.finalizeStreamTurn(session, accumulatedContent, messages, finalUsage, emitUIUpdates, updateSession);
   }
 
   private createThinkingEvent(): ThinkingEvent {

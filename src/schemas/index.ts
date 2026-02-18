@@ -85,25 +85,25 @@ export {
   SystemOpActionSchema,
   NavigateActionSchema,
   AgentActionSchema,
-} from './vdom-schema';
+} from './validation/tml';
 
 export type {
   UIComponent,
   UIState,
   AgentAction,
-} from './vdom-schema';
+} from './validation/tml';
 
 // Direct Channel JSON-RPC schemas
 export {
   DirectChannelMethodSchema,
   DirectChannelRequestSchema,
   DirectChannelResponseSchema,
-} from './direct-channel-schema';
+} from './validation/direct-channel';
 
 export type {
   DirectChannelRequest,
   DirectChannelResponse,
-} from './direct-channel-schema';
+} from './validation/direct-channel';
 
 // TML types, guards, and constants
 export {

@@ -147,6 +147,34 @@ Attributes:
   <Slot id="input-value" fallback="" />
 </Box>
 
+### List (Vertical)
+<Box border="single" p="p-1" dir="dir-c" gap="gap-1">
+  <Text bold="true" c="c-1">[ ${'${title}'} ]</Text>
+  <Box dir="dir-c">
+    ${'${items.map(i => `<Text>- ${i}</Text>`).join("")}'}
+  </Box>
+</Box>
+
+### Table
+<Box border="double" p="p-1" dir="dir-c">
+  <Box dir="dir-r" border="single" c="c-1">
+    ${'${headers.map(h => `<Box w="w-f"><Text bold="true">${h}</Text></Box>`).join("")}'}
+  </Box>
+  <Box dir="dir-c">
+    ${'${rows.map(r => `<Box dir="dir-r">${r.map(cell => `<Box w="w-f"><Text>${cell}</Text></Box>`).join("")}</Box>`).join("")}'}
+  </Box>
+</Box>
+
+### Tabs
+<Box dir="dir-c" w="w-f">
+  <Box dir="dir-r" gap="gap-1">
+    ${'${tabs.map(t => `<Slot id="${t.id}"><Box border="single" c="${t.active ? "c-1" : "c-5"}"><Text>${t.label}</Text></Box></Slot>`).join("")}'}
+  </Box>
+  <Box border="single" p="p-1" w="w-f">
+    <Slot id="tab-content" />
+  </Box>
+</Box>
+
 ### Progress
 <Box border="none" w="w-f" dir="dir-r">
   <Box border="none" c="c-2" w="w-f" h="h-h">

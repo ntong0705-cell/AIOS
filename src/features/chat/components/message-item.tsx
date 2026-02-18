@@ -12,7 +12,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 const Message = dynamic(() => import('@/components/chat/message').then(mod => mod.Message), { ssr: false });
 const MessageContent = dynamic(() => import('@/components/chat/message').then(mod => mod.MessageContent), { ssr: false });
 const MessageResponse = dynamic(() => import('@/components/chat/message').then(mod => mod.MessageResponse), { ssr: false });
-const TMLRenderer = dynamic(() => import('@/components/terminal/tml-renderer').then(mod => mod.TMLRenderer), { ssr: false });
+const TMLRenderer = dynamic(() => import('./tml-renderer').then(mod => mod.TMLRenderer), { ssr: false });
 
 interface MessageItemProps {
   message: ChatMessage;

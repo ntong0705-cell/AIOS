@@ -12,7 +12,7 @@ import type {
   IVirtualNode,
   UIComponentType,
 } from './core';
-import type { AgentAction, UIComponent } from './vdom-schema';
+import type { AgentAction, UIComponent } from './validation/tml';
 
 // ==========================================
 // Re-export core types for convenience

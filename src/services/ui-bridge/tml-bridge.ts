@@ -14,8 +14,8 @@ import type { StreamEvent } from '@/services/kernel/streaming/types';
 import type { StyleUsage } from '@/services/tml/style-tracker';
 
 export interface TMLBridge {
-  processTML(sessionId: string | undefined, message: string): Promise<TMLProcessResult>;
-  processTMLStream(sessionId: string | undefined, message: string): AsyncGenerator<ANSIFrame>;
+  processTML(sessionId: string | undefined, message: string, isInteraction?: boolean): Promise<TMLProcessResult>;
+  processTMLStream(sessionId: string | undefined, message: string, isInteraction?: boolean): AsyncGenerator<ANSIFrame>;
 }
 
 export interface TMLProcessResult {
@@ -37,6 +37,30 @@ export class TMLBridgeImpl implements TMLBridge {
   }
 
   /**
+   * Get a session by ID.
+   * Public API for accessing sessions without breaking encapsulation.
+   */
+  getSession(id: string): ISession | undefined {
+    return this.sessions.get(id);
+  }
+
+  /**
+   * Set a session.
+   * Public API for updating sessions without breaking encapsulation.
+   */
+  setSession(id: string, session: ISession): void {
+    this.sessions.set(id, session);
+  }
+
+  /**
+   * Get all sessions.
+   * Public API for accessing all sessions without breaking encapsulation.
+   */
+  getAllSessions(): Array<{ id: string; session: ISession }> {
+    return Array.from(this.sessions.entries()).map(([id, session]) => ({ id, session }));
+  }
+
+  /**
    * Resolve a coordinate to a Ref ID.
    * NEW: Allows mapping user clicks/interactions to Ref elements.
    */
@@ -46,21 +70,46 @@ export class TMLBridgeImpl implements TMLBridge {
     return ref?.id;
   }
 
-  async processTML(sessionId: string | undefined, message: string): Promise<TMLProcessResult> {
-    // 1. Get or create session
+  /**
+   * Resolve session from ID or create new one.
+   * Private helper to deduplicate session resolution logic.
+   */
+  private resolveSession(sessionId: string | undefined): { session: ISession; isNew: boolean } {
     let session = sessionId ? this.sessions.get(sessionId) : undefined;
+    let isNew = false;
     if (!session) {
       session = createTMLSession();
       this.sessions.set(session.id, session);
+      isNew = true;
     }
+    return { session, isNew };
+  }
 
-    // 2. Process using TMLAgent
-    const result = await this.agent.process({ message, session });
+  /**
+   * Resolve interaction message to a Ref ID if needed.
+   * Private helper to deduplicate interaction resolution logic.
+   */
+  private resolveInteraction(message: string, isInteraction: boolean): string {
+    if (!isInteraction) return message;
+    const [x, y] = message.split(',').map(Number);
+    const id = this.resolveCoordinateToRef(x, y);
+    return id || message; // Fallback to raw coords if no ID
+  }
 
-    // 3. Update session
+  async processTML(sessionId: string | undefined, message: string, isInteraction = false): Promise<TMLProcessResult> {
+    // 1. Get or create session
+    const { session } = this.resolveSession(sessionId);
+
+    // 2. Resolve interaction if needed
+    const finalMessage = this.resolveInteraction(message, isInteraction);
+
+    // 3. Process using TMLAgent
+    const result = await this.agent.process({ message: finalMessage, session, isInteraction });
+
+    // 4. Update session
     this.sessions.set(result.session.id, result.session);
 
-    // 4. Extract TML state (access via type assertion since tml is dynamically added)
+    // 5. Extract TML state (access via type assertion since tml is dynamically added)
     const tmlState = (result.session as unknown as { tml: ITMLState }).tml;
 
     return {
@@ -71,19 +120,18 @@ export class TMLBridgeImpl implements TMLBridge {
     };
   }
 
-  async *processTMLStream(sessionId: string | undefined, message: string): AsyncGenerator<ANSIFrame> {
+  async *processTMLStream(sessionId: string | undefined, message: string, isInteraction = false): AsyncGenerator<ANSIFrame> {
     // 1. Get or create session
-    let session = sessionId ? this.sessions.get(sessionId) : undefined;
-    if (!session) {
-      session = createTMLSession();
-      this.sessions.set(session.id, session);
-    }
+    const { session } = this.resolveSession(sessionId);
 
-    // 2. Send thinking frame
+    // 2. Resolve interaction if needed
+    const finalMessage = this.resolveInteraction(message, isInteraction);
+
+    // 3. Send thinking frame
     yield this.generateThinkingFrame();
 
-    // 3. Use TMLAgent stream processing
-    const stream = this.agent.processStream({ message, session });
+    // 4. Use TMLAgent stream processing
+    const stream = this.agent.processStream({ message: finalMessage, session, isInteraction });
     let finalSession: ISession | undefined;
     let finalUsage: any = undefined;
     let finalContextPool: any = undefined;

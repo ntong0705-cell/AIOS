@@ -19,8 +19,8 @@
  * ```
  */
 
-import { TMLBridgeImpl } from '@/services/ui-bridge/tml-bridge';
-import { createTMLSession } from '@/services/kernel/agent-tml';
+import { TMLBridgeImpl } from '@/services/ui-bridge';
+import { createTMLSession } from '@/services/kernel';
 import type { ISession } from '@/schemas/core';
 
 // Global TML bridge instance
@@ -35,7 +35,7 @@ const MAX_MESSAGE_LENGTH = 4000;
 export async function POST(request: Request): Promise<Response> {
   try {
     // Parse request body
-    let body: { sessionId?: string; message?: string };
+    let body: { sessionId?: string; message?: string; isInteraction?: boolean };
     try {
       body = await request.json();
     } catch {
@@ -48,7 +48,7 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const { sessionId, message } = body;
+    const { sessionId, message, isInteraction } = body;
 
     // Validate message
     if (!message || typeof message !== 'string') {
@@ -76,10 +76,10 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     // Resolve or create session before starting stream so response header is always valid.
-    let resolvedSession = sessionId ? bridge['sessions'].get(sessionId) : undefined;
+    let resolvedSession = sessionId ? bridge.getSession(sessionId) : undefined;
     if (!resolvedSession) {
       resolvedSession = createTMLSession();
-      bridge['sessions'].set(resolvedSession.id, resolvedSession);
+      bridge.setSession(resolvedSession.id, resolvedSession);
     }
     const activeSessionId = resolvedSession.id;
 
@@ -100,7 +100,7 @@ export async function POST(request: Request): Promise<Response> {
 
           controller.enqueue(toSSE('response.started', { sessionId: activeSessionId }));
 
-          for await (const frame of bridge.processTMLStream(activeSessionId, sanitizedMessage)) {
+          for await (const frame of bridge.processTMLStream(activeSessionId, sanitizedMessage, Boolean(isInteraction))) {
             if (frame.type === 'error') {
               const errorMsg = typeof frame.ansi === 'string' ? frame.ansi : 'Internal Kernel Error';
               controller.enqueue(toSSE('response.error', { message: errorMsg }));
@@ -128,7 +128,7 @@ export async function POST(request: Request): Promise<Response> {
             if (frame.type === 'final' && frame.metadata) {
               lastMetadata = frame.metadata;
               lastContextPool = frame.metadata.contextPool || null;
-              finalSession = bridge['sessions'].get(activeSessionId);
+              finalSession = bridge.getSession(activeSessionId);
             }
           }
 
@@ -172,7 +172,7 @@ export async function POST(request: Request): Promise<Response> {
     });
 
     // Get session for header
-    const session = bridge['sessions'].get(activeSessionId);
+    const session = bridge.getSession(activeSessionId);
 
     // Return streaming response with session ID in header
     return new Response(stream, {
@@ -226,7 +226,7 @@ export async function GET(request: Request): Promise<Response> {
 
   if (sessionId) {
     try {
-      const session = bridge['sessions'].get(sessionId);
+      const session = bridge.getSession(sessionId);
       if (!session) {
         return new Response(JSON.stringify({ error: 'Session not found' }), {
           status: 404,
@@ -263,7 +263,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   // Get all available sessions
-  const sessions = Array.from(bridge['sessions'].entries()).map(([id]) => ({
+  const sessions = bridge.getAllSessions().map(({ id }) => ({
     id,
     mtime: Date.now(), // Sessions are in-memory, use current time
   }));

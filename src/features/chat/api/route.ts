@@ -16,12 +16,12 @@ import {
   increaseHeat,
   isEnergyDepleted,
   forceInterruptMode,
-} from '@/services/session/metabolism';
-import { createSession, incrementTurn } from '@/services/session/factory';
-import { InMemorySessionStore } from '@/services/stores/memory';
-import { DrizzleSessionStore } from '@/services/stores/drizzle';
+  createSession,
+  incrementTurn,
+} from '@/services/session';
+import { InMemorySessionStore, DrizzleSessionStore } from '@/services/stores';
 import { initializeDatabase, isDatabaseInitialized } from '@/db';
-import { buildLLMMessages } from '@/services/kernel/message-build';
+import { buildLLMMessages } from '@/services/kernel';
 
 const siliconflow = createOpenAI({
   apiKey: process.env.SILICONFLOW_API_KEY || process.env.OPENAI_API_KEY,
@@ -139,13 +139,11 @@ export async function POST(req: Request) {
     // Handle both 'messages' (full history) and 'message' (single prompt)
     const inputMessages = messages || (message ? [{ role: 'user', content: message }] : []);
     
-    const currentInput =
-      typeof message === 'string' && message.trim().length > 0
-        ? message
-        : (() => {
-            const lastUser = [...inputMessages].reverse().find((msg) => msg.role === 'user');
-            return typeof lastUser?.content === 'string' ? lastUser.content : '';
-          })();
+    function getLastUserContent(messages: typeof inputMessages): string {
+      const lastUser = [...messages].reverse().find((msg) => msg.role === 'user');
+      return typeof lastUser?.content === 'string' ? lastUser.content : '';
+    }
+    const currentInput = message?.trim() || getLastUserContent(inputMessages);
 
     const lastUserMsg = inputMessages[inputMessages.length - 1];
     const isInteraction = typeof lastUserMsg?.content === 'string' && lastUserMsg.content.startsWith('@');

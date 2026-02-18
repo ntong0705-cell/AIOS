@@ -5,7 +5,7 @@
  */
 
 import { z } from 'zod';
-import { UIComponentSchema } from '@/schemas/vdom-schema';
+import { UIComponentSchema } from '@/schemas/validation/tml';
 
 /**
  * Schema for update_ui tool parameters.

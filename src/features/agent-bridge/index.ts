@@ -41,7 +41,7 @@ export { DirectChannelErrorCode } from '@/services/bridge/channel/direct';
 export type {
     DirectChannelRequest,
     DirectChannelResponse,
-} from '@/schemas/direct-channel-schema';
+} from '@/schemas/validation/direct-channel';
 
 // ---------------------------------------------------------------------------
 // Core types (bridge config, send options/result, notifications)

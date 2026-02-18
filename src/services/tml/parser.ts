@@ -199,19 +199,23 @@ export class StreamingTMLParser {
     return true;
   }
 
-  private finishSelfClosingTag(): void {
-    if (!this.currentTag?.name) {
-      this.resetTagState();
-      return;
-    }
+  private createTag(): TMLTag | null {
+    if (!this.currentTag?.name) return null;
 
     getTMLDiagnostics().incrementTagCount();
-
-    const tag: TMLTag = {
+    return {
       name: this.currentTag.name as TMLTag['name'],
       attributes: this.currentTag.attributes || {},
       children: [],
     };
+  }
+
+  private finishSelfClosingTag(): void {
+    const tag = this.createTag();
+    if (!tag) {
+      this.resetTagState();
+      return;
+    }
 
     this.addTagNode(tag);
     this.resetTagState();
@@ -290,12 +294,7 @@ export class StreamingTMLParser {
     return true;
   }
 
-  private handleAttrValue(char: string): boolean {
-    if (this.attrQuote) {
-      return this.handleQuotedValue(char);
-    }
-    return this.handleUnquotedValue(char);
-  }
+  // handleAttrValue implementation merged above
 
   private handleCloseTag(char: string): boolean {
     if (/[a-zA-Z]/.test(char)) {
@@ -349,29 +348,18 @@ export class StreamingTMLParser {
   // Helper Methods
   // ==========================================
 
-  private handleQuotedValue(char: string): boolean {
-    if (char === this.attrQuote) {
+  private handleAttrValue(char: string): boolean {
+    const isQuoted = !!this.attrQuote;
+
+    // Check termination condition
+    if (isQuoted ? char === this.attrQuote : (/\s/.test(char) || char === '>')) {
       this.setAttribute(this.currentAttrName, this.currentAttrValue);
       this.clearAttrState();
-      this.state = ParserState.TAG_ATTRS;
-      return true;
-    }
-
-    this.currentAttrValue += char;
-    return true;
-  }
-
-  private handleUnquotedValue(char: string): boolean {
-    if (/\s/.test(char)) {
-      this.setAttribute(this.currentAttrName, this.currentAttrValue);
-      this.clearAttrState();
-      this.state = ParserState.TAG_ATTRS;
-      return true;
-    }
-
-    if (char === '>') {
-      this.setAttribute(this.currentAttrName, this.currentAttrValue);
-      this.finishOpeningTag();
+      if (!isQuoted && char === '>') {
+        this.finishOpeningTag();
+      } else {
+        this.state = ParserState.TAG_ATTRS;
+      }
       return true;
     }
 
@@ -440,18 +428,11 @@ export class StreamingTMLParser {
   // ==========================================
 
   private finishOpeningTag(): void {
-    if (!this.currentTag?.name) {
+    const tag = this.createTag();
+    if (!tag) {
       this.resetTagState();
       return;
     }
-
-    getTMLDiagnostics().incrementTagCount();
-
-    const tag: TMLTag = {
-      name: this.currentTag.name as TMLTag['name'],
-      attributes: this.currentTag.attributes || {},
-      children: [],
-    };
 
     this.nodeStack.push(tag);
     this.resetTagState();
@@ -485,9 +466,7 @@ export class StreamingTMLParser {
 
   private findLastTagIndex(tagName: string): number {
     for (let i = this.nodeStack.length - 1; i >= 0; i--) {
-      if (this.nodeStack[i].name === tagName) {
-        return i;
-      }
+      if (this.nodeStack[i].name === tagName) return i;
     }
     return -1;
   }
@@ -598,6 +577,20 @@ export class StreamingTMLParser {
   }
 
   /**
+   * Get parsed nodes (for parseTML function).
+   */
+  getParsedNodes(): TMLNode[] {
+    return this.parsedNodes;
+  }
+
+  /**
+   * Get node stack (for parseTML function).
+   */
+  getNodeStack(): TMLTag[] {
+    return this.nodeStack;
+  }
+
+  /**
    * Reset the parser to initial state.
    */
   reset(): void {
@@ -699,19 +692,14 @@ export function parseTML(content: string): TMLNode[] {
   parser.feed(content);
   parser.flush();
 
-  // Collect all nodes from parsed nodes and stack
-  const nodes: TMLNode[] = [...(parser as unknown as { parsedNodes: TMLNode[] }).parsedNodes];
+  const nodes: TMLNode[] = [...parser.getParsedNodes()];
 
-  // Add any unclosed tags as text
-  const stack = (parser as unknown as { nodeStack: TMLTag[] }).nodeStack;
-  for (const tag of stack) {
+  for (const tag of parser.getNodeStack()) {
     nodes.push({
       type: 'text',
       content: `<${tag.name}${formatAttrs(tag.attributes)}>`,
     });
-    for (const child of tag.children) {
-      nodes.push(child);
-    }
+    nodes.push(...tag.children);
   }
 
   return nodes;
@@ -719,9 +707,8 @@ export function parseTML(content: string): TMLNode[] {
 
 /** Format attributes for display */
 function formatAttrs(attrs: Record<string, string>): string {
-  const parts: string[] = [];
-  for (const [key, value] of Object.entries(attrs)) {
-    parts.push(value === 'true' ? key : `${key}="${value}"`);
-  }
+  const parts = Object.entries(attrs).map(([key, value]) =>
+    value === 'true' ? key : `${key}="${value}"`
+  );
   return parts.length > 0 ? ' ' + parts.join(' ') : '';
 }

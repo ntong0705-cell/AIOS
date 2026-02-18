@@ -26,59 +26,10 @@ export { BaseRenderer, type TagRenderer } from './base-renderer';
 export { ColorRenderer, EffectRenderer, registerStyleRenderers } from './style-renderers';
 
 // Unified rendering pipeline
-export { renderTML, renderTMLWithDimensions, renderTMLQuick, type RenderResult } from './pipeline';
+export { renderTML, type RenderResult } from './pipeline';
 
 // Re-export border utilities from protocol (single source of truth)
 export { BORDER_CHARS, type BorderStyle } from '@/schemas/constants';
 
 // Diagnostics sink (for kernel wiring)
 export { getTMLDiagnostics, setTMLDiagnostics, type DiagnosticsSink } from './diagnostics-sink';
-
-// PA-TML Layout Engine
-export {
-  resolveWidth,
-  resolveHeight,
-  resolveGap,
-  resolvePadding,
-  calculateChildSizes,
-  calculateHugWidth,
-  calculateHugHeight,
-  createChildLayoutContext,
-  applyPadding,
-  type LayoutConstraints,
-  type ChildLayout,
-} from './layout-engine';
-
-// PA-TML Causal Event System
-export {
-  createCausalEvent,
-  resolveCoordinateToSlot,
-  resolveCoordinatesToSlots,
-  formatCausalFeedback,
-  formatCausalEventLog,
-  isValidCausalEvent,
-  isValidCausalFeedback,
-  CausalEventHistory,
-  detectDoubleClick,
-  isLongHover,
-  type CausalEventType,
-  type CausalEvent,
-  type CausalFeedback,
-} from './causal-events';
-
-// PA-TML Backward Compatibility Layer
-export {
-  isLegacyTML,
-  migrateLegacyTML,
-  migrateList,
-  migrateInput,
-  migrateStack,
-  migrateRef,
-  extractAttr,
-  extractAllAttrs,
-  extractItems,
-  parseLegacyTag,
-  analyzeLegacyTML,
-  migrateBatch,
-  type MigrationResult,
-} from './compat-layer';
