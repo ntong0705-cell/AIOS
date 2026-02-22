@@ -320,7 +320,7 @@ export function runThresholdAudit(): ThresholdResult[] {
   return results;
 }
 
-// Run if executed directly
-if (require.main === module) {
+// Run if executed directly (Node.js ESM compatibility)
+if (typeof process !== 'undefined' && process.argv[1]?.includes('threshold-audit')) {
   runThresholdAudit();
 }
