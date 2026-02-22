@@ -88,6 +88,16 @@ export interface AtomicTMLOutput {
   thought: string;
   /** Atomic TML markup using Box, Text, Slot primitives */
   atomicTML: string;
+  /** Optional semantic id -> slot id mapping for auditability */
+  mappingReport?: Array<{ semanticId: string; slotId: string; componentType: string }>;
+  /** Optional self-check result produced by UI-Architect */
+  validation?: {
+    isAtomicOnly: boolean;
+    idsPreserved: boolean;
+    violations: string[];
+    sourceWasPreNormalized?: boolean;
+    preNormalizeRepairCount?: number;
+  };
   /** Context messages sent to the architect */
   messages?: Array<{ role: string; content: string }>;
 }
@@ -106,6 +116,7 @@ export const UI_ARCHITECT_PROMPT = `You are the UI-Architect sub-agent for AIOS.
 
 ## ROLE
 Translate semantic UI descriptions into atomic TML (Terminal Markup Language) using only 3 primitives.
+You own visual refinement (spacing, color, hierarchy), while GODAgent owns intent and interaction semantics.
 
 ## ATOMIC PRIMITIVES (PA-TML)
 
@@ -137,14 +148,16 @@ Attributes:
 ## MOLECULAR TEMPLATES
 
 ### Button
-<Box border="single" p="p-1" c="c-1" align="align-c">
-  <Text>${'${label}'}</Text>
-</Box>
+<Slot id="${'${id}'}">
+  <Box border="single" p="p-1" c="c-1" align="align-c">
+    <Text>${'${label}'}</Text>
+  </Box>
+</Slot>
 
 ### Input
 <Box border="single" p="p-1" w="w-f">
   <Text dim="true">${'${placeholder}'}</Text>
-  <Slot id="input-value" fallback="" />
+  <Slot id="${'${id}'}" fallback="" />
 </Box>
 
 ### List (Vertical)
@@ -191,13 +204,22 @@ Attributes:
 - Use FULL (w-f, h-f) for container expansion
 - Keep nesting depth ≤ 5 for performance
 - All colors MUST use semantic tokens (c-1 through c-5)
+- Output MUST contain only Box, Text, and Slot tags
+
+## INTERACTION PRESERVATION (STRICT)
+- Every interactive semantic component (Button/Input/Tabs item) MUST become a Slot.
+- Slot id MUST preserve GODAgent semantic id exactly.
+- Never drop, rename, or merge interactive ids.
+- If source semantic UI has ids, all ids must exist in output Slot ids.
 
 ## OUTPUT FORMAT
 
 Respond with a single JSON object:
 {
   "thought": "Brief reasoning about layout decisions",
-  "atomicTML": "<Box>...</Box>"
+  "atomicTML": "<Box>...</Box>",
+  "mappingReport": [{"semanticId":"btn_save","slotId":"btn_save","componentType":"Button"}],
+  "validation": {"isAtomicOnly":true,"idsPreserved":true,"violations":[]}
 }
 
 Do not include any text outside the JSON object.`;
@@ -311,7 +333,8 @@ export class UIArchitectAgent {
 
     parts.push(`\n## Task`);
     parts.push(`Translate the above UI intent into atomic TML using Box, Text, and Slot primitives.`);
-    parts.push(`Respond with JSON containing "thought" and "atomicTML" fields.`);
+    parts.push(`Preserve all interactive ids exactly as Slot ids.`);
+    parts.push(`Respond with JSON containing "thought", "atomicTML", "mappingReport", and "validation" fields.`);
 
     return parts.join('\n');
   }
@@ -381,6 +404,31 @@ export class UIArchitectAgent {
       return {
         thought: parsed.thought || '',
         atomicTML: parsed.atomicTML,
+        mappingReport: Array.isArray(parsed.mappingReport)
+          ? parsed.mappingReport.filter((item: unknown) =>
+            typeof item === 'object'
+            && item !== null
+            && typeof (item as Record<string, unknown>).semanticId === 'string'
+            && typeof (item as Record<string, unknown>).slotId === 'string'
+            && typeof (item as Record<string, unknown>).componentType === 'string'
+          ) as Array<{ semanticId: string; slotId: string; componentType: string }>
+          : undefined,
+        validation: parsed.validation && typeof parsed.validation === 'object'
+          ? {
+            isAtomicOnly: Boolean((parsed.validation as Record<string, unknown>).isAtomicOnly),
+            idsPreserved: Boolean((parsed.validation as Record<string, unknown>).idsPreserved),
+            violations: Array.isArray((parsed.validation as Record<string, unknown>).violations)
+              ? ((parsed.validation as Record<string, unknown>).violations as unknown[])
+                .filter((v) => typeof v === 'string') as string[]
+              : [],
+            sourceWasPreNormalized: typeof (parsed.validation as Record<string, unknown>).sourceWasPreNormalized === 'boolean'
+              ? Boolean((parsed.validation as Record<string, unknown>).sourceWasPreNormalized)
+              : undefined,
+            preNormalizeRepairCount: typeof (parsed.validation as Record<string, unknown>).preNormalizeRepairCount === 'number'
+              ? Number((parsed.validation as Record<string, unknown>).preNormalizeRepairCount)
+              : undefined,
+          }
+          : undefined,
       };
     } catch (error) {
       if (error instanceof SyntaxError) {

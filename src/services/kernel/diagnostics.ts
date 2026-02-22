@@ -155,6 +155,8 @@ export class KernelDiagnostics {
       CONTEXT_CRITICAL: 0,
       HIGH_REASONING_DENSITY: 0,
       HIGH_TAG_ENTROPY: 0,
+      SEMANTIC_PREFILTER_REPAIR: 0,
+      SEMANTIC_PREFILTER_WARN: 0,
     };
 
     for (const e of allEvents) {

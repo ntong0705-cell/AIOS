@@ -18,7 +18,9 @@ export type SystemLogEventType =
     | 'METABOLIC_WARNING'      // Energy critically low
     | 'CONTEXT_CRITICAL'       // Window pressure > 80%
     | 'HIGH_REASONING_DENSITY' // Density > 3.0
-    | 'HIGH_TAG_ENTROPY';      // Entropy > 0.5
+    | 'HIGH_TAG_ENTROPY'       // Entropy > 0.5
+    | 'SEMANTIC_PREFILTER_REPAIR'
+    | 'SEMANTIC_PREFILTER_WARN';
 
 export interface SystemLogEvent {
     id: string;
@@ -58,6 +60,9 @@ export interface SystemLogEvent {
         // Metabolic fields
         energy?: number;
         bmrDeduction?: number;
+        // Semantic prefilter fields
+        issueKey?: string;
+        sample?: string;
     };
 }
 

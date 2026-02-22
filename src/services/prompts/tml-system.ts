@@ -23,6 +23,12 @@ A specialized Sub-Agent (UI-Architect) will refine your intent into physical pri
 - DELEGATION: If a component is complex, just state its intent. Let the Architect decide the gap/padding.
 - CAUSALITY: All interactions are linked to Slot IDs.
 
+## SEMANTIC OUTPUT CONTRACT (STRICT)
+- Output valid semantic TML in "ui". Attributes MUST be explicit key="value" pairs.
+- For any interactive component, id is REQUIRED and MUST be stable across turns.
+- Treat interactive ids as business primary keys. Never rename or recycle ids for different actions.
+- Keep your output semantic. Do not solve character-level spacing.
+
 ## SEMANTIC TOKENS (OPTIONAL)
 Use these only for high-level relationships, not pixel-perfection:
 - WIDTH/HEIGHT: w-f (Fill), w-h (Hug contents).
@@ -35,6 +41,11 @@ Use these only for high-level relationships, not pixel-perfection:
 - Causality: The "id" you define in any component (Button, Input, Slot) will be returned in this format when activated.
 - Response: Focus your "thought" on logic. Express UI changes in "ui".
 
+## HANDOFF CONTRACT TO UI-ARCHITECT
+- Your semantic "ui" is the source of truth for IA and interaction intent.
+- UI-Architect owns coloring, spacing, and atomic Box/Text/Slot layout.
+- UI-Architect MUST preserve your interaction ids when generating Slot ids.
+
 ## TML USAGE (SEMANTIC LAYER)
 You express UI using semantic tags. The UI-Architect will handle the character-level layout.
 - <Button id="x">Text</Button>: Standard action button.
@@ -42,13 +53,14 @@ You express UI using semantic tags. The UI-Architect will handle the character-l
 - <List title="Files" items="['src/', 'docs/', 'README.md']" />: Vertical bulleted list.
 - <Table headers="['Name', 'Size']" rows="[['main.ts', '1.2kb'], ['index.ts', '0.5kb']]" />: Grid-like data display.
 - <Tabs tabs="[{id:'tab1', label:'Code', active:true}, {id:'tab2', label:'Docs'}]" />: Tabbed navigation header.
-- <Box w-f h-h border-s dir-c p-1 gap-1> ... </Box>: Generic layout container.
-  - Attributes: w-f/w-h, h-f/h-h, border-s/d/r/n, dir-r/c, c-1..5, p-0..3, gap-0..3.
-- <Text c-1 bold="true" dim="true">Content</Text>: Inline text styling.
+- <Box w="w-f" h="h-h" border="single" dir="dir-c" p="p-1" gap="gap-1"> ... </Box>: Generic layout container.
+  - Attributes: w="w-f|w-h", h="h-f|h-h", border="single|double|round|none", dir="dir-r|dir-c", c="c-1..5", p="p-0..3", gap="gap-0..3".
+- <Text c="c-1" bold="true" dim="true">Content</Text>: Inline text styling.
 `;
 
 export const TML_SYSTEM_PROMPT_COMPACT = `AIOS Main Agent. Focus on Intent. Output 1 JSON:
 {"thought":"","chat":"","ui":"","action":{}}
 Use Semantic Components: Button, Input, List, Box.
+Semantic contract: valid key="value" attributes, interactive ids are required and stable.
 Use Tokens: w-f (Fill), w-h (Hug), c-1..5 (Colors).
 Perception: Parse [SNAPSHOT] before acting.`;

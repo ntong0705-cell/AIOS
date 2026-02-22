@@ -36,6 +36,7 @@ import {
 } from '@/services/kernel/snapshot-inject';
 import { createPerceptionBlock } from '@/lib/context-utils';
 import type { TMLMessage } from '@/schemas/tml';
+import { RefRegistry } from '@/services/tml/ref-registry';
 
 // ==========================================
 // Snapshot Injection Tests
@@ -107,6 +108,47 @@ describe('Snapshot Injection', () => {
       for (const line of snapshotLines) {
         expect(line.length).toBe(80);
       }
+    });
+
+    it('should not inject diagnostics blocks by default', () => {
+      const messages: LLMMessage[] = [
+        { role: 'system', content: 'System prompt' },
+        { role: 'user', content: 'Hello' },
+      ];
+      const snapshot = 'Test snapshot';
+      const registry = new RefRegistry();
+      registry.register('btn_help', { id: 'btn_help', x: 1, y: 1, width: 8, height: 1 });
+
+      const result = injectSnapshot(messages, snapshot, registry);
+      const content = String(result[result.length - 1].content);
+
+      expect(content).not.toContain('[ACTIVE_REFS]');
+      expect(content).not.toContain('[SYSTEM_CONSOLE]');
+    });
+
+    it('should inject diagnostics blocks in debug mode', () => {
+      const messages: LLMMessage[] = [
+        { role: 'system', content: 'System prompt' },
+        { role: 'user', content: 'Hello' },
+      ];
+      const snapshot = 'Test snapshot';
+      const registry = new RefRegistry();
+      registry.register('btn_help', { id: 'btn_help', x: 1, y: 1, width: 8, height: 1 });
+
+      const debugSession = {
+        id: 's1',
+        mode: { type: 'BOOT', debug: true },
+        metabolism: { energy: 100, heat: 0, load: 0 },
+        ui: { root: { type: 'box', props: {} }, lastUpdated: Date.now() },
+        history: [],
+        context: {},
+        turnCount: 0,
+      } as unknown as ISession;
+
+      const result = injectSnapshot(messages, snapshot, registry, debugSession);
+      const content = String(result[result.length - 1].content);
+
+      expect(content).toContain('[ACTIVE_REFS]');
     });
   });
 

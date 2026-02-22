@@ -61,9 +61,20 @@ export function injectSnapshot(
   if (!snapshot) return messages;
 
   const extraBlocks: string[] = [];
+  const context = (session?.context && typeof session.context === 'object')
+    ? (session.context as Record<string, unknown>)
+    : undefined;
+  const diagnosticsMode = context?.perceptionDiagnosticsMode;
+  const isDebugMode = Boolean(
+    session?.mode
+    && typeof session.mode === 'object'
+    && 'debug' in session.mode
+    && session.mode.debug === true
+  );
+  const includeDiagnostics = diagnosticsMode === 'always' || isDebugMode;
 
-  // Add ACTIVE_REFS block if registry provided
-  if (registry) {
+  // Add ACTIVE_REFS block only in diagnostics mode
+  if (includeDiagnostics && registry) {
     const refs = registry.getAll();
     if (refs.length > 0) {
       let block = '[ACTIVE_REFS]\n';
@@ -75,26 +86,29 @@ export function injectSnapshot(
     }
   }
 
-  // SYSTEM_CONSOLE - always include TML_CLIP events
   const logSnapshot = getDiagnostics().getLogSnapshot(5);
-  const clipEvents = logSnapshot.events.filter(e => e.type === 'TML_CLIP');
-  if (clipEvents.length > 0) {
-    let block = '[SYSTEM_CONSOLE]\n';
-    for (const event of clipEvents) {
-      const meta = event.metadata;
-      if (meta && meta.component && meta.dimension) {
-        block += `CLIP: ${meta.component} ${meta.dimension} ${meta.requested}/${meta.available} at (${meta.x ?? 0},${meta.y ?? 0})\n`;
-      } else {
-        const pos = event.metadata ? ` at (${event.metadata.x ?? 0},${event.metadata.y ?? 0})` : '';
-        block += `CLIP: ${event.message}${pos}\n`;
+
+  // SYSTEM_CONSOLE - diagnostics mode only
+  if (includeDiagnostics) {
+    const clipEvents = logSnapshot.events.filter(e => e.type === 'TML_CLIP');
+    if (clipEvents.length > 0) {
+      let block = '[SYSTEM_CONSOLE]\n';
+      for (const event of clipEvents) {
+        const meta = event.metadata;
+        if (meta && meta.component && meta.dimension) {
+          block += `CLIP: ${meta.component} ${meta.dimension} ${meta.requested}/${meta.available} at (${meta.x ?? 0},${meta.y ?? 0})\n`;
+        } else {
+          const pos = event.metadata ? ` at (${event.metadata.x ?? 0},${event.metadata.y ?? 0})` : '';
+          block += `CLIP: ${event.message}${pos}\n`;
+        }
       }
+      block += '[/SYSTEM_CONSOLE]';
+      extraBlocks.push(block);
     }
-    block += '[/SYSTEM_CONSOLE]';
-    extraBlocks.push(block);
   }
 
   // Add debug blocks if debug mode is enabled
-  if (session?.mode && typeof session.mode === 'object' && 'debug' in session.mode && session.mode.debug === true) {
+  if (isDebugMode) {
     const nonClipEvents = logSnapshot.events.filter(e => e.type !== 'TML_CLIP');
     if (nonClipEvents.length > 0) {
       let block = '[DEBUG_CONSOLE]\n';

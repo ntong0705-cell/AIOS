@@ -37,6 +37,17 @@ export class TMLBridgeImpl implements TMLBridge {
   }
 
   /**
+   * Synchronize bridge parser state with the latest rendered atomic TML.
+   * This keeps coordinate->Slot resolution consistent across turns.
+   */
+  private syncParserFromTML(tml: string | undefined): void {
+    if (!tml || typeof tml !== 'string') return;
+    this.parser.reset();
+    this.parser.feed(tml);
+    this.parser.flush();
+  }
+
+  /**
    * Get a session by ID.
    * Public API for accessing sessions without breaking encapsulation.
    */
@@ -111,6 +122,7 @@ export class TMLBridgeImpl implements TMLBridge {
 
     // 5. Extract TML state (access via type assertion since tml is dynamically added)
     const tmlState = (result.session as unknown as { tml: ITMLState }).tml;
+    this.syncParserFromTML(tmlState.content);
 
     return {
       tml: tmlState.content,
@@ -171,6 +183,7 @@ export class TMLBridgeImpl implements TMLBridge {
     if (finalSession) {
       this.sessions.set(finalSession.id, finalSession);
       const tmlState = (finalSession as unknown as { tml: ITMLState }).tml;
+      this.syncParserFromTML(tmlState.content);
 
       // NEW: Get active refs and style usage for metadata
       const activeRefs = this.parser.getRefRegistry().getAll().map(r => r.id);

@@ -67,11 +67,12 @@ import {
 import { getContextScanner } from './context-audit';
 import { MetabolicExhaustionError } from './errors';
 import { getDiagnostics } from './diagnostics';
-import { calculatePixelDensity } from '@/schemas/constants';
+import { calculatePixelDensity, TML_TAGS } from '@/schemas/constants';
 import { applyBaseMetabolicRate, isEnergyDepleted, forceInterruptMode } from '@/services/session/metabolism';
 import { dehydrateAssistantContent, formatSnapshot } from '@/lib/context-utils';
 import { dehydrateMessages } from './snapshot-inject';
 import { UIArchitectAgent, createUIArchitectAgent, type AtomicTMLOutput } from './ui-architect';
+import { classifySemanticIssue, normalizeSemanticUI } from './semantic-ui-filter';
 
 // ==========================================
 // Types
@@ -122,6 +123,11 @@ interface TurnContext {
   isInteraction?: boolean;
 }
 
+interface SemanticPreFilterMeta {
+  changed: boolean;
+  repairCount: number;
+}
+
 // ==========================================
 // Configuration
 // ==========================================
@@ -138,6 +144,21 @@ const DEFAULT_CONFIG: AgentConfig = {
 };
 
 const LLM_TIMEOUT_MS = 45000;
+const PREFILTER_COUNT_KEY = '__semanticPrefilterCounts';
+
+function parseBooleanEnv(raw: string | undefined, defaultValue: boolean): boolean {
+  if (raw === undefined) return defaultValue;
+  const normalized = raw.trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  return defaultValue;
+}
+
+function parseIntegerEnv(raw: string | undefined, defaultValue: number): number {
+  if (!raw) return defaultValue;
+  const parsed = parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultValue;
+}
 
 // ==========================================
 // Utility Functions
@@ -448,6 +469,173 @@ export function normalizeSystemFrameResponse(raw: string): { json: string; frame
   return { json: JSON.stringify(frame), frame };
 }
 
+const ATOMIC_TAGS = new Set<string>([TML_TAGS.BOX, TML_TAGS.TEXT, TML_TAGS.SLOT]);
+
+function stripTags(content: string): string {
+  return content.replace(/<[^>]*>/g, '').trim();
+}
+
+function extractAttribute(attributes: string, name: string): string | undefined {
+  const match = attributes.match(new RegExp(`${name}\\s*=\\s*["']([^"']+)["']`, 'i'));
+  return match?.[1];
+}
+
+function extractSemanticInteractiveIds(ui: string): Set<string> {
+  const ids = new Set<string>();
+
+  const directIdRegex = /<\s*(Button|Input|Slot)\b[^>]*\bid\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = directIdRegex.exec(ui)) !== null) {
+    ids.add(match[2]);
+  }
+
+  const tabsRegex = /<\s*Tabs\b[^>]*\btabs\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  while ((match = tabsRegex.exec(ui)) !== null) {
+    const tabsValue = match[1];
+    const tabIdRegex = /id\s*:\s*['"]([^'"]+)['"]/g;
+    let tabMatch: RegExpExecArray | null;
+    while ((tabMatch = tabIdRegex.exec(tabsValue)) !== null) {
+      ids.add(tabMatch[1]);
+    }
+  }
+
+  return ids;
+}
+
+function extractSlotIds(atomicTML: string): Set<string> {
+  const slotIds = new Set<string>();
+  const regex = /<\s*Slot\b[^>]*\bid\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(atomicTML)) !== null) {
+    slotIds.add(match[1]);
+  }
+  return slotIds;
+}
+
+function extractUnknownTags(tml: string): string[] {
+  const unknown = new Set<string>();
+  const regex = /<\/?\s*([A-Za-z0-9_-]+)\b[^>]*>/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(tml)) !== null) {
+    if (!ATOMIC_TAGS.has(match[1])) {
+      unknown.add(match[1]);
+    }
+  }
+  return Array.from(unknown);
+}
+
+function buildInteractiveSlot(id: string, label: string): string {
+  const safeId = escapeXml(id);
+  const safeLabel = escapeXml(label);
+  return `<Slot id="${safeId}"><Box border="single" p="p-1" c="c-1"><Text>${safeLabel}</Text></Box></Slot>`;
+}
+
+function repairToAtomicTML(input: string, requiredIds: Set<string>): { atomicTML: string; repairs: string[] } {
+  const repairs: string[] = [];
+  let output = input || '';
+  let autoIdCounter = 0;
+  const nextAutoId = (prefix: string) => `${prefix}-${autoIdCounter++}`;
+
+  output = output.replace(
+    /<Button\b([^>]*)>([\s\S]*?)<\/Button>/gi,
+    (_full, attrs, inner) => {
+      const id = extractAttribute(attrs, 'id') || nextAutoId('btn');
+      const label = stripTags(inner) || 'Action';
+      repairs.push(`Button->Slot(${id})`);
+      return buildInteractiveSlot(id, label);
+    }
+  );
+
+  output = output.replace(
+    /<Input\b([^/>]*)\/>/gi,
+    (_full, attrs) => {
+      const id = extractAttribute(attrs, 'id') || nextAutoId('input');
+      const placeholder = extractAttribute(attrs, 'placeholder') || extractAttribute(attrs, 'label') || 'Input';
+      repairs.push(`Input->Slot(${id})`);
+      return `<Box border="single" p="p-1" w="w-f"><Text dim="true">${escapeXml(placeholder)}</Text>${buildInteractiveSlot(id, placeholder)}</Box>`;
+    }
+  );
+
+  output = output.replace(
+    /<Input\b([^>]*)>([\s\S]*?)<\/Input>/gi,
+    (_full, attrs, inner) => {
+      const id = extractAttribute(attrs, 'id') || nextAutoId('input');
+      const label = stripTags(inner) || extractAttribute(attrs, 'label') || 'Input';
+      repairs.push(`Input(paired)->Slot(${id})`);
+      return `<Box border="single" p="p-1" w="w-f"><Text dim="true">${escapeXml(label)}</Text>${buildInteractiveSlot(id, label)}</Box>`;
+    }
+  );
+
+  const unknownTags = extractUnknownTags(output);
+  if (unknownTags.length > 0) {
+    output = output.replace(/<\/?(?!Box\b|Text\b|Slot\b)[A-Za-z][^>]*>/g, '');
+    repairs.push(`Removed non-atomic tags: ${unknownTags.join(',')}`);
+  }
+
+  const existingSlotIds = extractSlotIds(output);
+  const missing = Array.from(requiredIds).filter((id) => !existingSlotIds.has(id));
+  if (missing.length > 0) {
+    const missingSlots = missing.map((id) => buildInteractiveSlot(id, id)).join('');
+    output = `${output}\n<Box border="none" dir="dir-c" gap="gap-1">${missingSlots}</Box>`;
+    repairs.push(`Added missing slot ids: ${missing.join(',')}`);
+  }
+
+  if (!/<\s*Box\b/i.test(output)) {
+    const content = output.trim() ? output.trim() : '<Text>No UI</Text>';
+    output = `<Box border="single" p="p-1" dir="dir-c" gap="gap-1">${content}</Box>`;
+    repairs.push('Wrapped content in root Box');
+  }
+
+  return { atomicTML: output.trim(), repairs };
+}
+
+function buildFailsafeAtomicTML(sourceUI: string, requiredIds: Set<string>): string {
+  const title = '<Text c="c-3" bold="true">UI Fallback Mode</Text>';
+  const bodyText = stripTags(sourceUI).slice(0, 300);
+  const body = bodyText
+    ? `<Text c="c-5">${escapeXml(bodyText)}</Text>`
+    : '<Text c="c-5">Unable to parse UI intent. Using safe fallback.</Text>';
+  const slots = Array.from(requiredIds).map((id) => buildInteractiveSlot(id, id)).join('\n');
+  const fallbackSlots = slots || buildInteractiveSlot('fallback_ack', 'Continue');
+
+  return `<Box border="single" p="p-1" dir="dir-c" gap="gap-1">
+  ${title}
+  ${body}
+  <Box border="none" dir="dir-c" gap="gap-1">
+    ${fallbackSlots}
+  </Box>
+</Box>`;
+}
+
+function validateAtomicTML(
+  atomicTML: string,
+  requiredIds: Set<string>
+): {
+  valid: boolean;
+  unknownTags: string[];
+  missingIds: string[];
+  violations: string[];
+} {
+  const unknownTags = extractUnknownTags(atomicTML);
+  const slotIds = extractSlotIds(atomicTML);
+  const missingIds = Array.from(requiredIds).filter((id) => !slotIds.has(id));
+
+  const violations: string[] = [];
+  if (unknownTags.length > 0) {
+    violations.push(`Non-atomic tags found: ${unknownTags.join(', ')}`);
+  }
+  if (missingIds.length > 0) {
+    violations.push(`Missing Slot ids: ${missingIds.join(', ')}`);
+  }
+
+  return {
+    valid: violations.length === 0,
+    unknownTags,
+    missingIds,
+    violations,
+  };
+}
+
 // ==========================================
 // LLM Client
 // ==========================================
@@ -555,6 +743,9 @@ export class TMLAgent {
   private llmClient: LLMClient;
   private parser: StreamingTMLParser;
   private uiArchitect: UIArchitectAgent;
+  private semanticPrefilterEnabled: boolean;
+  private semanticPrefilterWarnThreshold: number;
+  private semanticPrefilterRewriteContext: boolean;
 
   constructor(config: Partial<AgentConfig> = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
@@ -564,6 +755,80 @@ export class TMLAgent {
       apiKey: this.config.apiKey,
       model: this.config.model,
     });
+    this.semanticPrefilterEnabled = parseBooleanEnv(process.env.AIOS_SEMANTIC_PREFILTER_ENABLED, true);
+    this.semanticPrefilterWarnThreshold = parseIntegerEnv(process.env.AIOS_SEMANTIC_PREFILTER_WARN_THRESHOLD, 2);
+    this.semanticPrefilterRewriteContext = parseBooleanEnv(process.env.AIOS_SEMANTIC_PREFILTER_REWRITE_CONTEXT, true);
+  }
+
+  private applySemanticPreFilter(
+    session: SessionWithTML,
+    rawUI: string
+  ): { session: SessionWithTML; ui: string; meta: SemanticPreFilterMeta } {
+    if (!this.semanticPrefilterEnabled) {
+      return {
+        session,
+        ui: rawUI,
+        meta: { changed: false, repairCount: 0 },
+      };
+    }
+
+    const normalized = normalizeSemanticUI(rawUI);
+    if (!normalized.changed) {
+      return {
+        session,
+        ui: rawUI,
+        meta: { changed: false, repairCount: 0 },
+      };
+    }
+
+    const diagnostics = getDiagnostics();
+    diagnostics.logEvent(
+      'SEMANTIC_PREFILTER_REPAIR',
+      `Semantic UI prefilter repaired ${normalized.repairs.length} item(s)`,
+      'INFO',
+      {
+        turnId: session.turnCount,
+        value: normalized.repairs.length,
+      }
+    );
+
+    const context = (session.context && typeof session.context === 'object')
+      ? { ...session.context }
+      : {};
+    const countsRaw = context[PREFILTER_COUNT_KEY];
+    const counts: Record<string, number> = (countsRaw && typeof countsRaw === 'object')
+      ? { ...(countsRaw as Record<string, number>) }
+      : {};
+
+    for (const issue of normalized.issues) {
+      const key = classifySemanticIssue(issue);
+      const current = (counts[key] ?? 0) + 1;
+      counts[key] = current;
+
+      if (current >= this.semanticPrefilterWarnThreshold) {
+        diagnostics.logEvent(
+          'SEMANTIC_PREFILTER_WARN',
+          `Semantic UI issue repeated (${current}x): ${key}`,
+          'WARN',
+          {
+            turnId: session.turnCount,
+            metric: issue.kind,
+            issueKey: key,
+            value: current,
+          }
+        );
+      }
+    }
+
+    context[PREFILTER_COUNT_KEY] = counts;
+    return {
+      session: { ...session, context } as SessionWithTML,
+      ui: normalized.normalizedUI,
+      meta: {
+        changed: true,
+        repairCount: normalized.repairs.length,
+      },
+    };
   }
 
   /**
@@ -638,13 +903,93 @@ export class TMLAgent {
     return messages;
   }
 
-  private async translateWithUIArchitect(ui: string): Promise<{ atomicTML: string; architectResult?: AtomicTMLOutput }> {
+  private async translateWithUIArchitect(
+    ui: string,
+    preFilterMeta: SemanticPreFilterMeta = { changed: false, repairCount: 0 }
+  ): Promise<{ atomicTML: string; architectResult?: AtomicTMLOutput }> {
+    const requiredIds = extractSemanticInteractiveIds(ui);
+    const diagnostics = getDiagnostics();
+
     try {
       const architectResult = await this.uiArchitect.translateFull(ui);
-      return { atomicTML: architectResult.atomicTML, architectResult };
+      const initialValidation = validateAtomicTML(architectResult.atomicTML, requiredIds);
+      if (initialValidation.valid) {
+        const enrichedResult: AtomicTMLOutput = {
+          ...architectResult,
+          validation: {
+            isAtomicOnly: initialValidation.unknownTags.length === 0,
+            idsPreserved: initialValidation.missingIds.length === 0,
+            violations: [],
+            sourceWasPreNormalized: preFilterMeta.changed,
+            preNormalizeRepairCount: preFilterMeta.repairCount,
+          },
+        };
+        return { atomicTML: architectResult.atomicTML, architectResult: enrichedResult };
+      }
+
+      diagnostics.logEvent(
+        'TML_PARSE_ERR',
+        `UI-Architect output validation failed: ${initialValidation.violations.join(' | ')}`,
+        'WARN',
+        {
+          tagName: initialValidation.unknownTags[0],
+          id: initialValidation.missingIds[0],
+        }
+      );
+
+      const repaired = repairToAtomicTML(architectResult.atomicTML, requiredIds);
+      const repairedValidation = validateAtomicTML(repaired.atomicTML, requiredIds);
+      if (repairedValidation.valid) {
+        diagnostics.logEvent(
+          'TML_FLUSH',
+          `UI-Architect output repaired: ${repaired.repairs.join(' | ')}`,
+          'INFO',
+          { id: Array.from(requiredIds)[0] }
+        );
+        const enrichedResult: AtomicTMLOutput = {
+          ...architectResult,
+          atomicTML: repaired.atomicTML,
+          validation: {
+            isAtomicOnly: true,
+            idsPreserved: true,
+            violations: [],
+            sourceWasPreNormalized: preFilterMeta.changed,
+            preNormalizeRepairCount: preFilterMeta.repairCount,
+          },
+        };
+        return { atomicTML: repaired.atomicTML, architectResult: enrichedResult };
+      }
+
+      diagnostics.logEvent(
+        'TML_PARSE_ERR',
+        `UI-Architect repair failed, applying fallback: ${repairedValidation.violations.join(' | ')}`,
+        'WARN',
+        {
+          tagName: repairedValidation.unknownTags[0],
+          id: repairedValidation.missingIds[0],
+        }
+      );
+      const fallbackAtomic = buildFailsafeAtomicTML(ui, requiredIds);
+      return { atomicTML: fallbackAtomic, architectResult };
     } catch (error) {
-      console.warn('UI-Architect translation failed, falling back to raw UI:', error);
-      return { atomicTML: ui };
+      diagnostics.logEvent(
+        'TML_PARSE_ERR',
+        `UI-Architect translation failed, applying fallback: ${error instanceof Error ? error.message : String(error)}`,
+        'WARN'
+      );
+      const repaired = repairToAtomicTML(ui, requiredIds);
+      const repairedValidation = validateAtomicTML(repaired.atomicTML, requiredIds);
+      if (repairedValidation.valid) {
+        diagnostics.logEvent(
+          'TML_FLUSH',
+          `Raw semantic UI repaired without architect: ${repaired.repairs.join(' | ')}`,
+          'INFO',
+          { id: Array.from(requiredIds)[0] }
+        );
+        return { atomicTML: repaired.atomicTML };
+      }
+
+      return { atomicTML: buildFailsafeAtomicTML(ui, requiredIds) };
     }
   }
 
@@ -688,8 +1033,12 @@ export class TMLAgent {
 
     const response = await this.llmClient.complete(messages);
     const normalized = normalizeSystemFrameResponse(response);
+    const preFiltered = this.applySemanticPreFilter(session, normalized.frame.ui);
+    session = preFiltered.session;
+    const frame = { ...normalized.frame, ui: preFiltered.ui };
+    const frameForHistory = this.semanticPrefilterRewriteContext ? frame : normalized.frame;
 
-    const { atomicTML, architectResult } = await this.translateWithUIArchitect(normalized.frame.ui);
+    const { atomicTML, architectResult } = await this.translateWithUIArchitect(frame.ui, preFiltered.meta);
 
     const execSysAction = extractExecSysFromResponse(response);
 
@@ -707,7 +1056,7 @@ export class TMLAgent {
 
     session = updateSessionWithTML(session, tmlState);
     session = this.attachAuditMetrics(session);
-    session = this.saveAssistantResponse(session, normalized.frame);
+    session = this.saveAssistantResponse(session, frameForHistory);
     session = incrementTurn(session);
     session = this.applyMetabolism(session);
 
@@ -857,12 +1206,16 @@ export class TMLAgent {
     updateSession: (session: SessionWithTML) => void
   ): AsyncGenerator<StreamEvent> {
     const normalizedFinal = normalizeSystemFrameResponse(accumulatedContent);
-    const { atomicTML, architectResult } = await this.translateWithUIArchitect(normalizedFinal.frame.ui);
+    const preFiltered = this.applySemanticPreFilter(session, normalizedFinal.frame.ui);
+    session = preFiltered.session;
+    const frame = { ...normalizedFinal.frame, ui: preFiltered.ui };
+    const frameForHistory = this.semanticPrefilterRewriteContext ? frame : normalizedFinal.frame;
+    const { atomicTML, architectResult } = await this.translateWithUIArchitect(frame.ui, preFiltered.meta);
 
     const tmlState = renderTMLWithDiagnostics(atomicTML);
 
     let finalSession = updateSessionWithTML(session, tmlState);
-    finalSession = this.saveAssistantResponse(finalSession, normalizedFinal.frame);
+    finalSession = this.saveAssistantResponse(finalSession, frameForHistory);
     finalSession = incrementTurn(finalSession) as SessionWithTML;
     finalSession = this.applyMetabolism(finalSession);
 
@@ -874,13 +1227,20 @@ export class TMLAgent {
     }
 
     // Emit final event
-    const finalEvent = this.createFinalEvent(finalSession as ISession, normalizedFinal.json, {
+    const normalizedJson = JSON.stringify({
+      thought: frameForHistory.thought,
+      chat: frameForHistory.chat,
+      ui: frameForHistory.ui,
+      action: frameForHistory.action,
+    });
+
+    const finalEvent = this.createFinalEvent(finalSession as ISession, normalizedJson, {
       requestMessages: messages.map((msg) => ({
         role: msg.role,
         content: msg.content,
       })),
       responseRaw: accumulatedContent,
-      responseFrame: normalizedFinal.frame,
+      responseFrame: frameForHistory,
       atomicTML,
       subAgentPool: architectResult ? [{
         name: 'UI-Architect',
