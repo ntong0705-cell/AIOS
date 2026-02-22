@@ -13,17 +13,17 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { TML_SYSTEM_PROMPT } from '@/services/prompts/tml-system';
 
 const Conversation = dynamic(
-  () => import('@/components/chat/conversation').then(mod => mod.Conversation),
+  () => import('./conversation').then(mod => mod.Conversation),
   { ssr: false }
 );
 
 const ConversationContent = dynamic(
-  () => import('@/components/chat/conversation').then(mod => mod.ConversationContent),
+  () => import('./conversation').then(mod => mod.ConversationContent),
   { ssr: false }
 );
 
 const ConversationScrollButton = dynamic(
-  () => import('@/components/chat/conversation').then(mod => mod.ConversationScrollButton),
+  () => import('./conversation').then(mod => mod.ConversationScrollButton),
   { ssr: false }
 );
 

@@ -7,9 +7,6 @@ export * as Agent from './agent';
 // AI Processing components
 export * as AIProcessing from './ai-processing';
 
-// Chat components
-export * as Chat from './chat';
-
 // Code components
 export * as Code from './code';
 

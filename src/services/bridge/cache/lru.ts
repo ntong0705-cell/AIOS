@@ -3,7 +3,14 @@
  *
  * Generic LRU (Least Recently Used) cache with O(1) get/set operations,
  * configurable max size, and optional TTL support per entry.
+ *
+ * Implementation uses the 'lru-cache' npm library for robust caching.
  */
+
+import { LRUCache as LRUCacheLib } from 'lru-cache';
+
+// Type helper for iterator results
+type IteratorResult<K> = { value: K | undefined; done?: boolean };
 
 /**
  * Configuration options for LRUCache
@@ -18,11 +25,9 @@ export interface LRUCacheConfig {
 }
 
 /**
- * Cache entry metadata
+ * Cache entry metadata (internal tracking for stats)
  */
-interface CacheEntry<V> {
-  value: V;
-  expiresAt: number; // 0 = no expiration
+interface CacheEntryMetadata {
   size: number; // Estimated size in bytes
 }
 
@@ -52,7 +57,7 @@ export interface LRUCacheStats {
  * Generic LRU (Least Recently Used) Cache implementation.
  *
  * Features:
- * - O(1) get and set operations using Map
+ * - O(1) get and set operations using lru-cache library
  * - Configurable maximum size with LRU eviction
  * - Optional TTL (Time To Live) support per entry
  * - Memory usage tracking
@@ -65,14 +70,16 @@ export interface LRUCacheStats {
  * const data = cache.get('user:123');
  * ```
  */
-export class LRUCache<K, V> {
-  private cache: Map<K, CacheEntry<V>>;
+export class LRUCache<K extends string | number | symbol, V extends {}> {
+  private cache: LRUCacheLib<K, V>;
   private config: Required<LRUCacheConfig>;
   private hits = 0;
   private misses = 0;
   private evictions = 0;
   private expired = 0;
   private currentMemoryUsage = 0;
+  private entryMetadata = new Map<K, CacheEntryMetadata>();
+  private isManualEviction = false; // Flag to prevent double-counting in dispose callback
 
   constructor(config: LRUCacheConfig) {
     this.config = {
@@ -80,7 +87,28 @@ export class LRUCache<K, V> {
       defaultTtlMs: config.defaultTtlMs ?? 0,
       debug: config.debug ?? false,
     };
-    this.cache = new Map();
+
+    this.cache = new LRUCacheLib<K, V>({
+      max: this.config.maxSize,
+      ttl: this.config.defaultTtlMs > 0 ? this.config.defaultTtlMs : undefined,
+      allowStale: false,
+      updateAgeOnGet: true,
+      updateAgeOnHas: true,
+      // Handle evictions and other disposals
+      dispose: (value: V, key: K, reason: string) => {
+        const metadata = this.entryMetadata.get(key);
+        if (metadata) {
+          this.currentMemoryUsage -= metadata.size;
+          this.entryMetadata.delete(key);
+        }
+        // Track evictions - 'evict' is when item is evicted due to max size constraints
+        // Skip if this was triggered by manual eviction (already counted)
+        if (reason === 'evict' && !this.isManualEviction) {
+          this.evictions++;
+          this.log(`Evicted key: ${String(key)}`);
+        }
+      },
+    });
   }
 
   /**
@@ -91,28 +119,21 @@ export class LRUCache<K, V> {
    * @returns The cached value or undefined if not found/expired
    */
   get(key: K): V | undefined {
-    const entry = this.cache.get(key);
+    const value = this.cache.get(key);
 
-    if (!entry) {
+    if (value === undefined) {
+      // Check if it expired (lru-cache returns undefined for expired entries)
+      if (this.entryMetadata.has(key)) {
+        // Entry was removed (likely expired)
+        this.entryMetadata.delete(key);
+        this.expired++;
+      }
       this.misses++;
       return undefined;
     }
-
-    // Check if entry has expired
-    if (entry.expiresAt > 0 && Date.now() > entry.expiresAt) {
-      this.cache.delete(key);
-      this.currentMemoryUsage -= entry.size;
-      this.expired++;
-      this.misses++;
-      return undefined;
-    }
-
-    // Move to end (most recently used)
-    this.cache.delete(key);
-    this.cache.set(key, entry);
 
     this.hits++;
-    return entry.value;
+    return value;
   }
 
   /**
@@ -134,33 +155,32 @@ export class LRUCache<K, V> {
       return false;
     }
 
-    // Remove existing entry if present
-    const existing = this.cache.get(key);
-    if (existing) {
-      this.cache.delete(key);
-      this.currentMemoryUsage -= existing.size;
+    // Remove existing entry metadata if present
+    const existingMetadata = this.entryMetadata.get(key);
+    if (existingMetadata) {
+      this.currentMemoryUsage -= existingMetadata.size;
     }
 
-    // Evict entries if necessary to make room
-    while (this.cache.size >= this.config.maxSize ||
-           (this.currentMemoryUsage + size > this.getMaxMemoryUsage() && this.cache.size > 0)) {
-      const evicted = this.evictLRU();
-      if (!evicted) break;
+    // Check memory limit before adding
+    if (this.currentMemoryUsage + size > this.getMaxMemoryUsage()) {
+      // Try to make room by cleaning up expired entries first
+      this.cleanupExpired();
+
+      // If still over limit, evict LRU entries manually
+      while (this.currentMemoryUsage + size > this.getMaxMemoryUsage() && this.cache.size > 0) {
+        const evicted = this.evictLRUInternal();
+        if (!evicted) break;
+      }
     }
 
-    // Check if we can add the new entry
-    if (this.cache.size >= this.config.maxSize) {
-      this.log('Cache full, cannot add entry');
-      return false;
+    // Store the entry - lru-cache will handle eviction if at max size
+    const setOptions: { ttl?: number } = {};
+    if (ttlMs > 0) {
+      setOptions.ttl = ttlMs;
     }
 
-    const entry: CacheEntry<V> = {
-      value,
-      expiresAt: ttlMs > 0 ? Date.now() + ttlMs : 0,
-      size,
-    };
-
-    this.cache.set(key, entry);
+    this.cache.set(key, value, setOptions);
+    this.entryMetadata.set(key, { size });
     this.currentMemoryUsage += size;
 
     return true;
@@ -173,15 +193,7 @@ export class LRUCache<K, V> {
    * @returns true if key exists and is not expired
    */
   has(key: K): boolean {
-    const entry = this.cache.get(key);
-    if (!entry) return false;
-
-    // Check expiration without modifying access order
-    if (entry.expiresAt > 0 && Date.now() > entry.expiresAt) {
-      return false;
-    }
-
-    return true;
+    return this.cache.has(key);
   }
 
   /**
@@ -191,13 +203,12 @@ export class LRUCache<K, V> {
    * @returns true if an entry was deleted
    */
   delete(key: K): boolean {
-    const entry = this.cache.get(key);
-    if (entry) {
-      this.cache.delete(key);
-      this.currentMemoryUsage -= entry.size;
-      return true;
+    const metadata = this.entryMetadata.get(key);
+    if (metadata) {
+      this.currentMemoryUsage -= metadata.size;
+      this.entryMetadata.delete(key);
     }
-    return false;
+    return this.cache.delete(key);
   }
 
   /**
@@ -205,6 +216,7 @@ export class LRUCache<K, V> {
    */
   clear(): void {
     this.cache.clear();
+    this.entryMetadata.clear();
     this.currentMemoryUsage = 0;
     this.log('Cache cleared');
   }
@@ -261,15 +273,15 @@ export class LRUCache<K, V> {
    * @returns Number of expired entries removed
    */
   cleanupExpired(): number {
-    const now = Date.now();
+    // lru-cache automatically handles TTL expiration
+    // We need to manually check for expired entries in our metadata
     let removed = 0;
 
-    // Convert to array to avoid MapIterator iteration issues
-    const entries = Array.from(this.cache.entries());
-    for (const [key, entry] of entries) {
-      if (entry.expiresAt > 0 && now > entry.expiresAt) {
-        this.cache.delete(key);
-        this.currentMemoryUsage -= entry.size;
+    for (const [key, metadata] of this.entryMetadata.entries()) {
+      if (!this.cache.has(key)) {
+        // Entry no longer in cache (expired or deleted)
+        this.currentMemoryUsage -= metadata.size;
+        this.entryMetadata.delete(key);
         this.expired++;
         removed++;
       }
@@ -288,13 +300,30 @@ export class LRUCache<K, V> {
    * @returns true if an entry was evicted
    */
   private evictLRU(): boolean {
-    const firstKey = this.cache.keys().next().value;
+    return this.evictLRUInternal();
+  }
+
+  /**
+   * Internal eviction method that manages the manual eviction flag.
+   */
+  private evictLRUInternal(): boolean {
+    const result = this.cache.keys().next() as IteratorResult<K>;
+    const firstKey = result.value;
     if (firstKey !== undefined) {
-      const entry = this.cache.get(firstKey)!;
-      this.cache.delete(firstKey);
-      this.currentMemoryUsage -= entry.size;
-      this.evictions++;
-      this.log(`Evicted key: ${String(firstKey)}`);
+      // Set flag to prevent double-counting in dispose callback
+      this.isManualEviction = true;
+      try {
+        const metadata = this.entryMetadata.get(firstKey);
+        if (metadata) {
+          this.currentMemoryUsage -= metadata.size;
+          this.entryMetadata.delete(firstKey);
+        }
+        this.cache.delete(firstKey);
+        this.evictions++; // Count manual eviction here
+        this.log(`Evicted key: ${String(firstKey)}`);
+      } finally {
+        this.isManualEviction = false;
+      }
       return true;
     }
     return false;
@@ -314,7 +343,7 @@ export class LRUCache<K, V> {
       case 'number':
         return 8;
       case 'string':
-        return (value as string).length * 2 + 24; // UTF-16 + overhead
+        return (value as unknown as string).length * 2 + 24; // UTF-16 + overhead
       case 'object':
         if (Array.isArray(value)) {
           return value.reduce((sum, item) => sum + this.estimateSize(item), 24);

@@ -2,31 +2,21 @@
  * ANSI Escape Sequence Stripper
  *
  * Removes terminal control sequences from output for clean snapshots.
- * These sequences are not needed for static rendering.
+ * Uses the battle-tested strip-ansi library for complete ANSI removal.
  */
 
-/** ANSI escape patterns to remove from output */
-const ANSI_PATTERNS = [
-  // Cursor hide/show sequences (ESC[?25h, ESC[?25l)
-  /\u001B\[\?25[hl]/g,
-  // Cursor positioning sequences (ESC[row;colH or ESC[row;colf)
-  /\u001B\[\d*;?\d*[Hf]/g,
-  // Cursor up/down/forward/backward sequences
-  /\u001B\[[0-9]*[ABCD]/g,
-  // Erase display/line sequences
-  /\u001B\[[0-2]?[JK]/g,
-  // Scroll region sequences
-  /\u001B\[[0-9]*;?[0-9]*[r]/g,
-  // Save/restore cursor sequences
-  /\u001B[78]/g,
-  // Clear screen sequences
-  /\u001B\[2J/g,
-] as const;
+import stripAnsi from 'strip-ansi';
 
 /**
- * Strip ANSI escape sequences that are not needed for snapshots.
- * Removes cursor positioning and other terminal control sequences.
+ * Strip ANSI escape sequences from output.
+ * Removes cursor positioning, colors, and all terminal control sequences.
+ *
+ * @param output The string containing ANSI escape sequences
+ * @returns The cleaned string without ANSI codes, or empty string if input is not a string
  */
 export function stripAnsiSequences(output: string): string {
-  return ANSI_PATTERNS.reduce((cleaned, pattern) => cleaned.replace(pattern, ''), output);
+  if (typeof output !== 'string') {
+    return '';
+  }
+  return stripAnsi(output);
 }

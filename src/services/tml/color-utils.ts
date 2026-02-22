@@ -1,12 +1,17 @@
 /**
  * TML Color Utilities
- * Color conversion tools for ANSI color support.
+ * Color conversion tools for ANSI color support using chalk.
  */
 
+import chalk from 'chalk';
 import { ANSI_ESCAPE_CODES } from '@/schemas/constants';
 
 // Re-export for backward compatibility
 export const NAMED_COLORS = ANSI_ESCAPE_CODES;
+
+// Cache for parsed colors to avoid repeated chalk calls
+const colorCache = new Map<string, string>();
+const bgColorCache = new Map<string, string>();
 
 /** Bright color names for heat calculation */
 const BRIGHT_COLOR_NAMES = new Set([
@@ -17,25 +22,50 @@ const BRIGHT_COLOR_NAMES = new Set([
 /**
  * Parse color input and return ANSI escape code.
  * Supports: named colors, hex colors (#RRGGBB), and 256-color indices (0-255).
+ * Uses chalk for named colors, direct conversion for hex and 256-color indices.
  */
 export function parseColor(input: string): string {
   const trimmed = input.trim();
 
-  // Named color
-  if (NAMED_COLORS[trimmed]) {
-    return NAMED_COLORS[trimmed];
+  // Return cached result if available
+  if (colorCache.has(trimmed)) {
+    return colorCache.get(trimmed)!;
   }
 
-  // Hex color (#RRGGBB)
+  let result: string;
+
+  // Named color - use constants (backward compatible)
+  if (NAMED_COLORS[trimmed]) {
+    // Use chalk to get the ANSI code by applying to a placeholder
+    const chalkColor = mapColorNameToChalk(trimmed);
+    if (chalkColor) {
+      const ansiString = chalkColor('x');
+      const extracted = extractAnsiCode(ansiString);
+      if (extracted) {
+        result = extracted;
+        colorCache.set(trimmed, result);
+        return result;
+      }
+    }
+    result = NAMED_COLORS[trimmed];
+    colorCache.set(trimmed, result);
+    return result;
+  }
+
+  // Hex color (#RRGGBB) - convert to 256-color index first for consistent output
   if (trimmed.startsWith('#')) {
     const index = hexTo256(trimmed);
-    return indexToAnsiFg(index);
+    result = indexToAnsiFg(index);
+    colorCache.set(trimmed, result);
+    return result;
   }
 
-  // 256-color index (0-255)
+  // 256-color index (0-255) - use direct ANSI code
   const index = parseInt(trimmed, 10);
   if (!isNaN(index) && index >= 0 && index <= 255) {
-    return indexToAnsiFg(index);
+    result = indexToAnsiFg(index);
+    colorCache.set(trimmed, result);
+    return result;
   }
 
   // Fallback: return empty string for invalid color
@@ -45,26 +75,50 @@ export function parseColor(input: string): string {
 /**
  * Parse background color input and return ANSI escape code.
  * Supports: named colors, hex colors (#RRGGBB), and 256-color indices (0-255).
+ * Uses chalk for named colors, direct conversion for hex and 256-color indices.
  */
 export function parseBgColor(input: string): string {
   const trimmed = input.trim();
 
-  // Named color
-  if (NAMED_COLORS[trimmed]) {
-    // Convert foreground code to background code by replacing [3 with [4
-    return NAMED_COLORS[trimmed].replace('[3', '[4');
+  // Return cached result if available
+  if (bgColorCache.has(trimmed)) {
+    return bgColorCache.get(trimmed)!;
   }
 
-  // Hex color (#RRGGBB)
+  let result: string;
+
+  // Named color - use chalk bg methods
+  if (NAMED_COLORS[trimmed]) {
+    const chalkBgColor = mapBgColorNameToChalk(trimmed);
+    if (chalkBgColor) {
+      const ansiString = chalkBgColor('x');
+      const extracted = extractAnsiCode(ansiString);
+      if (extracted) {
+        result = extracted;
+        bgColorCache.set(trimmed, result);
+        return result;
+      }
+    }
+    // Fallback: convert foreground code to background
+    result = NAMED_COLORS[trimmed].replace('[3', '[4');
+    bgColorCache.set(trimmed, result);
+    return result;
+  }
+
+  // Hex color (#RRGGBB) - convert to 256-color index first for consistent output
   if (trimmed.startsWith('#')) {
     const index = hexTo256(trimmed);
-    return indexToAnsiBg(index);
+    result = indexToAnsiBg(index);
+    bgColorCache.set(trimmed, result);
+    return result;
   }
 
-  // 256-color index (0-255)
+  // 256-color index (0-255) - use direct ANSI code
   const index = parseInt(trimmed, 10);
   if (!isNaN(index) && index >= 0 && index <= 255) {
-    return indexToAnsiBg(index);
+    result = indexToAnsiBg(index);
+    bgColorCache.set(trimmed, result);
+    return result;
   }
 
   // Fallback: return empty string for invalid color
@@ -72,8 +126,83 @@ export function parseBgColor(input: string): string {
 }
 
 /**
+ * Map color name to chalk foreground color method.
+ */
+function mapColorNameToChalk(name: string): ((text: string) => string) | null {
+  const colorMap: Record<string, (text: string) => string> = {
+    black: chalk.black,
+    red: chalk.red,
+    green: chalk.green,
+    yellow: chalk.yellow,
+    blue: chalk.blue,
+    magenta: chalk.magenta,
+    cyan: chalk.cyan,
+    white: chalk.white,
+    gray: chalk.gray,
+    grey: chalk.grey,
+    brightRed: chalk.redBright,
+    brightGreen: chalk.greenBright,
+    brightYellow: chalk.yellowBright,
+    brightBlue: chalk.blueBright,
+    brightMagenta: chalk.magentaBright,
+    brightCyan: chalk.cyanBright,
+    brightWhite: chalk.whiteBright,
+  };
+  return colorMap[name] ?? null;
+}
+
+/**
+ * Map color name to chalk background color method.
+ */
+function mapBgColorNameToChalk(name: string): ((text: string) => string) | null {
+  const colorMap: Record<string, (text: string) => string> = {
+    black: chalk.bgBlack,
+    red: chalk.bgRed,
+    green: chalk.bgGreen,
+    yellow: chalk.bgYellow,
+    blue: chalk.bgBlue,
+    magenta: chalk.bgMagenta,
+    cyan: chalk.bgCyan,
+    white: chalk.bgWhite,
+    gray: chalk.bgGray,
+    grey: chalk.bgGray,
+    brightRed: chalk.bgRedBright,
+    brightGreen: chalk.bgGreenBright,
+    brightYellow: chalk.bgYellowBright,
+    brightBlue: chalk.bgBlueBright,
+    brightMagenta: chalk.bgMagentaBright,
+    brightCyan: chalk.bgCyanBright,
+    brightWhite: chalk.bgWhiteBright,
+  };
+  return colorMap[name] ?? null;
+}
+
+/**
+ * Extract ANSI escape code from a chalk-generated string.
+ * Chalk wraps text with ANSI codes like "\u001b[31mx\u001b[39m";
+ * We extract just the opening code (\u001b[31m).
+ */
+function extractAnsiCode(ansiString: string): string | null {
+  // Chalk generates strings like "\u001b[31mx\u001b[39m" for fg colors
+  // or "\u001b[41mx\u001b[49m" for bg colors
+  // We need to extract the opening color code sequence
+
+  const match = ansiString.match(/^(\u001b\[[\d;]+m)/);
+  if (match) {
+    return match[1];
+  }
+
+  // Log warning in development if extraction fails
+  if (process.env.NODE_ENV === 'development') {
+    console.warn(`[color-utils] Failed to extract ANSI code from: ${JSON.stringify(ansiString)}`);
+  }
+  return null;
+}
+
+/**
  * Convert hex color (#RRGGBB) to 256-color index (0-255).
  * Uses the standard 6x6x6 color cube (16-231) and grayscale (232-255).
+ * Kept for heat calculation system compatibility.
  */
 export function hexTo256(hex: string): number {
   // Remove # prefix
@@ -116,6 +245,7 @@ export function hexTo256(hex: string): number {
 
 /**
  * Convert 256-color index to ANSI foreground color code.
+ * Kept for backward compatibility.
  */
 export function indexToAnsiFg(index: number): string {
   if (index < 0 || index > 255) {
@@ -126,6 +256,7 @@ export function indexToAnsiFg(index: number): string {
 
 /**
  * Convert 256-color index to ANSI background color code.
+ * Kept for backward compatibility.
  */
 export function indexToAnsiBg(index: number): string {
   if (index < 0 || index > 255) {
@@ -141,6 +272,8 @@ export function indexToAnsiBg(index: number): string {
  * - 256-color indices 16-231 with high luminance in the color cube
  * - 256-color grayscale indices 244-255 (light grays/white)
  * - Standard bright ANSI colors (90-97)
+ *
+ * This function is CRITICAL for the Metabolism heat system and must be preserved.
  */
 export function isBrightColor(color: string): boolean {
   const trimmed = color.trim();
@@ -212,6 +345,8 @@ function isBright256Index(index: number): boolean {
 /**
  * Get the luminance value (0-1) of a color.
  * Useful for heat calculations.
+ *
+ * This function is CRITICAL for the Metabolism heat system and must be preserved.
  */
 export function getColorLuminance(color: string): number {
   const trimmed = color.trim();
