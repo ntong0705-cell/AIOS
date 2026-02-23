@@ -26,8 +26,8 @@ import {
   resolveGap,
   resolvePadding,
   calculateChildSizes,
-  calculateHugHeight,
-  calculateHugWidth,
+  getIntrinsicHeight,
+  getIntrinsicWidth,
 } from './layout-engine';
 
 /** Buffer type that accepts both AnsiBuffer and SimulationBuffer */
@@ -58,7 +58,7 @@ export interface RenderContext {
   style?: AnsiStyle;
   align?: 'left' | 'center' | 'right';
   registry?: RefRegistry;  // For Slot registration
-  tracker?: StyleTracker;  // For style tracking
+  tracker?: StyleTracker;  // For style tracker
   traceId?: string;        // For causality tracing
 }
 
@@ -82,8 +82,10 @@ export class BoxRenderer extends BaseRenderer {
     const flexDirection = resolveDirection(attributes.dir);
     const id = attributes.id;
 
-    const explicitWidth = resolveWidth(attributes.w || attributes.width, context.width, children);
-    const explicitHeight = resolveHeight(attributes.h || attributes.height, context.height, children);
+    // Use current tag for dimension measurement
+    const tag: TMLTag = { name: 'Box', attributes, children };
+    const explicitWidth = resolveWidth(attributes.w || attributes.width, context.width, children, tag);
+    const explicitHeight = resolveHeight(attributes.h || attributes.height, context.height, children, tag);
 
     // Style for borders
     const borderColor = resolveColor(attributes.bc || attributes.borderColor || attributes.c || attributes.color);
@@ -120,7 +122,17 @@ export class BoxRenderer extends BaseRenderer {
 
     // Draw top border
     if (hasBorder) {
-      const topBorder = chars.topLeft + chars.horizontal.repeat(Math.max(0, width - 2)) + chars.topRight;
+      const title = attributes.title;
+      let topBorder: string;
+      
+      if (title && width > title.length + 4) {
+        const leftCount = Math.floor((width - 2 - title.length) / 2);
+        const rightCount = width - 2 - title.length - leftCount;
+        topBorder = chars.topLeft + chars.horizontal.repeat(leftCount) + title + chars.horizontal.repeat(rightCount) + chars.topRight;
+      } else {
+        topBorder = chars.topLeft + chars.horizontal.repeat(Math.max(0, width - 2)) + chars.topRight;
+      }
+      
       buffer.writeLine(context.y, topBorder, context.x, style);
     }
 
@@ -171,9 +183,19 @@ export class BoxRenderer extends BaseRenderer {
         const child = validChildren[i];
         const l = childLayouts[i];
 
+        // Apply horizontal alignment for the child if it's not full-width
+        let xOffset = 0;
+        if (l.width < contentWidth) {
+          if (align === 'center') {
+            xOffset = Math.floor((contentWidth - l.width) / 2);
+          } else if (align === 'right') {
+            xOffset = contentWidth - l.width;
+          }
+        }
+
         const childContext: RenderContext = {
           ...context,
-          x: startX + l.x,
+          x: startX + l.x + xOffset,
           y: startY + l.y,
           width: l.width,
           height: l.height,
@@ -184,6 +206,7 @@ export class BoxRenderer extends BaseRenderer {
         if (child.type === 'tag') {
           const renderer = this.getTagRenderer(child.tag.name);
           if (renderer) {
+            // Use the calculated l.height as the definitive height for the child Box
             renderer.render(buffer, child.tag.attributes, child.tag.children, childContext);
           }
         } else {
@@ -232,6 +255,14 @@ export class TextRenderer extends BaseRenderer {
     // Render children with the computed style
     this.renderChildren(buffer, children, { ...context, style, align });
   }
+
+  protected getTagRenderer(name: string): TagRenderer | undefined {
+    return getTagRenderer(name);
+  }
+
+  protected calculateTagHeight(tag: TMLTag, availableHeight: number): number {
+    return calculateTagHeight(tag, availableHeight);
+  }
 }
 
 // ==========================================
@@ -249,16 +280,16 @@ export class SlotRenderer extends BaseRenderer {
     const id = attributes.id;
     const type = attributes.type || 'click';
     const meta = attributes.meta ? this.parseMeta(attributes.meta) : undefined;
-    const explicitWidth = resolveWidth(attributes.w || attributes.width, context.width);
-    const explicitHeight = resolveHeight(attributes.h || attributes.height, context.height);
+    
+    // Create tag for measuring
+    const tag: TMLTag = { name: 'Slot', attributes, children };
+    const width = resolveWidth(attributes.w || attributes.width, context.width, children, tag);
+    const height = resolveHeight(attributes.h || attributes.height, context.height, children, tag);
 
     // ID is required for slots
     if (!id) {
       console.warn('SlotRenderer: Missing required "id" attribute');
     }
-
-    const width = Math.min(explicitWidth || this.calculateRenderedWidth(children, context), context.width);
-    const height = Math.min(explicitHeight || this.calculateRenderedHeight(children, context), context.height);
 
     // Register to RefRegistry if available
     if (context.registry && id) {
@@ -313,46 +344,6 @@ export class SlotRenderer extends BaseRenderer {
     }
   }
 
-  private calculateRenderedWidth(
-    children: TMLNode[],
-    context: RenderContext
-  ): number {
-    if (children.length === 0) return 4; // Default width for empty slot indicator
-
-    let maxWidth = 0;
-    for (const child of children) {
-      if (child.type === 'text') {
-        const lines = child.content.split('\n');
-        for (const line of lines) {
-          maxWidth = Math.max(maxWidth, getStringWidth(line.trim()));
-        }
-      } else if (child.type === 'tag') {
-        // Estimate based on tag type
-        const explicitWidth = resolveWidth(child.tag.attributes.w || child.tag.attributes.width, context.width);
-        maxWidth = Math.max(maxWidth, explicitWidth || context.width);
-      }
-    }
-    return Math.min(maxWidth, context.width);
-  }
-
-  private calculateRenderedHeight(
-    children: TMLNode[],
-    context: RenderContext
-  ): number {
-    if (children.length === 0) return 1; // Default height for empty slot
-
-    let height = 0;
-    for (const child of children) {
-      if (child.type === 'text') {
-        height += Math.max(1, this.countContentLines(child.content));
-      } else if (child.type === 'tag') {
-        height += this.calculateTagHeight(child.tag, context.height - height);
-      }
-    }
-    return Math.min(height, context.height);
-  }
-
-  // Override to use imported functions
   protected getTagRenderer(name: string): TagRenderer | undefined {
     return getTagRenderer(name);
   }
@@ -371,6 +362,9 @@ const tagRenderers: Record<string, TagRenderer> = {
   Box: new BoxRenderer(),    // Space/Matter - layout
   Text: new TextRenderer(),  // Information/Light - content
   Slot: new SlotRenderer(),  // Causality - interaction
+  // Legacy/Synonym tags for backward compatibility with tests
+  Stack: new BoxRenderer(),
+  Ref: new SlotRenderer(),
 };
 
 /** Get a tag renderer by name */
@@ -384,92 +378,11 @@ export function registerTagRenderer(name: string, renderer: TagRenderer): void {
 }
 
 // ==========================================
-// Height Calculation
+// Global Height Calculation (Delegate to LayoutEngine)
 // ==========================================
 
-/** Calculate the actual height used by a tag based on its children */
 export function calculateTagHeight(tag: TMLTag, availableHeight: number): number {
-  const explicitHeight = resolveHeight(tag.attributes.h || tag.attributes.height, availableHeight, tag.children);
-  const borderStyle = resolveBorder(tag.attributes.border || tag.attributes.b);
-  const hasBorder = borderStyle !== 'none';
-  const padding = resolvePadding(tag.attributes.p || tag.attributes.padding);
-
-  // If explicit height is set, use it (clamped to available)
-  if (explicitHeight !== undefined) {
-    return Math.min(explicitHeight, availableHeight);
-  }
-
-  // Calculate based on children for Box tags
-  if (tag.name === 'Box') {
-    const flexDirection = resolveDirection(tag.attributes.dir);
-    const gap = resolveGap(tag.attributes.gap);
-    const borderSpace = hasBorder ? 2 : 0;
-    const paddingSpace = padding * 2;
-
-    if (flexDirection === 'dir-r') {
-      // Row direction - height is max of children + borders + padding
-      let maxHeight = 0;
-      for (const child of tag.children) {
-        let childHeight = 0;
-        if (child.type === 'tag') {
-          childHeight = calculateTagHeight(child.tag, availableHeight - borderSpace - paddingSpace);
-        } else if (child.type === 'text') {
-          if (!/^\s*$/.test(child.content)) {
-            childHeight = child.content.trim().split('\n').length;
-          }
-        }
-        maxHeight = Math.max(maxHeight, childHeight);
-      }
-      return Math.min(Math.max(maxHeight + borderSpace + paddingSpace, hasBorder ? 3 : 1), availableHeight);
-    } else {
-      // Column direction - sum of children + gaps + borders + padding
-      let totalHeight = 0;
-      const validChildren = tag.children.filter(c => c.type === 'tag' || !/^\s*$/.test(c.content));
-
-      for (let i = 0; i < validChildren.length; i++) {
-        const child = validChildren[i];
-        if (child.type === 'tag') {
-          totalHeight += calculateTagHeight(child.tag, availableHeight - borderSpace - paddingSpace - totalHeight);
-        } else if (child.type === 'text') {
-          totalHeight += child.content.trim().split('\n').length;
-        }
-        if (i < validChildren.length - 1) totalHeight += gap;
-      }
-      return Math.min(Math.max(totalHeight + borderSpace + paddingSpace, hasBorder ? 3 : 1), availableHeight);
-    }
-  }
-
-  // Text tags take as many lines as their children
-  if (tag.name === 'Text') {
-    let height = 0;
-    for (const child of tag.children) {
-      if (child.type === 'text') {
-        height += child.content.trim().split('\n').length;
-      } else if (child.type === 'tag') {
-        height += calculateTagHeight(child.tag, availableHeight - height);
-      }
-    }
-    return Math.min(Math.max(height, 1), availableHeight);
-  }
-
-  // Slot tags just pass through to children or use default if empty
-  if (tag.name === 'Slot') {
-    if (tag.children.length === 0) return 1;
-
-    let totalHeight = 0;
-    for (const child of tag.children) {
-      if (child.type === 'tag') {
-        totalHeight += calculateTagHeight(child.tag, availableHeight - totalHeight);
-      } else if (child.type === 'text') {
-        if (!/^\s*$/.test(child.content)) {
-          totalHeight += child.content.trim().split('\n').length;
-        }
-      }
-    }
-    return Math.min(Math.max(totalHeight, 1), availableHeight);
-  }
-
-  return Math.min(1, availableHeight);
+  return getIntrinsicHeight(tag, availableHeight);
 }
 
 // ==========================================

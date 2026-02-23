@@ -515,19 +515,23 @@ export class StreamingTMLParser {
   }
 
   private renderStackTags(): void {
-    for (const tag of this.nodeStack) {
-      const renderer = getTagRenderer(tag.name);
-      if (!renderer) continue;
+    if (this.nodeStack.length === 0) return;
 
-      renderer.render(this.buffer, tag.attributes, tag.children, {
-        x: 0,
-        y: 0,
-        width: this.buffer.width,
-        height: this.buffer.height,
-        registry: this.refRegistry,
-        tracker: this.styleTracker,
-      });
-    }
+    // Only render the root of the stack (the bottom-most tag).
+    // The renderer for the root tag will recursively handle its children,
+    // including any nested tags that are still on the nodeStack.
+    const rootTag = this.nodeStack[0];
+    const renderer = getTagRenderer(rootTag.name);
+    if (!renderer) return;
+
+    renderer.render(this.buffer, rootTag.attributes, rootTag.children, {
+      x: 0,
+      y: 0,
+      width: this.buffer.width,
+      height: this.buffer.height,
+      registry: this.refRegistry,
+      tracker: this.styleTracker,
+    });
   }
 
   // ==========================================

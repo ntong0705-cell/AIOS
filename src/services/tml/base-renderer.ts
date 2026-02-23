@@ -61,24 +61,27 @@ export abstract class BaseRenderer implements TagRenderer {
     children: TMLNode[],
     context: RenderContext
   ): { finalY: number; renderedCount: number } {
-    let currentY = context.y;
+    let currentY = Math.floor(context.y);
     let renderedCount = 0;
+    const maxY = Math.ceil(context.y + context.height);
 
     for (const child of children) {
-      if (currentY >= context.y + context.height) break;
+      if (currentY >= maxY) break;
 
       if (child.type === 'text') {
         const lines = this.processTextNode(child.content, context.width, context.align);
         for (const line of lines) {
-          if (currentY >= context.y + context.height) break;
-          buffer.writeLine(currentY, line, context.x, context.style);
+          if (currentY >= maxY) break;
+          buffer.writeLine(currentY, line, Math.floor(context.x), context.style);
           currentY++;
         }
         renderedCount += lines.length;
       } else if (child.type === 'tag') {
         const renderer = this.getTagRenderer(child.tag.name);
         if (renderer) {
-          const tagHeight = this.calculateTagHeight(child.tag, context.y + context.height - currentY);
+          const availableForTag = Math.max(0, maxY - currentY);
+          const tagHeight = this.calculateTagHeight(child.tag, availableForTag);
+          
           renderer.render(buffer, child.tag.attributes, child.tag.children, {
             ...context,
             y: currentY,
@@ -102,18 +105,25 @@ export abstract class BaseRenderer implements TagRenderer {
    * @returns Array of processed lines
    */
   protected processTextNode(content: string, maxWidth: number, align: string = 'left'): string[] {
-    if (this.isWhitespaceOnly(content)) {
-      return [];
-    }
+    if (!content) return [];
     
-    // Trim leading/trailing whitespace from the whole block but keep internal newlines
-    const trimmedContent = content.trim();
-    if (!trimmedContent) return [];
+    // Split by newline
+    let lines = content.split('\n');
+    
+    // Trim leading and trailing empty/whitespace-only lines that often come from TML formatting
+    // but keep internal empty lines
+    while (lines.length > 0 && /^\s*$/.test(lines[0])) {
+      lines.shift();
+    }
+    while (lines.length > 0 && /^\s*$/.test(lines[lines.length - 1])) {
+      lines.pop();
+    }
 
-    return trimmedContent.split('\n').map(line => {
-      // Trim individual lines to remove indentation from TML source
-      const trimmedLine = line.trim();
-      const cropped = cropString(trimmedLine, maxWidth);
+    if (lines.length === 0) return [];
+    
+    return lines.map(line => {
+      // Crop first to respect the physical boundary
+      const cropped = cropString(line, maxWidth);
       const width = getStringWidth(cropped);
       
       if (width >= maxWidth || align === 'left') {

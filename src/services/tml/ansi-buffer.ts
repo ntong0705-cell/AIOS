@@ -57,58 +57,31 @@ export class AnsiBuffer {
    * Returns the number of columns written (1 for normal, 2 for wide chars).
    */
   write(x: number, y: number, char: string, style?: AnsiStyle): number {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+
     // Hard clip: ignore anything outside bounds
-    if (x < 0 || x >= this.width || y < 0 || y >= this.height) {
-      getTMLDiagnostics().logEvent(
-        'TML_CLIP',
-        `Character '${char}' clipped at (${x},${y}) - outside buffer bounds`,
-        'WARN',
-        {
-          x,
-          y,
-          char,
-          traceId: this.traceId,
-          causality: this.traceId
-            ? `RenderStep:${this.traceId} -> TML_CLIP at (${x},${y})`
-            : undefined,
-          impact: 'Character not rendered',
-        }
-      );
+    if (ix < 0 || ix >= this.width || iy < 0 || iy >= this.height) {
       return 0;
     }
 
     const charWidth = getStringWidth(char);
 
     // Wide character clip check
-    if (charWidth === 2 && x + 1 >= this.width) {
-      getTMLDiagnostics().logEvent(
-        'TML_CLIP',
-        `Wide character '${char}' clipped at boundary (${x},${y})`,
-        'WARN',
-        {
-          x,
-          y,
-          char,
-          traceId: this.traceId,
-          causality: this.traceId
-            ? `RenderStep:${this.traceId} -> TML_CLIP at (${x},${y})`
-            : undefined,
-          impact: 'Wide character truncated at terminal boundary',
-        }
-      );
+    if (charWidth === 2 && ix + 1 >= this.width) {
       return 0;
     }
 
     // Write the character
-    this.buffer[y][x] = {
+    this.buffer[iy][ix] = {
       char,
       style: style || this.defaultStyle,
     };
 
     // If wide character, mark the next cell as occupied (but don't write)
-    if (charWidth === 2 && x + 1 < this.width) {
+    if (charWidth === 2 && ix + 1 < this.width) {
       // Wide chars occupy 2 columns, mark second as continuation
-      this.buffer[y][x + 1] = {
+      this.buffer[iy][ix + 1] = {
         char: '', // Empty marker for continuation
         style: { ...style, _wideContinuation: true } as AnsiStyle,
       };
