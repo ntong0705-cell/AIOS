@@ -133,12 +133,13 @@ export type {
 // ---------------------------------------------------------------------------
 // Session Pool & Manager
 // ---------------------------------------------------------------------------
-export { SessionPoolManager, SessionManager } from '@/services/bridge/session';
+export { SessionPoolManager } from '@/services/bridge/session/manager';
+export { SessionPoolManager as SessionManager } from '@/services/bridge/session/manager';
 export type {
     SessionManagerConfig,
     SessionMetrics,
     PoolStats,
-} from '@/services/bridge/session';
+} from '@/services/bridge/session/manager';
 
 // ---------------------------------------------------------------------------
 // Protocol / kernel types re-exported through the SDK barrel
